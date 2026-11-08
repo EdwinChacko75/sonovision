@@ -23,7 +23,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
 import numpy as np
-from scipy.ndimage import binary_dilation, binary_erosion, gaussian_filter
+from scipy.ndimage import binary_erosion, gaussian_filter
 
 from sonovision.data.types import Sweep, Volume, VolumeGrid
 from sonovision.geometry.transforms import frame_depth_mm, make_pose, resample_plane, rotation_matrix
@@ -145,8 +145,8 @@ def make_intensity_volume(labels: Volume, cfg: PhantomConfig, rng: np.random.Gen
     arr = labels.array
     spacing = np.asarray(labels.grid.spacing_xyz)
     base = np.zeros(arr.shape, dtype=np.float32)
-    for value, intensity in cfg.base_intensity.items():
-        base[arr == value] = intensity
+    for value, base_value in cfg.base_intensity.items():
+        base[arr == value] = base_value
     texture = _smooth_noise(rng, arr.shape, sigma_vox=cfg.texture_sigma_mm / float(spacing.mean()))
     tissue = np.isin(arr, [0, 1])
     intensity = base * (1.0 + cfg.texture_strength * texture * tissue)
@@ -161,7 +161,9 @@ def make_intensity_volume(labels: Volume, cfg: PhantomConfig, rng: np.random.Gen
         boundary /= boundary.max()
     intensity = intensity + cfg.interface_strength * boundary
     intensity = np.clip(intensity, 0.0, 1.0).astype(np.float32)
-    return Volume(array=intensity, grid=labels.grid, kind="intensity", metadata={"boundary_strength": cfg.interface_strength})
+    return Volume(
+        array=intensity, grid=labels.grid, kind="intensity", metadata={"boundary_strength": cfg.interface_strength}
+    )
 
 
 def _interface_fields(labels: Volume, cfg: PhantomConfig) -> tuple[Volume, Volume]:
@@ -178,9 +180,7 @@ def _interface_fields(labels: Volume, cfg: PhantomConfig) -> tuple[Volume, Volum
     strength_vol = Volume(array=strength.astype(np.float32), grid=labels.grid)
     normal_vol = Volume(array=np.ascontiguousarray(normal.astype(np.float32)[..., 0]), grid=labels.grid)
     # Pack the three normal components into metadata to avoid a multi-channel Volume type.
-    normal_vol.metadata["components"] = [
-        np.ascontiguousarray(normal.astype(np.float32)[..., i]) for i in range(3)
-    ]
+    normal_vol.metadata["components"] = [np.ascontiguousarray(normal.astype(np.float32)[..., i]) for i in range(3)]
     return strength_vol, normal_vol
 
 
@@ -199,7 +199,7 @@ def make_sweep_poses(spec: SweepSpec, frame_cfg: FrameSimConfig, phantom_cfg: Ph
     The probe sits above the organ (negative world y) looking down (+y is depth). ``azimuth_deg``
     rotates the whole sweep about the depth axis so that several sweeps intersect at angles.
     """
-    h, w = frame_cfg.shape_hw
+    _h, w = frame_cfg.shape_hw
     width_mm = w * frame_cfg.spacing_rc[1]
     x_axis, y_axis, z_axis = _frame_axes(spec.azimuth_deg, spec.tilt_deg)
     rot0 = np.stack([x_axis, y_axis, z_axis], axis=1)
@@ -247,7 +247,7 @@ def simulate_frame(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Render one ultrasound-like frame and its label mask at ``pose``."""
     shape_hw, spacing_rc = frame_cfg.shape_hw, frame_cfg.spacing_rc
-    img = resample_plane(intensity, pose, shape_hw, spacing_rc, mode="linear", fill_value=0.0).astype(np.float32)
+    img: np.ndarray = resample_plane(intensity, pose, shape_hw, spacing_rc, mode="linear", fill_value=0.0)
     mask = resample_plane(labels, pose, shape_hw, spacing_rc, mode="nearest", fill_value=0).astype(np.uint8)
     if interface_fields is not None and frame_cfg.view_dependent_interface > 0:
         strength_vol, normal_vol = interface_fields
@@ -256,7 +256,9 @@ def simulate_frame(
         pts = frame_pixel_centers_world(pose, shape_hw, spacing_rc)
         strength = sample_volume_at_world_points(strength_vol, pts, mode="linear")
         comps = normal_vol.metadata["components"]
-        normal = np.stack([sample_volume_at_world_points(Volume(c, labels.grid), pts, mode="linear") for c in comps], axis=-1)
+        normal = np.stack(
+            [sample_volume_at_world_points(Volume(c, labels.grid), pts, mode="linear") for c in comps], axis=-1
+        )
         beam = np.asarray(pose)[:3, 1]
         alignment = np.abs(normal @ beam)
         img = img + frame_cfg.view_dependent_interface * strength * alignment
@@ -289,7 +291,10 @@ def generate_synthetic_case(
     """Generate a complete synthetic subject deterministically from ``seed``."""
     phantom_cfg = phantom_cfg or PhantomConfig()
     frame_cfg = frame_cfg or FrameSimConfig()
-    sweeps = sweeps or [SweepSpec(kind="linear", n_frames=32, azimuth_deg=0.0), SweepSpec(kind="linear", n_frames=32, azimuth_deg=90.0)]
+    sweeps = sweeps or [
+        SweepSpec(kind="linear", n_frames=32, azimuth_deg=0.0),
+        SweepSpec(kind="linear", n_frames=32, azimuth_deg=90.0),
+    ]
     rng = np.random.default_rng(seed)
     labels = make_label_volume(phantom_cfg, rng)
     intensity = make_intensity_volume(labels, phantom_cfg, rng)
@@ -319,6 +324,11 @@ def generate_synthetic_case(
         labels=dict(PHANTOM_LABELS),
         sweep_ids=sweep_ids,
         pose_source="simulated",
-        metadata={"dataset": "synthetic", "synthetic": True, "generator": "sonovision.data.synthetic", "config": config},
+        metadata={
+            "dataset": "synthetic",
+            "synthetic": True,
+            "generator": "sonovision.data.synthetic",
+            "config": config,
+        },
     )
     return SyntheticCase(sweep=sweep, label_volume=labels, intensity_volume=intensity, config=config)

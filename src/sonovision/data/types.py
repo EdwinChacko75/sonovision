@@ -92,7 +92,18 @@ class VolumeGrid:
     @property
     def extent_xyz_mm(self) -> tuple[float, float, float]:
         """Physical size spanned by voxel centres plus one voxel (outer extent)."""
-        return tuple(float(n * s) for n, s in zip(self.shape_xyz, self.spacing_xyz))  # type: ignore[return-value]
+        return tuple(float(n * s) for n, s in zip(self.shape_xyz, self.spacing_xyz, strict=True))  # type: ignore[return-value]
+
+    def same_geometry(self, other: VolumeGrid, *, atol: float = 1e-6) -> bool:
+        """Whether two lattices match in shape and world mm (absolute tolerance only)."""
+        return self.shape_zyx == other.shape_zyx and all(
+            np.allclose(a, b, rtol=0.0, atol=atol)
+            for a, b in (
+                (self.spacing_xyz, other.spacing_xyz),
+                (self.origin_xyz, other.origin_xyz),
+                (self.direction, other.direction),
+            )
+        )
 
     # ------------------------------------------------------------------ transforms
     def index_to_world(self, ijk: np.ndarray) -> np.ndarray:
@@ -137,7 +148,7 @@ class VolumeGrid:
         spacing = np.asarray(spacing_xyz, dtype=np.float64)
         n_xyz = np.maximum(np.ceil((max_xyz - min_xyz) / spacing).astype(int) + 1, 1)
         shape_zyx = (int(n_xyz[2]), int(n_xyz[1]), int(n_xyz[0]))
-        return cls(shape_zyx=shape_zyx, spacing_xyz=tuple(spacing.tolist()), origin_xyz=tuple(min_xyz.tolist()))
+        return cls(shape_zyx=shape_zyx, spacing_xyz=spacing_xyz, origin_xyz=tuple(min_xyz.tolist()))
 
     # ------------------------------------------------------------------ interop
     def to_sitk_params(self) -> dict[str, Any]:
@@ -206,7 +217,9 @@ class Volume:
     def shape_zyx(self) -> tuple[int, int, int]:
         return self.grid.shape_zyx
 
-    def with_array(self, array: np.ndarray, kind: VolumeKind | None = None, labels: dict[int, str] | None = None) -> Volume:
+    def with_array(
+        self, array: np.ndarray, kind: VolumeKind | None = None, labels: dict[int, str] | None = None
+    ) -> Volume:
         """Return a new volume on the same grid with a different array."""
         return replace(self, array=array, kind=kind or self.kind, labels=labels if labels is not None else self.labels)
 
@@ -340,7 +353,9 @@ def validate_sweep(sweep: Sweep, *, rigid_atol: float = 1e-4) -> None:
         if sweep.labels is not None:
             unknown = set(np.unique(sweep.masks).tolist()) - set(sweep.labels) - {0}
             if unknown:
-                raise SweepValidationError(f"masks contain values {sorted(unknown)} not described in labels={sweep.labels}")
+                raise SweepValidationError(
+                    f"masks contain values {sorted(unknown)} not described in labels={sweep.labels}"
+                )
     if sweep.frame_ids is None or len(sweep.frame_ids) != n:
         raise SweepValidationError("frame_ids must have one entry per frame")
     if sweep.sweep_ids is None or len(sweep.sweep_ids) != n:

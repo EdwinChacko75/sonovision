@@ -79,10 +79,9 @@ class Segmenter(ABC):
         result.inference_seconds = time.perf_counter() - start
         if result.labels.kind != "label":
             raise RuntimeError(f"{self.info.name} must return a label volume")
-        if result.labels.grid.shape_zyx != volume.grid.shape_zyx:
+        if not result.labels.grid.same_geometry(volume.grid):
             raise RuntimeError(
-                f"{self.info.name} returned labels of shape {result.labels.grid.shape_zyx} for a volume of shape "
-                f"{volume.grid.shape_zyx}"
+                f"{self.info.name} returned labels on a different physical grid (shape, origin, spacing or direction)"
             )
         return result
 

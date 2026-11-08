@@ -69,7 +69,7 @@ sonovision = ["py.typed"]
 line-length = 120
 target-version = "py311"
 src = ["src", "tests"]
-extend-exclude = ["third_party", "data", "outputs"]
+extend-exclude = ["/third_party", "/data", "/outputs"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "NPY", "RUF", "SIM", "PL", "N"]

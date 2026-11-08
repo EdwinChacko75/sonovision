@@ -84,8 +84,8 @@ def subject_level_split(
     n = len(order)
     if n < 3:
         return {"train": [], "val": [], "test": order}
-    n_train = max(1, int(round(fractions[0] * n)))
-    n_val = max(1, int(round(fractions[1] * n)))
+    n_train = max(1, round(fractions[0] * n))
+    n_val = max(1, round(fractions[1] * n))
     if n_train + n_val >= n:
         n_val = max(1, n - n_train - 1)
         n_train = n - n_val - 1

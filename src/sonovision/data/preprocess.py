@@ -18,7 +18,13 @@ from sonovision.geometry.transforms import make_pose
 NormalizeMethod = Literal["minmax", "percentile", "dtype", "none"]
 
 
-def to_float01(images: np.ndarray, method: NormalizeMethod = "dtype", percentiles: tuple[float, float] = (0.5, 99.5), per_frame: bool = False, eps: float = 1e-8) -> np.ndarray:
+def to_float01(
+    images: np.ndarray,
+    method: NormalizeMethod = "dtype",
+    percentiles: tuple[float, float] = (0.5, 99.5),
+    per_frame: bool = False,
+    eps: float = 1e-8,
+) -> np.ndarray:
     """Convert frames to float32 in ``[0, 1]``.
 
     Args:
@@ -94,11 +100,15 @@ def resize_sweep(sweep: Sweep, shape_hw: tuple[int, int]) -> Sweep:
         raise ValueError(f"target shape must be positive, got {shape_hw}")
     factors = (nh / h, nw / w)
     new_spacing = (sweep.spacing_rc[0] * h / nh, sweep.spacing_rc[1] * w / nw)
-    images = np.stack([zoom(img, factors, order=1, mode="nearest", grid_mode=True) for img in sweep.images]).astype(np.float32)
+    images = np.stack([zoom(img, factors, order=1, mode="nearest", grid_mode=True) for img in sweep.images]).astype(
+        np.float32
+    )
     images = np.clip(images, 0.0, 1.0)
     masks = None
     if sweep.masks is not None:
-        masks = np.stack([zoom(m, factors, order=0, mode="nearest", grid_mode=True) for m in sweep.masks]).astype(sweep.masks.dtype)
+        masks = np.stack([zoom(m, factors, order=0, mode="nearest", grid_mode=True) for m in sweep.masks]).astype(
+            sweep.masks.dtype
+        )
     dx = 0.5 * (new_spacing[1] - sweep.spacing_rc[1])
     dy = 0.5 * (new_spacing[0] - sweep.spacing_rc[0])
     shift = make_pose(np.eye(3), np.array([dx, dy, 0.0]))

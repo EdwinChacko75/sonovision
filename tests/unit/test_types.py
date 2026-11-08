@@ -88,14 +88,27 @@ def test_sweep_validation_messages():
     with pytest.raises(SweepValidationError, match="floating"):
         Sweep(images=(imgs * 255).astype(np.uint8), poses=_identity_poses(3), spacing_rc=(0.5, 0.5), subject_id="s")
     with pytest.raises(SweepValidationError, match="masks"):
-        Sweep(images=imgs, poses=_identity_poses(3), spacing_rc=(0.5, 0.5), subject_id="s", masks=np.zeros((3, 8, 8), np.uint8))
+        Sweep(
+            images=imgs,
+            poses=_identity_poses(3),
+            spacing_rc=(0.5, 0.5),
+            subject_id="s",
+            masks=np.zeros((3, 8, 8), np.uint8),
+        )
     with pytest.raises(SweepValidationError):
         Sweep(images=imgs, poses=_identity_poses(3), spacing_rc=(0.5, 0.5), subject_id="")
 
 
 def test_sweep_subset_and_with_poses():
     imgs = np.zeros((4, 5, 6), np.float32)
-    sweep = Sweep(images=imgs, poses=_identity_poses(4), spacing_rc=(1, 1), subject_id="s", sweep_ids=["a", "a", "b", "b"], masks=np.zeros((4, 5, 6), np.uint8))
+    sweep = Sweep(
+        images=imgs,
+        poses=_identity_poses(4),
+        spacing_rc=(1, 1),
+        subject_id="s",
+        sweep_ids=["a", "a", "b", "b"],
+        masks=np.zeros((4, 5, 6), np.uint8),
+    )
     sub = sweep.subset([3, 1])
     assert sub.frame_ids == ["0003", "0001"] and sub.sweep_ids == ["b", "a"] and sub.masks.shape == (2, 5, 6)
     new = sweep.with_poses(_identity_poses(4), "estimated")

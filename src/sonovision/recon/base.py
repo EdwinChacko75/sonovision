@@ -145,10 +145,9 @@ class Reconstructor(ABC):
         start = time.perf_counter()
         result = self._fit(sweep, grid)
         result.fit_seconds = time.perf_counter() - start
-        if result.volume.grid.shape_zyx != grid.shape_zyx:
+        if not result.volume.grid.same_geometry(grid):
             raise RuntimeError(
-                f"{self.info.name} returned a volume of shape {result.volume.grid.shape_zyx} but the grid has "
-                f"shape {grid.shape_zyx}"
+                f"{self.info.name} returned a volume on a different physical grid (shape, origin, spacing or direction)"
             )
         return result
 

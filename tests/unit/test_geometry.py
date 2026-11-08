@@ -4,7 +4,7 @@ import torch
 from scipy.spatial.transform import Rotation
 
 from sonovision.data.preprocess import crop_sweep, resize_sweep, to_float01
-from sonovision.data.types import Volume, VolumeGrid
+from sonovision.data.types import SweepValidationError, Volume, VolumeGrid
 from sonovision.geometry.torch_sampling import (
     frame_pixel_centers_world_torch,
     sample_volume_torch,
@@ -88,7 +88,9 @@ def test_sample_points_matches_torch_sampling():
 
 
 def test_torch_frame_centers_match_numpy():
-    poses = np.stack([make_pose(rotation_matrix("x", 0.3), [1.0, 2.0, 3.0]), make_pose(rotation_matrix("z", -0.7), [0.0, 0.0, 1.0])])
+    poses = np.stack(
+        [make_pose(rotation_matrix("x", 0.3), [1.0, 2.0, 3.0]), make_pose(rotation_matrix("z", -0.7), [0.0, 0.0, 1.0])]
+    )
     ref = np.stack([frame_pixel_centers_world(p, (4, 5), (0.5, 0.25)) for p in poses])
     ours = frame_pixel_centers_world_torch(torch.from_numpy(poses), (4, 5), (0.5, 0.25))
     assert np.allclose(ours.numpy(), ref)
@@ -146,5 +148,5 @@ def test_to_float01_dtypes():
     assert to_float01(np.array([[0, 65535]], np.uint16)).max() == 1.0
     out = to_float01(np.array([[[-5.0, 5.0]], [[0.0, 10.0]]]), method="minmax", per_frame=True)
     assert np.allclose(out[:, 0, 0], 0.0) and np.allclose(out[:, 0, 1], 1.0)
-    with pytest.raises(Exception):
+    with pytest.raises(SweepValidationError):
         to_float01(np.array([[np.nan, 1.0]]))

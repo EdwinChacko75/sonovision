@@ -20,7 +20,10 @@ def tiny_frame_cfg() -> FrameSimConfig:
 
 @pytest.fixture(scope="session")
 def tiny_case(tiny_phantom_cfg: PhantomConfig, tiny_frame_cfg: FrameSimConfig) -> SyntheticCase:
-    sweeps = [SweepSpec(kind="linear", n_frames=12, extent_mm=48.0), SweepSpec(kind="linear", n_frames=12, extent_mm=48.0, azimuth_deg=90.0)]
+    sweeps = [
+        SweepSpec(kind="linear", n_frames=12, extent_mm=48.0),
+        SweepSpec(kind="linear", n_frames=12, extent_mm=48.0, azimuth_deg=90.0),
+    ]
     return generate_synthetic_case(tiny_phantom_cfg, sweeps, tiny_frame_cfg, seed=7, subject_id="tiny")
 
 
