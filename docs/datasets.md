@@ -43,7 +43,10 @@ NIfTI affine columns are `direction @ diag(spacing_xyz)`; the translation is the
 The header specifies millimetres. Project world coordinates are preserved verbatim; no implicit
 LPS/RAS conversion or anatomical registration is performed. External images require a documented
 conversion into the same world frame before comparison. Loading validates NIfTI shape, units and
-affine against the sidecar rather than repairing disagreement.
+affine against the sidecar rather than repairing disagreement. The comparison uses the
+NIfTI-1-representable float32 affine with absolute tolerance, so expected header rounding
+is accepted without allowing larger discrepancies at large world coordinates. The JSON
+retains the exact project grid.
 
 Manifest paths must stay inside the dataset directory. Default validation loads inventoried cases
 and rejects inconsistent identities, mixed synthetic/real cases and inconsistent label mappings.

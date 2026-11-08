@@ -143,7 +143,12 @@ def load_volume(path: str | Path) -> Volume:
     expected[:3, 3] = grid.origin_xyz
     if len(image.shape) != 3 or tuple(image.shape) != grid.shape_xyz:
         raise SweepValidationError("NIfTI shape disagrees with sidecar grid")
-    if image.header.get_xyzt_units()[0] != "mm" or not np.allclose(image.affine, expected, atol=1e-5, rtol=1e-6):
+    # NIfTI-1 sform fields are float32. Compare their representable affine directly;
+    # relative tolerance on a large world origin could otherwise hide millimetre errors.
+    expected_header_affine = expected.astype(np.float32)
+    if image.header.get_xyzt_units()[0] != "mm" or not np.allclose(
+        image.affine, expected_header_affine, atol=1e-5, rtol=0.0
+    ):
         raise SweepValidationError("NIfTI physical affine/units disagree with sidecar grid")
     array = np.asanyarray(image.dataobj).transpose(2, 1, 0).copy()
     return Volume(array, grid, kind=record["kind"], labels=_labels(record["labels"]), metadata=record["metadata"])

@@ -66,7 +66,29 @@ def test_nifti_rejects_affine_sidecar_disagreement(tmp_path):
     original = nib.load(path)
     affine = original.affine.copy()
     affine[0, 3] = 7.0
-    nib.save(nib.Nifti1Image(np.asarray(original.dataobj), affine), path)
+    changed = nib.Nifti1Image(np.asarray(original.dataobj), affine, header=original.header.copy())
+    changed.set_sform(affine, code=1)
+    changed.set_qform(affine, code=1)
+    nib.save(changed, path)
+    with pytest.raises(SweepValidationError, match="affine"):
+        load_volume(path)
+
+
+def test_nifti_large_world_origin_does_not_allow_relative_disagreement(tmp_path):
+    path = tmp_path / "large_origin.nii.gz"
+    grid = VolumeGrid((3, 4, 5), (0.7, 1.4, 2.3), (1000000.03, -2000000.02, 3000000.01))
+    save_volume(Volume(np.zeros(grid.shape_zyx, np.float32), grid), path)
+    # The JSON preserves the exact grid; NIfTI-1 stores its closest float32 affine.
+    assert load_volume(path).grid.same_geometry(grid)
+    original = nib.load(path)
+    affine = original.affine.copy()
+    affine[0, 3] += 0.5
+    changed = nib.Nifti1Image(np.asarray(original.dataobj), affine, header=original.header.copy())
+    # Explicit form writes avoid nibabel's own relative-affine constructor tolerance.
+    changed.set_sform(affine, code=1)
+    changed.set_qform(affine, code=1)
+    nib.save(changed, path)
+    assert nib.load(path).affine[0, 3] == affine[0, 3]
     with pytest.raises(SweepValidationError, match="affine"):
         load_volume(path)
 

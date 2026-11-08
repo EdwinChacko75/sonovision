@@ -88,7 +88,7 @@ experiment composition defect (threshold-only options leaking into DynUNet) was 
 has a regression test. Source-only config discovery is explicit, with
 `SONOVISION_CONFIG_DIR` supported; wheel-bundled configs remain future work.
 
-Final local verification: **127 CPU tests passed**, one GPU test deselected; the separate
+Final local verification: **128 CPU tests passed**, one GPU test deselected; the separate
 CUDA smoke **passed** (11 CPU training tests deselected). Ruff includes all source/data,
 lint and formatting pass (61 Python files); mypy passes (46 source modules); `pip check`
 passes. Three upstream Lightning warnings concern a deprecated PyTorch tree helper and
@@ -118,6 +118,15 @@ Next work, in order:
 Current documentation: `README.md`, `docs/{architecture,assumptions,datasets,evaluation,
 implementation_plan,research_methods,training}.md`. The original audit below remains
 historical evidence and intentionally still describes the pre-implementation repository.
+
+**Final NIfTI validation hardening:** Relative affine tolerance could permit a 0.5 mm
+header/sidecar disagreement at a world origin near 1,000,000 mm. Loading now compares
+against the NIfTI-1-representable float32 affine with absolute tolerance, preserving
+legitimate header quantization while rejecting coordinate-dependent errors. Regression
+files preserve mm units and explicitly change sform/qform (the nibabel constructor itself
+also uses relative affine comparison). Eleven data tests and all 128 CPU tests pass;
+Ruff/mypy remain green. GitHub CI at `221f2fd` independently passed lint/type checks
+and the Python 3.11/3.12 suites before this final small hardening change.
 
 [A. Executive summary](#a-executive-summary) · [B. Requirements](#b-original-requirements) · [C. Recovered history](#c-recovered-conversation-context) · [D. Architecture](#d-repository-architecture) · [E. Status](#e-implementation-status) · [F. Environment](#f-environment-and-dependencies) · [G. Verification](#g-test-and-execution-results) · [H. Scientific risks](#h-scientific-and-technical-risks) · [I. Defects and debt](#i-bugs-technical-debt-and-blockers) · [J. Roadmap](#j-prioritized-implementation-roadmap) · [K. Next steps](#k-immediate-next-steps) · [L. Commands](#l-commands-and-quick-start) · [M. Agent instructions](#m-instructions-for-the-next-ai-coding-agent)
 
