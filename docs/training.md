@@ -1,0 +1,109 @@
+# Adapted DynUNet segmentation baseline
+
+This educational baseline uses MONAI's three-level 3D DynUNet in a PyTorch Lightning module.
+It is an **adapted reimplementation**, not official nnU-Net. It has no dataset fingerprinting,
+automatic planning or spacing normalization, cross-validation ensemble, or nnU-Net training
+schedule. Training smoke tests establish software execution, not anatomical performance.
+MONAI is an optional `sonovision[monai]` dependency; no pretrained weights are downloaded.
+
+## Data and label protocol
+
+`SegmentationDataModule` splits **subjects** before loading training data. `setup("fit")`
+prepares only train and validation subjects; test subjects are excluded. Every image is
+reconstructed from that subject's 2D frames and calibrated poses using the supplied reconstructor.
+The reconstruction grid is derived from the sweep. Frame masks and synthetic phantom parameters
+are stripped before reconstruction, and reference intensity volumes are never used.
+
+This data module accepts **synthetic datasets only**. Their simulated labels are explicitly
+supervised software-fixture targets, with `target_source: simulated_training_labels` and
+`synthetic_supervision: true` recorded in the manifest. Simulated validation labels monitor
+held-out synthetic subjects; simulated test labels are reserved for final software evaluation.
+Real `SweepCase` reference volumes remain evaluation-only and cannot be repurposed for
+supervision by this adapter. Enabling real-data training requires a separate authorized
+training-target dataset and an explicit supervision protocol; it is not implemented here.
+Labels never select a reconstruction grid or tune/reconstruct an individual subject.
+Nearest-neighbour physical resampling places simulated labels on the already reconstructed
+grid. Missing reference support and patch padding receive ignore value `-1`.
+
+The default two classes are background and `whole_organ`: all positive tissue IDs merge into 1.
+For the generic synthetic phantom this includes organ parenchyma, vessels and cysts. This
+baseline makes no individual vessel/cyst label claim. Multiclass mode preserves original IDs;
+set `whole_organ=False`, `num_classes=4`, and explicit names `{1: organ, 2: vessel, 3: cyst}`
+for this phantom. IDs must be contiguous within `0..num_classes-1`. The synthetic phantom is
+neither a validated acoustic simulator nor an anatomical liver model.
+
+Training uses seeded spatial crops and joint image/target flips. Seed, epoch and patch index
+fully determine each crop/augmentation. Validation uses whole volumes through sliding-window
+inference. Subjects with no overlapping label reference support fail explicitly. There is no
+reference-intensity/oracle training mode. The data module retains subject splits, grids,
+reconstruction provenance and target support counts in its JSON-compatible `manifest`.
+
+## Model and inference
+
+`SegmentationModule` accepts channel filters, patch size, class count/names, `dice_ce`, `dice`
+or `ce` loss, `adamw`, `adam` or `sgd` optimizer, learning rate, decay and loss weights.
+All losses exclude ignore voxels. Soft Dice excludes background and averages foreground
+classes; smoothing is `1e-5`. An entirely unlabelled patch gives a differentiable zero loss.
+Validation hard Dice omits both-empty foreground classes from the logging monitor; the
+separate evaluation package reports undefined metrics explicitly.
+
+The network downsamples twice by two. Each patch dimension must be at least 8 and divisible
+by 4. Intensity scale is the existing `[0,1]` convention; no data-dependent normalization is
+learned from validation/test subjects. Inference uses Gaussian-blended MONAI sliding windows,
+padding arbitrary shapes then cropping logits back to the exact source array shape.
+`DynUNetSegmenter` returns labels on the original grid, including origin, orientation and
+spacing. It requires a checkpoint and rejects incompatible configured model hyperparameters.
+Lightning checkpoints contain plain hyperparameters and load with `weights_only=True`.
+The inference adapter records the checkpoint SHA-256 alongside its path in result provenance.
+
+## Run the CPU software smoke
+
+```bash
+OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 CUDA_VISIBLE_DEVICES='' \
+  .venv/bin/sonovision-train +experiment=synthetic_train_smoke device=cpu
+```
+
+The configured tiny model performs two actual optimizer steps and validation. This is too
+little training to claim useful segmentation accuracy. The CLI saves a checkpoint and run
+metadata; use its reported checkpoint path for inference:
+
+```bash
+.venv/bin/sonovision-segment +experiment=synthetic_smoke seg=dynunet_tiny \
+  seg.checkpoint_path=/absolute/path/to/trained.ckpt device=cpu
+```
+
+Python integration is also explicit:
+
+```python
+from lightning.pytorch import Trainer
+from sonovision.data.datasets.synthetic import SyntheticSweepDataset
+from sonovision.recon.compounding import CompoundingReconstructor
+from sonovision.training.seg_data import SegmentationDataModule
+from sonovision.training.seg_module import SegmentationModule
+
+model = SegmentationModule(filters=(4, 8, 16), patch_size_zyx=(16, 16, 16))
+data = SegmentationDataModule(
+    SyntheticSweepDataset(n_subjects=3), CompoundingReconstructor(), seed=0,
+    patch_size_zyx=model.patch_size_zyx,
+)
+trainer = Trainer(accelerator="cpu", devices=1, max_steps=2, max_epochs=1)
+trainer.fit(model, datamodule=data)
+trainer.save_checkpoint("trained.ckpt")
+restored = SegmentationModule.load_from_checkpoint("trained.ckpt", weights_only=True)
+```
+
+The unit suite runs real CPU optimizer steps, finite train/validation metrics, checkpoint
+reload and bit-identical sliding-window predictions, plus rotated anisotropic grid preservation.
+A separately marked GPU smoke runs only with CUDA. Full-scale training, an authorized real-data supervision protocol, independent anatomical
+validation and official nnU-Net integration remain future work.
+
+## Sources and license
+
+MONAI is an Apache-2.0 dependency, used through its installed Python API; no research repository
+or model weights are vendored. The baseline architecture comes from the
+[MONAI DynUNet source](https://github.com/Project-MONAI/MONAI/blob/dev/monai/networks/nets/dynunet.py).
+See the [MONAI sliding-window source](https://github.com/Project-MONAI/MONAI/blob/dev/monai/inferers/utils.py)
+and [Lightning checkpoint documentation](https://lightning.ai/docs/pytorch/stable/common/checkpointing_basic.html)
+for the library behavior used here. These links are upstream references; environment versions
+are recorded with experiment outputs. All SonoVision outputs remain educational only, never
+for diagnosis or commercial use.

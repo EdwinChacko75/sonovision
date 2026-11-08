@@ -1,0 +1,86 @@
+"""Physical-volume segmentation adapter for locally trained Lightning DynUNet checkpoints."""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+
+from sonovision.data.types import Volume
+from sonovision.seg.base import BoxPrompt, SegmentationResult, Segmenter
+from sonovision.training.seg_module import SegmentationModule
+
+
+def _plain(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {int(k) if str(k).isdigit() else k: _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    return value
+
+
+class DynUNetSegmenter(Segmenter):
+    """Load checkpoint hyperparameters/weights and infer with Gaussian-blended windows.
+
+    ``model`` is the training hyperparameter mapping from Hydra. If supplied at inference,
+    every configured value must agree with the checkpoint; it cannot silently change the
+    learned model. Untrained random predictions require no adapter path and are not exposed.
+    """
+
+    info = SegmentationModule.info
+
+    def __init__(
+        self,
+        checkpoint_path: str | Path | None = None,
+        device: str = "cpu",
+        model: Mapping[str, Any] | None = None,
+    ) -> None:
+        if checkpoint_path is None:
+            raise ValueError("DynUNet inference requires checkpoint_path; train the adapted baseline first")
+        path = Path(checkpoint_path)
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        if device == "auto":
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+        with path.open("rb") as stream:
+            self.checkpoint_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+        self.module = SegmentationModule.load_from_checkpoint(path, map_location="cpu", weights_only=True)
+        if model is not None:
+            for key, value in model.items():
+                if key not in self.module.hparams or _plain(value) != _plain(self.module.hparams[key]):
+                    raise ValueError(f"Configured model parameter {key!r} differs from checkpoint hyperparameters")
+        self.module.to(torch.device(device)).eval()
+        self.class_names = dict(self.module.class_names)
+        self.checkpoint_path = str(path.resolve())
+
+    def _segment(self, volume: Volume, prompts: list[BoxPrompt]) -> SegmentationResult:
+        # Keep source/output volumes on CPU; only inference windows move to the model device.
+        image = torch.from_numpy(volume.array.copy()).float()[None, None]
+        logits = self.module.infer_logits(image)
+        array = logits.argmax(dim=1)[0].cpu().numpy().astype(np.uint8)
+        return SegmentationResult(
+            labels=Volume(
+                array,
+                volume.grid,
+                "label",
+                dict(self.class_names),
+                {
+                    "synthetic": bool(volume.metadata.get("synthetic", False)),
+                    "checkpoint": self.checkpoint_path,
+                    "checkpoint_sha256": self.checkpoint_sha256,
+                },
+            ),
+            method=self.info,
+            inference_seconds=0.0,
+            class_names=dict(self.class_names),
+            extras={
+                "checkpoint": self.checkpoint_path,
+                "checkpoint_sha256": self.checkpoint_sha256,
+                "inference": "sliding_window",
+                "prompts_used": False,
+            },
+        )

@@ -1,0 +1,206 @@
+"""Actual CPU optimizer steps, subject isolation and checkpoint/inference integration."""
+
+import hashlib
+from importlib import import_module
+
+import numpy as np
+import pytest
+import torch
+from hydra.errors import InstantiationException
+from hydra.utils import instantiate
+from lightning.pytorch import Trainer
+from omegaconf import OmegaConf
+
+from sonovision.data.datasets.synthetic import SyntheticSweepDataset
+from sonovision.data.types import Volume, VolumeGrid
+from sonovision.geometry.transforms import rotation_matrix
+from sonovision.recon.base import IntegrationStatus
+from sonovision.recon.compounding import CompoundingReconstructor
+from sonovision.training.seg_data import SegmentationDataModule
+from sonovision.utils.seed import seed_everything
+
+pytest.importorskip("monai")
+DynUNetSegmenter = import_module("sonovision.seg.dynunet").DynUNetSegmenter
+SegmentationModule = import_module("sonovision.training.seg_module").SegmentationModule
+
+
+def _dataset():
+    return SyntheticSweepDataset(
+        n_subjects=3,
+        base_seed=200,
+        phantom={"shape_zyx": (16, 16, 16), "organ_radii_mm": (5, 5, 5)},
+        frames={"shape_hw": (16, 16), "spacing_rc": (1, 1), "probe_offset_mm": 2},
+        sweeps=[{"n_frames": 8, "extent_mm": 14}],
+    )
+
+
+class SpyCompounding(CompoundingReconstructor):
+    def __init__(self):
+        super().__init__(method="nearest", hole_fill_radius_vox=1)
+        self.seen = []
+
+    def fit(self, sweep, grid=None):
+        assert grid is None
+        assert sweep.masks is None and sweep.labels is None
+        assert "config" not in sweep.metadata
+        self.seen.append(sweep.subject_id)
+        return super().fit(sweep, grid)
+
+
+def test_real_training_checkpoint_reload_and_arbitrary_grid_inference(tmp_path):
+    seed_everything(11)
+    reconstructor = SpyCompounding()
+    data = SegmentationDataModule(_dataset(), reconstructor, seed=11, patches_per_subject=2)
+    data.setup("fit")
+    assert set(reconstructor.seen) == set(data.splits["train"] + data.splits["val"])
+    assert set(reconstructor.seen).isdisjoint(data.splits["test"])
+    module = SegmentationModule(filters=(4, 8, 16), patch_size_zyx=(16, 16, 16))
+    before = next(module.parameters()).detach().clone()
+    trainer = Trainer(
+        accelerator="cpu",
+        devices=1,
+        max_epochs=1,
+        max_steps=2,
+        limit_train_batches=2,
+        limit_val_batches=1,
+        logger=False,
+        enable_checkpointing=False,
+        enable_model_summary=False,
+        enable_progress_bar=False,
+        num_sanity_val_steps=0,
+        deterministic=True,
+    )
+    trainer.fit(module, datamodule=data)
+    assert trainer.global_step == 2
+    assert torch.isfinite(trainer.callback_metrics["train/loss"])
+    assert torch.isfinite(trainer.callback_metrics["val/loss"])
+    assert torch.isfinite(trainer.callback_metrics["val/dice"])
+    assert not torch.equal(next(module.parameters()), before)
+    checkpoint = tmp_path / "trained.ckpt"
+    trainer.save_checkpoint(checkpoint)
+    reloaded = SegmentationModule.load_from_checkpoint(checkpoint, weights_only=True).eval()
+    image = torch.rand(1, 1, 9, 17, 13)  # padding plus multiple inference windows
+    expected = module.infer_logits(image)
+    actual = reloaded.infer_logits(image)
+    assert actual.shape == (1, 2, 9, 17, 13)
+    assert torch.isfinite(actual).all()
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    grid = VolumeGrid((9, 17, 13), (0.7, 1.2, 2.3), (5, -3, 7), rotation_matrix("y", 0.3))
+    adapter = DynUNetSegmenter(checkpoint, "cpu")
+    result = adapter.segment(Volume(image[0, 0].numpy(), grid))
+    assert result.labels.grid is grid
+    np.testing.assert_array_equal(result.labels.array, actual.argmax(1)[0].numpy())
+    assert result.labels.kind == "label"
+    assert result.method.status == IntegrationStatus.ADAPTED
+    assert result.inference_seconds > 0
+    assert result.extras["checkpoint_sha256"] == hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+    assert result.class_names == {1: "whole_organ"}
+    assert data.manifest["image_source"] == "sweep_only_reconstruction"
+    assert data.manifest["synthetic"] is True
+    assert data.manifest["target_source"] == "simulated_training_labels"
+    assert data.manifest["synthetic_supervision"] is True
+    # Configuration cannot silently change the checkpoint model.
+    with pytest.raises(ValueError, match="differs from checkpoint"):
+        DynUNetSegmenter(checkpoint, model={"num_classes": 4})
+    assert DynUNetSegmenter(checkpoint, model={"filters": [4, 8, 16]}).class_names == {1: "whole_organ"}
+    hydra_cfg = OmegaConf.load("configs/seg/dynunet_tiny.yaml")
+    hydra_cfg.checkpoint_path = str(checkpoint)
+    hydra_cfg.device = "cpu"
+    assert instantiate(hydra_cfg).class_names == {1: "whole_organ"}
+
+
+def test_deterministic_crops_flips_and_epoch_seeds():
+    data = SegmentationDataModule(_dataset(), SpyCompounding(), seed=19, patches_per_subject=3)
+    data.setup("fit")
+    a = data._datasets["train"][0]
+    b = data._datasets["train"][0]
+    torch.testing.assert_close(a["image"], b["image"], rtol=0, atol=0)
+    torch.testing.assert_close(a["target"], b["target"], rtol=0, atol=0)
+    assert a["image"].shape == a["target"].shape == (1, 16, 16, 16)
+    assert set(a["target"].unique().tolist()) <= {-1, 0, 1}
+    data.set_epoch(1)
+    c = data._datasets["train"][0]
+    assert not torch.equal(a["image"], c["image"])
+    data.set_epoch(0)
+    torch.testing.assert_close(data._datasets["train"][0]["image"], a["image"], rtol=0, atol=0)
+    validation = data._datasets["val"][0]
+    assert tuple(validation["image"].shape[1:]) == tuple(
+        data.manifest["subjects"][validation["subject_id"]]["grid"]["shape_zyx"]
+    )
+    assert data.manifest["subjects"][validation["subject_id"]]["split"] == "val"
+
+
+def test_real_evaluation_references_cannot_be_repurposed_for_training():
+    dataset = _dataset()
+    dataset.is_synthetic = False
+    reconstructor = SpyCompounding()
+    with pytest.raises(ValueError, match="separate authorized training-target"):
+        SegmentationDataModule(dataset, reconstructor)
+    assert reconstructor.seen == []
+
+
+def test_disjoint_splits_and_reference_target_requirements():
+    dataset = _dataset()
+    train, val, test = dataset.subject_ids
+    with pytest.raises(ValueError, match="disjoint"):
+        SegmentationDataModule(dataset, SpyCompounding(), splits={"train": [train], "val": [train], "test": [test]})
+    with pytest.raises(ValueError, match="every known"):
+        SegmentationDataModule(dataset, SpyCompounding(), splits={"train": [train], "val": [val], "test": []})
+    data = SegmentationDataModule(dataset, SpyCompounding())
+    original_load = dataset.load
+
+    def missing_target(subject):
+        case = original_load(subject)
+        case.reference_label_volume = None
+        return case
+
+    dataset.load = missing_target
+    with pytest.raises(ValueError, match="lacks supervised reference labels"):
+        data.setup("fit")
+
+
+@pytest.mark.parametrize("loss", ["dice_ce", "dice", "ce"])
+def test_masked_loss_ignores_reference_padding(loss):
+    module = SegmentationModule(loss=loss)
+    logits = torch.tensor([[[[[2.0, -2.0]]], [[[0.0, 2.0]]]]], requires_grad=True)
+    target = torch.tensor([[[[[0, -1]]]]], dtype=torch.long)
+    a = module.compute_loss(logits, target)
+    changed = logits.detach().clone()
+    changed[..., 1] = 10000  # outside reference support: does not change either loss term
+    b = module.compute_loss(changed, target)
+    torch.testing.assert_close(a, b)
+    a.backward()
+    assert logits.grad[..., 1].abs().sum() == 0
+    assert torch.isfinite(a)
+    target.fill_(-1)
+    zero = module.compute_loss(logits, target)
+    assert zero.item() == 0
+    zero.backward()
+
+
+@pytest.mark.parametrize("optimizer", ["adamw", "adam", "sgd"])
+def test_configurable_optimizer_and_multiclass_network(optimizer):
+    module = SegmentationModule(num_classes=4, optimizer=optimizer, class_names={1: "organ", 2: "vessel", 3: "cyst"})
+    output = module(torch.rand(1, 1, 8, 8, 8))
+    assert output.shape == (1, 4, 8, 8, 8)
+    assert isinstance(module.configure_optimizers(), torch.optim.Optimizer)
+
+
+def test_hydra_training_settings_and_missing_checkpoint_are_explicit():
+    cfg = OmegaConf.load("configs/seg/dynunet_tiny.yaml")
+    module = SegmentationModule(**OmegaConf.to_container(cfg.model))
+    assert module.info.status == IntegrationStatus.ADAPTED
+    with pytest.raises(ValueError, match="checkpoint_path"):
+        DynUNetSegmenter()
+    cfg.device = "cpu"
+    with pytest.raises(InstantiationException, match="checkpoint_path"):
+        instantiate(cfg)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA unavailable")
+def test_gpu_sliding_window_smoke():
+    module = SegmentationModule().cuda().eval()
+    result = module.infer_logits(torch.rand(1, 1, 9, 11, 13))
+    assert result.shape == (1, 2, 9, 11, 13)
+    assert torch.isfinite(result).all()

@@ -1,0 +1,12 @@
+# @package _global_
+# Software smoke: actual two-step CPU training from reconstructed synthetic training subjects.
+defaults:
+  - override /data: synthetic_tiny
+  - override /seg: dynunet_tiny
+  - override /trainer: smoke
+experiment_name: synthetic_train_smoke
+device: cpu
+recon:
+  grid_spacing_xyz: [1.6, 1.6, 1.6]
+  kernel_radius_mm: 2.4
+withheld_fraction: 0.2

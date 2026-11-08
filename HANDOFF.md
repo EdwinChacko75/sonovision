@@ -65,6 +65,19 @@ point values, rotated anisotropic geometry, label IDs, mesh bounds, controls and
 An actual `sonovision-viewer` headless CLI run saved a visually inspected three-panel PNG.
 Xvfb/OSMesa renderers are also accepted in CI; missing rendering is not silently skipped.
 
+**Lightning segmentation milestone:** `training/seg_module.py`, `seg_data.py` and
+`seg/dynunet.py` implement an adapted MONAI DynUNet baseline, configurable masked
+Dice/CE and optimizers, deterministic patches/flips, subject separation, checkpoints
+and Gaussian-blended sliding windows. It is not official nnU-Net. Inputs are reconstructed
+from sweeps; no reference intensities enter training. Synthetic simulated labels are
+explicit supervised targets; real datasets are rejected until an authorized separate
+training-target protocol is implemented. Checkpoint SHA-256 is recorded at inference.
+Eleven CPU tests execute actual training, changed weights, finite validation metrics,
+safe checkpoint reload and identical arbitrary-grid predictions. A separate CUDA sliding-
+window test passes. Actual CLI training took two optimizer steps and saved
+`outputs/verified-training/last.ckpt`; CLI checkpoint inference also completed. These
+are execution smokes, not claims of useful segmentation accuracy.
+
 [A. Executive summary](#a-executive-summary) · [B. Requirements](#b-original-requirements) · [C. Recovered history](#c-recovered-conversation-context) · [D. Architecture](#d-repository-architecture) · [E. Status](#e-implementation-status) · [F. Environment](#f-environment-and-dependencies) · [G. Verification](#g-test-and-execution-results) · [H. Scientific risks](#h-scientific-and-technical-risks) · [I. Defects and debt](#i-bugs-technical-debt-and-blockers) · [J. Roadmap](#j-prioritized-implementation-roadmap) · [K. Next steps](#k-immediate-next-steps) · [L. Commands](#l-commands-and-quick-start) · [M. Agent instructions](#m-instructions-for-the-next-ai-coding-agent)
 
 Evidence labels used below:
