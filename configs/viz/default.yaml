@@ -3,4 +3,4 @@ off_screen: ${oc.env:SONOVISION_OFFSCREEN,false}
 window_size: [1280, 900]
 export:
   formats: [vti, stl, png]
-  isosurface_smoothing_iters: 30
+  # Label surfaces are exported unsmoothed; no unvalidated shape modification.

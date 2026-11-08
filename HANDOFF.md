@@ -57,6 +57,14 @@ the centre-domain boundary; genuinely outside points retain fill behavior. All e
 regressions and existing geometry/synthetic tests pass. This is a concrete numerical defect
 fix, independent of reconstruction methods.
 
+**Educational viewer milestone:** `viz/viewer.py` supports physical PyVista ImageData,
+3D rotation/zoom, three slice sliders, per-label visibility and acquired/reconstructed
+frame comparison. VTI, unsmoothed STL, PNG and a coordinate/provenance manifest export
+are implemented. Three smoke tests run with EGL in this environment and verify physical
+point values, rotated anisotropic geometry, label IDs, mesh bounds, controls and screenshots.
+An actual `sonovision-viewer` headless CLI run saved a visually inspected three-panel PNG.
+Xvfb/OSMesa renderers are also accepted in CI; missing rendering is not silently skipped.
+
 [A. Executive summary](#a-executive-summary) · [B. Requirements](#b-original-requirements) · [C. Recovered history](#c-recovered-conversation-context) · [D. Architecture](#d-repository-architecture) · [E. Status](#e-implementation-status) · [F. Environment](#f-environment-and-dependencies) · [G. Verification](#g-test-and-execution-results) · [H. Scientific risks](#h-scientific-and-technical-risks) · [I. Defects and debt](#i-bugs-technical-debt-and-blockers) · [J. Roadmap](#j-prioritized-implementation-roadmap) · [K. Next steps](#k-immediate-next-steps) · [L. Commands](#l-commands-and-quick-start) · [M. Agent instructions](#m-instructions-for-the-next-ai-coding-agent)
 
 Evidence labels used below:
