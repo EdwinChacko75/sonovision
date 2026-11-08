@@ -5,3 +5,6 @@ grid_margin_mm: 2.0
 method: distance_weighted   # nearest | distance_weighted | gaussian
 kernel_radius_mm: 1.5
 hole_fill_radius_vox: 2
+hole_fill_passes: 1
+gaussian_sigma_mm: null   # radius / 3; spherical truncation at kernel_radius_mm
+distance_epsilon_mm: 0.001

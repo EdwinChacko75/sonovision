@@ -21,6 +21,16 @@ cover each mismatch, matching rotated anisotropic grids and large-coordinate tol
 Verified: 28 CPU tests pass; expanded Ruff lint/format and mypy pass. No numerical
 phantom behavior or scientific validation was relaxed.
 
+**Compounding milestone:** `CompoundingReconstructor` implements nearest, bounded
+inverse-distance and truncated Gaussian forward splatting in physical millimetres,
+including rotated anisotropic lattices. Original weights/coverage and imputed support
+are separate; local filling is limited by configured index-space radius/passes. It is
+classified `simplified_baseline`, with no UltraGauss/Ultra-NeRF reproduction claim.
+Thirty focused tests pass. The degraded tiny fixture measured observed-support MAE
+0.0724971 and correlation 0.780092; the old suggested >0.8 correlation was not achieved.
+The no-degradation geometry fixture passes MAE <0.06 and correlation >0.9. The combined
+CPU suite at this milestone has 91 passing tests; Ruff lint/format and mypy pass.
+
 [A. Executive summary](#a-executive-summary) · [B. Requirements](#b-original-requirements) · [C. Recovered history](#c-recovered-conversation-context) · [D. Architecture](#d-repository-architecture) · [E. Status](#e-implementation-status) · [F. Environment](#f-environment-and-dependencies) · [G. Verification](#g-test-and-execution-results) · [H. Scientific risks](#h-scientific-and-technical-risks) · [I. Defects and debt](#i-bugs-technical-debt-and-blockers) · [J. Roadmap](#j-prioritized-implementation-roadmap) · [K. Next steps](#k-immediate-next-steps) · [L. Commands](#l-commands-and-quick-start) · [M. Agent instructions](#m-instructions-for-the-next-ai-coding-agent)
 
 Evidence labels used below:
