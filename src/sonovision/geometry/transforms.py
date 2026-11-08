@@ -138,6 +138,13 @@ def sample_volume_at_world_points(
     """Sample ``volume`` at world points ``[..., 3]``; points outside the grid get ``fill_value``."""
     pts = np.asarray(points_xyz, dtype=np.float64)
     ijk = volume.grid.world_to_index(pts.reshape(-1, 3))
+    # Physical/index roundtrips on rotated grids can put exact boundary centres a few
+    # ulps outside the centre domain. SciPy's constant mode would turn those into fill
+    # values. Snap only within a small index tolerance; actual outside samples remain
+    # outside and keep the declared fill behaviour.
+    upper = np.asarray(volume.grid.shape_xyz, dtype=np.float64) - 1
+    ijk = np.where(np.abs(ijk) <= 1e-7, 0.0, ijk)
+    ijk = np.where(np.abs(ijk - upper) <= 1e-7, upper, ijk)
     coords = np.stack([ijk[:, 2], ijk[:, 1], ijk[:, 0]], axis=0)  # map_coordinates wants (k, j, i)
     order = 1 if mode == "linear" else 0
     array = volume.array

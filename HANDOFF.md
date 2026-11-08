@@ -50,6 +50,13 @@ Run-level config, environment, splits and summary are saved. Whole-organ Dice wa
 anatomical validation or a paper benchmark. Model-facing inputs remove masks and
 phantom metadata; grids use fitting frames only; reference grids enter evaluation only.
 
+**Rotated-grid sampling repair:** New boundary tests demonstrated that roundoff in
+world/index conversion could turn exact boundary centres into outside fill values (seven
+of eight new cases initially failed). NumPy sampling now snaps only within 1e-7 voxel of
+the centre-domain boundary; genuinely outside points retain fill behavior. All eight
+regressions and existing geometry/synthetic tests pass. This is a concrete numerical defect
+fix, independent of reconstruction methods.
+
 [A. Executive summary](#a-executive-summary) · [B. Requirements](#b-original-requirements) · [C. Recovered history](#c-recovered-conversation-context) · [D. Architecture](#d-repository-architecture) · [E. Status](#e-implementation-status) · [F. Environment](#f-environment-and-dependencies) · [G. Verification](#g-test-and-execution-results) · [H. Scientific risks](#h-scientific-and-technical-risks) · [I. Defects and debt](#i-bugs-technical-debt-and-blockers) · [J. Roadmap](#j-prioritized-implementation-roadmap) · [K. Next steps](#k-immediate-next-steps) · [L. Commands](#l-commands-and-quick-start) · [M. Agent instructions](#m-instructions-for-the-next-ai-coding-agent)
 
 Evidence labels used below:
