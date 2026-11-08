@@ -1,0 +1,20 @@
+# Minimal synthetic dataset for CI smoke tests (fast on CPU).
+defaults:
+  - synthetic
+n_subjects: 3
+phantom:
+  shape_zyx: [40, 48, 48]
+  spacing_xyz: [1.6, 1.6, 1.6]
+  organ_radii_mm: [26.0, 17.0, 20.0]
+frames:
+  shape_hw: [40, 48]
+  spacing_rc: [1.6, 1.6]
+sweeps:
+  - kind: linear
+    n_frames: 12
+    extent_mm: 48.0
+    azimuth_deg: 0.0
+  - kind: linear
+    n_frames: 12
+    extent_mm: 48.0
+    azimuth_deg: 90.0

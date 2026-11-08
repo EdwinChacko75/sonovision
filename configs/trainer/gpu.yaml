@@ -1,0 +1,7 @@
+defaults:
+  - cpu
+accelerator: gpu
+devices: 1
+precision: 32-true
+max_epochs: 50
+enable_progress_bar: true

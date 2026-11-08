@@ -1,0 +1,11 @@
+# Evaluation protocol switches. Undefined metrics are reported as undefined, never imputed.
+reconstruction:
+  image_similarity: true        # SSIM / PSNR on withheld and input planes
+  geometric_accuracy: true      # Dice / MSSD vs reference labels (if available)
+  consistency: true             # input-plane / withheld-plane organ-outline Dice (needs frame masks)
+  ssim_window: 7
+  surface_distance_percentile: 95
+segmentation:
+  per_class_dice: true
+  surface_distances: true
+  slice_consistency: true

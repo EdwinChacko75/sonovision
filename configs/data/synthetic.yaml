@@ -1,0 +1,28 @@
+# Deterministic synthetic phantom subjects (software validation only - never report as real data).
+_target_: sonovision.data.datasets.synthetic.SyntheticSweepDataset
+n_subjects: 5
+base_seed: 1000
+phantom:
+  shape_zyx: [80, 80, 80]
+  spacing_xyz: [1.0, 1.0, 1.0]
+  organ_radii_mm: [28.0, 18.0, 22.0]
+  n_vessels: 3
+frames:
+  shape_hw: [64, 80]
+  spacing_rc: [1.0, 1.0]
+  attenuation_per_mm: 0.006
+  speckle_shape: 12.0
+  sector: false
+sweeps:
+  - kind: linear
+    n_frames: 32
+    extent_mm: 50.0
+    azimuth_deg: 0.0
+  - kind: linear
+    n_frames: 32
+    extent_mm: 50.0
+    azimuth_deg: 90.0
+  - kind: fan
+    n_frames: 16
+    angle_deg: 50.0
+    azimuth_deg: 45.0

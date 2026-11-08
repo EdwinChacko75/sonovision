@@ -1,0 +1,7 @@
+# Tiny run used by integration tests.
+defaults:
+  - cpu
+max_epochs: 1
+max_steps: 2
+limit_train_batches: 2
+limit_val_batches: 1

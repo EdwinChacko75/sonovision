@@ -1,0 +1,6 @@
+# All filesystem locations in one place. Override with env vars or CLI (paths.data_root=/mnt/data).
+data_root: ${oc.env:SONOVISION_DATA_ROOT,${hydra:runtime.cwd}/data}
+raw_dir: ${paths.data_root}/raw
+cache_dir: ${paths.data_root}/cache
+weights_dir: ${oc.env:SONOVISION_WEIGHTS_DIR,${hydra:runtime.cwd}/weights}
+output_root: ${oc.env:SONOVISION_OUTPUT_ROOT,${hydra:runtime.cwd}/outputs}

@@ -1,0 +1,4 @@
+# LiverUSRecon adapter. Requires data obtained from the authors (see docs/datasets.md).
+_target_: sonovision.data.datasets.liverusrecon.LiverUSReconDataset
+root: ${paths.raw_dir}/liverusrecon
+normalize: minmax

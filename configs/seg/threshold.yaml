@@ -1,0 +1,7 @@
+# Intensity-threshold + connected-component baseline (simplified research baseline, no learning).
+_target_: sonovision.seg.threshold.ThresholdSegmenter
+threshold: otsu            # otsu | number in [0,1]
+smoothing_sigma_vox: 1.0
+min_component_voxels: 200
+keep_largest: true
+class_names: {1: organ}
