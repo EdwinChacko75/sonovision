@@ -1,0 +1,105 @@
+import json
+
+import numpy as np
+import pytest
+
+from sonovision.data.types import VolumeGrid
+from sonovision.eval.metrics import coverage_metrics, dice, per_class_dice, psnr, ssim, surface_distances
+from sonovision.eval.report import aggregate_reports
+from sonovision.eval.types import MetricReport, MetricValue
+from sonovision.geometry.transforms import rotation_matrix
+
+
+def test_dice_declares_empty_and_explicit_tissue_semantics():
+    empty = np.zeros((3, 3, 3), dtype=np.uint8)
+    labels = empty.copy()
+    labels[1, 1, :] = [1, 2, 3]
+    whole = (labels > 0).astype(np.uint8)
+    assert dice(whole > 0, labels > 0).value == 1
+    classes = per_class_dice(whole, labels, {1: "organ", 2: "vessel", 3: "cyst", 4: "absent"})
+    assert classes[0].value == 0.5
+    assert classes[1].value == classes[2].value == 0
+    assert not classes[3].defined
+    assert not dice(empty, empty).defined
+    assert dice(empty, labels).value == 0
+
+
+def test_surface_distance_single_voxels_uses_physical_spacing_and_rotation():
+    grid = VolumeGrid((5, 5, 5), (2, 3, 5), direction=rotation_matrix("y", 0.7))
+    pred, ref = np.zeros(grid.shape_zyx, bool), np.zeros(grid.shape_zyx, bool)
+    pred[1, 1, 1] = True
+    ref[2, 1, 2] = True
+    scores = surface_distances(pred, ref, grid)
+    assert all(s.value == pytest.approx(np.sqrt(29)) for s in scores)
+    assert all(s.unit == "mm" for s in scores)
+    assert all(s.value == 0 for s in surface_distances(pred, pred, grid))
+
+
+def test_surface_distance_directed_mean_and_max_directed_hd95_convention():
+    grid = VolumeGrid((1, 1, 3), (2, 3, 5))
+    pred = np.array([[[1, 0, 0]]], bool)
+    ref = np.ones((1, 1, 3), bool)
+    mssd, hd95 = surface_distances(pred, ref, grid)
+    assert mssd.value == pytest.approx(1)
+    assert hd95.value == pytest.approx(3.8)  # max(p95([0]), p95([0,2,4])), not pooled 3.7
+    assert all(not s.defined for s in surface_distances(np.zeros_like(pred), ref, grid))
+    with pytest.raises(ValueError, match="grid"):
+        surface_distances(pred, ref, VolumeGrid((2, 2, 2), (1, 1, 1)))
+
+
+def test_image_similarity_constants_small_images_and_declared_range():
+    zeros = np.zeros((9, 9))
+    assert ssim(zeros, zeros).value == pytest.approx(1)
+    exact = psnr(zeros, zeros)
+    assert not exact.defined and "infinity" in exact.reason
+    assert psnr(zeros, np.full_like(zeros, 0.1)).value == pytest.approx(20)
+    assert psnr(zeros, np.full_like(zeros, 0.1), data_range=2).value == pytest.approx(26.0206, abs=1e-4)
+    assert not ssim(zeros[:2, :2], zeros[:2, :2]).defined
+    assert not ssim(zeros, zeros, mask=np.zeros_like(zeros, bool)).defined
+    assert not psnr(zeros, zeros, mask=np.zeros_like(zeros, bool)).defined
+    with pytest.raises(ValueError, match="window_size"):
+        ssim(zeros, zeros, window_size=4)
+    with pytest.raises(ValueError, match="data_range"):
+        psnr(zeros, zeros, data_range=0)
+
+
+def test_image_support_excludes_reference_outside_samples():
+    pred = np.zeros((9, 9))
+    ref = np.ones((9, 9))
+    support = np.zeros((9, 9), bool)
+    support[2:7, 2:7] = True
+    ref[support] = 0.1
+    assert psnr(pred, ref, mask=support).value == pytest.approx(20)
+    assert ssim(pred, ref, window_size=3, mask=support).defined
+
+
+@pytest.mark.parametrize("metric", [dice, psnr, ssim])
+def test_metric_nonfinite_and_shape_errors_are_not_silently_scored(metric):
+    with pytest.raises(ValueError, match="finite"):
+        metric(np.full((3, 3), np.nan), np.zeros((3, 3)))
+    with pytest.raises(ValueError, match="shapes"):
+        metric(np.zeros((3, 3)), np.zeros((4, 4)))
+
+
+def test_coverage_preserves_observation_vs_imputation():
+    observed = np.array([1, 0, 0, 0], bool)
+    filled = np.array([0, 1, 0, 0], bool)
+    metrics = coverage_metrics(observed, filled)
+    assert [m.value for m in metrics] == [0.25, 0.25, 0.5]
+    with pytest.raises(ValueError, match="exclude observed"):
+        coverage_metrics(observed, observed)
+
+
+def test_json_report_and_summary_preserve_undefined_counts(tmp_path):
+    first = MetricReport("a", "baseline", [MetricValue("dice", 0.5), MetricValue.undefined("hd95", "empty", "mm")])
+    second = MetricReport("b", "baseline", [MetricValue.undefined("dice", "absent")])
+    path = first.save(tmp_path / "report.json")
+    assert json.loads(path.read_text())["metrics"][1]["value"] is None
+    assert MetricReport.load(path).to_dict() == first.to_dict()
+    summary = aggregate_reports([first, second])
+    assert summary["dice"]["mean"] == 0.5
+    assert summary["dice"]["defined_count"] == summary["dice"]["undefined_count"] == 1
+    assert summary["hd95"]["mean"] is None
+    assert summary["hd95"]["missing_count"] == 1
+    with pytest.raises(ValueError, match="finite"):
+        MetricValue("invalid", float("inf"))

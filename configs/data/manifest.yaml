@@ -1,0 +1,4 @@
+# Persisted cases with explicit poses/spacing and evaluation-only reference fields.
+_target_: sonovision.data.datasets.manifest.ManifestSweepDataset
+manifest_path: ${paths.data_root}/manifest.json
+validate: true

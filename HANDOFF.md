@@ -31,6 +31,25 @@ Thirty focused tests pass. The degraded tiny fixture measured observed-support M
 The no-degradation geometry fixture passes MAE <0.06 and correlation >0.9. The combined
 CPU suite at this milestone has 91 passing tests; Ruff lint/format and mypy pass.
 
+**Data/evaluation milestone:** Deterministic Hydra synthetic datasets, strict NPZ/JSON
+sweeps, NIfTI/JSON physical volumes, explicit manifests and subject split persistence
+are implemented. Evaluation includes Dice, per-class Dice, physical MSSD/HD95,
+SSIM/PSNR, support/coverage, withholding and aggregate defined/undefined/missing counts.
+See `docs/evaluation.md` for conventions. Hydra nested configs are converted at the
+dataset boundary so generated provenance actually serializes. Binary threshold/Otsu
+segmentation is a simplified whole-organ baseline; tissue-class scores are undefined
+when the method cannot predict tissue classes. Thirty-three focused data/evaluation/
+threshold tests pass; their Ruff lint/format and mypy checks pass.
+
+**First executable baseline:** `.venv/bin/sonovision-evaluate
++experiment=synthetic_smoke hydra.run.dir=outputs/verified-smoke` ran successfully on
+CPU. Actual per-subject output includes reconstruction/segmentation NIfTIs and sidecars,
+weights and separate observed/filled coverage, fitting/withheld NPZs, metrics/metadata.
+Run-level config, environment, splits and summary are saved. Whole-organ Dice was
+0.24953 on the selected synthetic subject; this is a weak intensity baseline, not
+anatomical validation or a paper benchmark. Model-facing inputs remove masks and
+phantom metadata; grids use fitting frames only; reference grids enter evaluation only.
+
 [A. Executive summary](#a-executive-summary) · [B. Requirements](#b-original-requirements) · [C. Recovered history](#c-recovered-conversation-context) · [D. Architecture](#d-repository-architecture) · [E. Status](#e-implementation-status) · [F. Environment](#f-environment-and-dependencies) · [G. Verification](#g-test-and-execution-results) · [H. Scientific risks](#h-scientific-and-technical-risks) · [I. Defects and debt](#i-bugs-technical-debt-and-blockers) · [J. Roadmap](#j-prioritized-implementation-roadmap) · [K. Next steps](#k-immediate-next-steps) · [L. Commands](#l-commands-and-quick-start) · [M. Agent instructions](#m-instructions-for-the-next-ai-coding-agent)
 
 Evidence labels used below:

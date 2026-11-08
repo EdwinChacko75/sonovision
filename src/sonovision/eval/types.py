@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,12 @@ class MetricValue:
     defined: bool = True
     reason: str | None = None
     category: str = "other"  # image_similarity | geometric_accuracy | segmentation_accuracy | consistency | runtime
+
+    def __post_init__(self) -> None:
+        if self.defined and (self.value is None or not math.isfinite(self.value)):
+            raise ValueError("defined metric values must be finite numbers")
+        if not self.defined and (self.value is not None or not self.reason):
+            raise ValueError("undefined metrics require a null value and an explanatory reason")
 
     @classmethod
     def undefined(cls, name: str, reason: str, unit: str = "", category: str = "other") -> MetricValue:
@@ -69,7 +76,7 @@ class MetricReport:
     def save(self, path: Path | str) -> Path:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(self.to_dict(), indent=2, default=str))
+        path.write_text(json.dumps(self.to_dict(), indent=2, default=str, allow_nan=False))
         return path
 
     @classmethod
