@@ -1,0 +1,71 @@
+# Architecture
+
+Updated November 8, 2026. SonoVision is an educational research prototype, never for diagnosis or
+commercial use. [conventions.md](conventions.md) defines the authoritative coordinate contracts.
+
+## Data and model boundaries
+
+```text
+SyntheticSweepDataset / ManifestSweepDataset
+    └── SweepCase
+         ├── Sweep: images + calibrated poses + pixel spacing
+         └── reference intensity/labels: evaluation only
+
+run_case: withhold frames → remove masks/reference metadata → Reconstructor.fit(Sweep)
+         → intensity Volume → Segmenter.segment(Volume) → label Volume
+         → evaluate withheld frames and independent references → persist report/artifacts
+
+EducationalViewer: persisted intensity + optional labels/frames → interactive scene / exports
+```
+
+`Sweep.images` is `[N,H,W]`; `Volume.array` is `[D,H,W]`. Poses are proper rigid
+`T_world_from_frame` transforms. All physical coordinates are millimetres. `VolumeGrid` stores
+`shape_zyx`, `spacing_xyz`, `origin_xyz` and orthonormal direction columns. Result wrappers reject
+physical grid changes, including equal-shaped arrays with different origins, spacings or directions.
+
+`SweepCase` keeps references outside the model-facing object. The pipeline additionally removes
+per-frame masks, label names and phantom configuration before fitting. The interface alone cannot
+prevent a caller from supplying a reference-derived grid; applications must preserve this boundary.
+The operational pipeline derives its grid exclusively from fitting frames, after withholding.
+
+The synthetic-only Lightning adapter explicitly designates simulated training/validation labels
+as supervised software-fixture targets after splitting subjects. Test labels remain reserved for
+evaluation. It rejects real datasets; real evaluation references cannot be reused as training targets.
+
+## Independent modules
+
+| Module | Responsibility |
+| --- | --- |
+| `data/types.py`, `data/preprocess.py` | Validated arrays, physical grids, geometry-preserving crop/resize |
+| `data/synthetic.py`, `data/datasets/` | Deterministic fixtures; subject loading, inventories and splits |
+| `data/io.py` | Pickle-free sweep arrays, JSON metadata, NIfTI and case persistence |
+| `geometry/` | NumPy/PyTorch transforms, plane sampling, evaluation-only reference resampling |
+| `recon/base.py`, `recon/compounding.py` | Shared reconstruction contract and known-pose compounding |
+| `seg/base.py`, `seg/threshold.py` | Shared label contract and binary threshold baseline |
+| `training/`, `seg/dynunet.py` | Verified adapted Lightning/MONAI training, checkpoints and sliding-window inference |
+| `eval/` | Metric definitions, withheld-frame protocol and strict JSON reports |
+| `pipeline.py` | Scientific orchestration and subject artifacts |
+| `cli/` | Hydra commands, selected subject splits and environment/config capture |
+| `viz/viewer.py` | Optional PyVista/VTK educational display and exports |
+
+Concrete methods declare `MethodInfo` and `IntegrationStatus`. `ReconstructionResult` contains the
+volume, final poses, timing, provenance, optional model renderer and coverage diagnostics.
+`SegmentationResult` contains physical integer labels, class names, timing and provenance. A volume
+method renders comparison planes with trilinear sampling; labels use nearest-neighbour sampling.
+
+## Persistence and reproducibility
+
+A Hydra run stores its resolved configuration, environment/package/Git snapshot and persisted
+subject split. Subject output includes `fitting.npz`, optional `withheld.npz`, NIfTI reconstruction,
+segmentation and coverage arrays, `metrics.json` and `metadata.json`. Each NPZ/NIfTI has a required
+JSON sidecar. See [datasets.md](datasets.md) for format and physical-coordinate details.
+
+`reconstruction_fit_seconds` excludes automatic grid creation. Segmentation timing covers the model
+wrapper call. `processing_seconds` covers splitting, reconstruction, segmentation and evaluation;
+it is recorded before artifact serialization and viewer rendering. These timings are distinct from
+training time and complete command wall time.
+
+Seeds initialize Python, NumPy and PyTorch; independent generators determine synthetic subjects,
+subject splits and withheld frames. Deterministic PyTorch algorithms are requested with warnings.
+Numerical identity across devices, dependency versions or unsupported stochastic kernels is not
+promised. Reuse the recorded configuration and environment when reproducing an experiment.

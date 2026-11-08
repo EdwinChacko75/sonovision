@@ -1,0 +1,54 @@
+"""Actual Hydra entrypoints and one complete persisted CPU experiment."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from hydra import compose, initialize_config_dir
+
+from sonovision.data.io import load_volume
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def cli(command, *arguments):
+    return subprocess.run(
+        [sys.executable, "-m", f"sonovision.cli.{command}", *arguments],
+        cwd=ROOT,
+        env={**os.environ, "CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": "2", "MKL_NUM_THREADS": "2"},
+        text=True,
+        capture_output=True,
+        timeout=60,
+        check=True,
+    )
+
+
+@pytest.mark.parametrize("command", ["synth", "reconstruct", "segment", "evaluate", "benchmark", "viewer", "train"])
+def test_cli_help_resolves_all_entrypoints(command):
+    assert "Hydra" in cli(command, "--help").stdout
+
+
+def test_actual_hydra_cpu_pipeline(tmp_path):
+    result = cli("evaluate", "+experiment=synthetic_smoke", f"hydra.run.dir={tmp_path}")
+    assert "Educational" in result.stdout
+    summary = json.loads((tmp_path / "summary.json").read_text())
+    subject = summary["subjects"][0]
+    volume = load_volume(tmp_path / subject / "reconstruction.nii.gz")
+    labels = load_volume(tmp_path / subject / "segmentation.nii.gz")
+    assert volume.grid.same_geometry(labels.grid)
+    assert (tmp_path / "environment.json").is_file()
+    assert (tmp_path / "config.yaml").is_file()
+    report = json.loads((tmp_path / subject / "metrics.json").read_text())
+    assert report["metadata"]["synthetic"] is True
+    assert set(report["metadata"]["fitting_frame_ids"]).isdisjoint(report["metadata"]["withheld_frame_ids"])
+    assert summary["metrics"]["whole_organ_dice"]["defined_count"] == 1
+
+
+def test_smoke_experiment_allows_segmenter_replacement():
+    with initialize_config_dir(version_base="1.3", config_dir=str(ROOT / "configs")):
+        cfg = compose(config_name="config", overrides=["+experiment=synthetic_smoke", "seg=dynunet_tiny"])
+    assert cfg.seg._target_ == "sonovision.seg.dynunet.DynUNetSegmenter"
+    assert "min_component_voxels" not in cfg.seg

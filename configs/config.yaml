@@ -24,6 +24,11 @@ split_seed: 0
 withheld_fraction: 0.1
 device: auto  # auto | cpu | cuda | cuda:N
 
+training:
+  batch_size: 1
+  patches_per_subject: 2
+  num_workers: 0
+
 hydra:
   run:
     dir: ${paths.output_root}/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}

@@ -1,0 +1,74 @@
+# Scientific assumptions and metric policy
+
+Updated November 8, 2026. All outputs are educational software artifacts, without clinical validation.
+Synthetic tests establish software behavior, not patient-level anatomical accuracy.
+
+## Acquisition and reconstruction
+
+- Input images occupy a Cartesian frame plane with calibrated row/column spacing. Pixel `(0,0)`
+  is a centre, depth increases along frame `+y`, and poses map frame millimetres to world millimetres.
+- A static, rigid subject is assumed during an acquisition. Respiratory motion, probe deformation,
+  pose uncertainty and convex-probe calibration are not corrected by the baseline.
+- Every frame requires a valid pose. No identity poses, spacing defaults or missing labels are
+  fabricated to admit real data. A sector mask does not supply a calibrated curvilinear ray model.
+- The reconstruction grid uses fitting-frame geometry. Withheld images are removed first. Reference
+  CT, reference labels and phantom bounds cannot select the grid, fit the reconstruction, tune its
+  parameters or provide inference prompts.
+- Nearest compounding accumulates one rounded voxel per pixel. Distance-weighted and truncated
+  Gaussian compounding use Euclidean distances in millimetres. Coverage means positive accumulated
+  kernel weight, not uniformly sampled tissue or a confidence probability.
+- Optional hole filling averages supported neighbours in a spherical voxel-index neighbourhood.
+  Its physical footprint varies with anisotropic spacing and it can extend the observed boundary.
+  Original weights remain zero in filled voxels. Disable filling for an observed-support experiment.
+
+## Anatomical label semantics
+
+The synthetic phantom has `0=background`, `1=organ parenchyma`, `2=vessel`, `3=cyst`. It is a generic
+organ fixture, not a validated liver model. Whole-organ foreground is the union `labels > 0`,
+including synthetic vessels and cysts. Individual tissue scores compare the exact numeric labels.
+
+The threshold baseline predicts only binary foreground label `1`. Its threshold, smoothing and
+component operations do not establish organ identity. The pipeline reports whole-organ Dice against
+the foreground union; individual tissue-label Dice is explicitly undefined for this binary method.
+It does not interpret its foreground as tissue class `1` to generate misleading multiclass scores.
+
+## Evaluation definitions
+
+| Quantity | Convention |
+| --- | --- |
+| Dice | `2*intersection/(prediction_count+reference_count)`; both empty is undefined; one empty is zero |
+| Surface | Six-connected boundary voxel centres; image exterior is background |
+| MSSD | Arithmetic mean of the two directed mean nearest-surface distances, in mm |
+| HD95 | Maximum of the two directed 95th percentiles, using NumPy linear interpolation; not a pooled percentile |
+| Empty surfaces | MSSD and HD95 undefined if either mask is empty |
+| PSNR | Declared intensity range `1`; requested support only; exact match is undefined with an infinity explanation |
+| SSIM | Uniform windows, range `1`; only completely supported windows without padded boundaries; shrink to fitting odd window; dimensions below three are undefined |
+| Coverage | Observed, newly filled and their union, divided by the complete reconstruction grid |
+
+Reference intensity is resampled trilinearly with a separate valid-centre support mask. The pipeline
+scores synthetic echogenicity references only; CT-to-ultrasound intensity SSIM/PSNR is not assumed
+meaningful. Synthetic acquired images include attenuation, blur, noise and view effects, so exact
+agreement with view-independent reference echogenicity is not expected. Both reference-supported
+and reference-supported/originally-observed intensity metrics are available.
+
+Segmentation geometry is evaluated on the full reference-label lattice. Prediction outside its
+reconstructed domain is background, so absent reconstruction coverage is penalized. Labels resample
+with nearest-neighbour interpolation. Frame consistency uses all withheld foreground labels and
+scores complete withheld images, including reconstruction holes as zeros. Withholding retains at
+least one fitting frame in each acquisition sweep. Single-frame acquisitions cannot contribute a
+withheld frame. Nearby frames from one subject remain correlated; frame withholding is not a
+replacement for independent subject evaluation.
+
+JSON reports retain undefined values as `null` with reasons. Subject aggregates use only defined
+values and retain defined, undefined and missing counts. Individual frame scores remain in subject
+reports; benchmark summaries aggregate subject-level scores rather than pooling frames across
+subjects.
+
+## Scope requiring a separate decision
+
+Real-data use requires documented consent/access, healthy-subject criteria, calibration, registration
+and compatible label semantics. Whether real 3D reference labels may supervise segmentation training
+under proposal constraint C3 needs an explicit scientific protocol. Synthetic software-training
+fixtures do not authorize CT-derived priors or real reference supervision. No threshold tuning,
+pose refinement or prompt selection may use withheld/evaluation references without declaring a
+separate oracle experiment.

@@ -80,6 +80,8 @@ def evaluate_withheld(
     segmentation: Volume | None = None,
     *,
     window_size: int = 7,
+    image_metrics: bool = True,
+    mask_metrics: bool = True,
 ) -> list[MetricValue]:
     """Render withheld poses only after fitting; score whole-organ foreground as label > 0.
 
@@ -89,19 +91,27 @@ def evaluate_withheld(
     If frame labels exist, consistency compares all foreground labels with the predicted
     whole-organ foreground; this is distinct from individual tissue-label accuracy.
     """
-    if withheld is None:
-        return [MetricValue.undefined("withheld_ssim", "no withheld frames", category="consistency")]
     metrics: list[MetricValue] = []
-    families: dict[str, list[MetricValue]] = {"psnr": [], "ssim": [], "dice": []}
+    families: dict[str, list[MetricValue]] = {}
+    if image_metrics:
+        families.update({"psnr": [], "ssim": []})
+    if mask_metrics:
+        families["dice"] = []
+    if withheld is None:
+        return [
+            MetricValue.undefined(f"withheld_{name}", "no withheld frames", category="consistency") for name in families
+        ]
     for index, pose in enumerate(withheld.poses):
         frame_id = withheld.frame_ids[index] if withheld.frame_ids is not None else str(index)
-        prefix = f"withheld/{frame_id}/"
-        rendered = result.render_plane(pose, withheld.frame_shape_hw, withheld.spacing_rc)
-        scores = image_similarity(rendered, withheld.images[index], prefix=prefix, window_size=window_size)
-        metrics.extend(scores)
-        families["psnr"].append(scores[0])
-        families["ssim"].append(scores[1])
-        if segmentation is not None and withheld.masks is not None:
+        # Acquisition sources may repeat frame names; the stable positional index disambiguates.
+        prefix = f"withheld/{index:04d}_{frame_id}/"
+        if image_metrics:
+            rendered = result.render_plane(pose, withheld.frame_shape_hw, withheld.spacing_rc)
+            scores = image_similarity(rendered, withheld.images[index], prefix=prefix, window_size=window_size)
+            metrics.extend(scores)
+            families["psnr"].append(scores[0])
+            families["ssim"].append(scores[1])
+        if mask_metrics and segmentation is not None and withheld.masks is not None:
             label_plane = resample_plane(
                 segmentation, pose, withheld.frame_shape_hw, withheld.spacing_rc, mode="nearest"
             )

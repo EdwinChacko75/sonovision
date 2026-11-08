@@ -76,7 +76,7 @@ class MetricReport:
     def save(self, path: Path | str) -> Path:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(self.to_dict(), indent=2, default=str, allow_nan=False))
+        path.write_text(json.dumps(self.to_dict(), indent=2, allow_nan=False))
         return path
 
     @classmethod

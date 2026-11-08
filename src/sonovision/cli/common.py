@@ -1,0 +1,64 @@
+"""Shared command orchestration; commands use the same scientific pipeline."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from hydra.core.hydra_config import HydraConfig
+from hydra.utils import instantiate
+from omegaconf import DictConfig, OmegaConf
+
+from sonovision.data.datasets.base import SweepDataset
+from sonovision.data.datasets.manifest import save_split, write_manifest
+from sonovision.pipeline import DISCLAIMER, aggregate_reports, run_case
+from sonovision.utils.env import save_environment_info
+from sonovision.utils.seed import seed_everything
+
+
+def prepare_run(cfg: DictConfig) -> Path:
+    """Record the resolved experiment, software environment and deterministic seed."""
+    seed_everything(int(cfg.seed), deterministic=bool(cfg.deterministic))
+    output = Path(HydraConfig.get().runtime.output_dir)
+    output.mkdir(parents=True, exist_ok=True)
+    OmegaConf.save(cfg, output / "config.yaml", resolve=True)
+    save_environment_info(output, Path(__file__).resolve().parents[3])
+    return output
+
+
+def run(cfg: DictConfig, *, stage: str = "evaluate") -> Path:
+    output = prepare_run(cfg)
+    dataset: SweepDataset = instantiate(cfg.data)
+    splits = save_split(output / "splits.json", dataset.subject_ids, tuple(cfg.split_fractions), int(cfg.split_seed))
+    subjects = list(cfg.subjects) if cfg.subjects is not None else splits[str(cfg.split)]
+    if not subjects:
+        raise ValueError(f"no subjects selected for split {cfg.split!r}; use subjects=[id] or a nonempty split")
+    if len(set(subjects)) != len(subjects) or not set(subjects) <= set(dataset.subject_ids):
+        raise ValueError("subjects must be unique IDs from the selected dataset")
+    if any(Path(subject).name != subject or subject in {".", ".."} for subject in subjects):
+        raise ValueError("subject IDs used for artifacts must be safe directory names")
+    if stage == "synth":
+        write_manifest((dataset.load(subject) for subject in subjects), output / "dataset", name=dataset.name)
+    else:
+        reports = []
+        raw_evaluation = OmegaConf.to_container(cfg.eval, resolve=True)
+        if not isinstance(raw_evaluation, dict):
+            raise TypeError("eval configuration must be a mapping")
+        evaluation = {str(key): value for key, value in raw_evaluation.items()}
+        for subject in subjects:
+            reconstructor = instantiate(cfg.recon)
+            segmenter = None if stage == "reconstruct" else instantiate(cfg.seg)
+            result = run_case(
+                dataset.load(subject),
+                reconstructor,
+                segmenter,
+                output / subject,
+                withheld_fraction=float(cfg.withheld_fraction),
+                seed=int(cfg.seed),
+                ssim_window=int(cfg.eval.reconstruction.ssim_window),
+                evaluation=evaluation,
+            )
+            reports.append(result.report)
+        (output / "summary.json").write_text(json.dumps(aggregate_reports(reports), indent=2, allow_nan=False))
+    print(f"{DISCLAIMER}\nOutputs: {output}")
+    return output

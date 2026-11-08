@@ -1,0 +1,193 @@
+"""Synthetic/manifest pipeline with explicit model and evaluation boundaries."""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from sonovision.data.datasets.base import SweepCase
+from sonovision.data.io import save_sweep, save_volume
+from sonovision.data.types import Volume
+from sonovision.eval.metrics import coverage_metrics, dice, image_similarity, per_class_dice, surface_distances
+from sonovision.eval.protocols import evaluate_withheld, split_withheld
+from sonovision.eval.report import aggregate_reports as aggregate_metrics
+from sonovision.eval.types import MetricReport, MetricValue
+from sonovision.geometry.resample import resample_reference, resample_volume
+from sonovision.recon.base import ReconstructionResult, Reconstructor
+from sonovision.seg.base import SegmentationResult, Segmenter
+
+DISCLAIMER = "Educational research prototype only. Not clinically validated. Never for diagnosis or commercial use."
+
+
+@dataclass
+class PipelineResult:
+    reconstruction: ReconstructionResult
+    segmentation: SegmentationResult | None
+    report: MetricReport
+    output_dir: Path
+
+
+def run_case(
+    case: SweepCase,
+    reconstructor: Reconstructor,
+    segmenter: Segmenter | None,
+    output_dir: Path | str,
+    *,
+    withheld_fraction: float = 0.1,
+    seed: int = 0,
+    ssim_window: int = 7,
+    evaluation: Mapping[str, Any] | None = None,
+) -> PipelineResult:
+    """Withhold first, fit from images/poses, then evaluate and persist physical artifacts.
+
+    All grid selection uses fitting-frame geometry. The modelling Sweep has no masks,
+    label names, phantom configuration or reference metadata. References are consumed
+    only after reconstruction and segmentation. Whole-organ scores include every
+    nonzero reference label (organ parenchyma, vessels and cysts in the synthetic fixture).
+    """
+    options = dict(evaluation or {})
+    reconstruction_options = options.get("reconstruction", {})
+    segmentation_options = options.get("segmentation", {})
+    images_enabled = bool(reconstruction_options.get("image_similarity", True))
+    geometry_enabled = bool(reconstruction_options.get("geometric_accuracy", True))
+    consistency_enabled = bool(reconstruction_options.get("consistency", True)) and bool(
+        segmentation_options.get("slice_consistency", True)
+    )
+    ssim_window = int(reconstruction_options.get("ssim_window", ssim_window))
+    if reconstruction_options.get("surface_distance_percentile", 95) != 95:
+        raise ValueError("The documented surface convention supports HD95 only (percentile=95)")
+    start = time.perf_counter()
+    fitting, withheld = split_withheld(case.sweep, withheld_fraction, seed)
+    model_sweep = replace(
+        fitting,
+        masks=None,
+        labels=None,
+        metadata={
+            "dataset": case.sweep.metadata.get("dataset"),
+            "synthetic": case.sweep.metadata.get("synthetic", False),
+        },
+    )
+    reconstruction = reconstructor.fit(model_sweep)
+    segmentation = None if segmenter is None else segmenter.segment(reconstruction.volume)
+    grid = reconstruction.volume.grid
+    report = MetricReport(
+        case.subject_id,
+        reconstruction.method.name,
+        metadata={
+            "disclaimer": DISCLAIMER,
+            "synthetic": bool(case.sweep.metadata.get("synthetic", False)),
+            "seed": seed,
+            "reconstruction": reconstruction.summary(),
+            "segmentation": None if segmentation is None else segmentation.summary(),
+            "fitting_frame_ids": fitting.frame_ids,
+            "withheld_frame_ids": [] if withheld is None else withheld.frame_ids,
+            "grid_source": "fitting frames only",
+            "organ_semantics": "union of all foreground labels (>0)",
+            "surface_convention": "6-connected boundary voxel centres; mean directed means; max directed HD95",
+            "evaluation_options": options,
+        },
+    )
+    report.add(MetricValue("reconstruction_fit_seconds", reconstruction.fit_seconds, "s", category="runtime"))
+    if segmentation is not None:
+        report.add(
+            MetricValue("segmentation_inference_seconds", segmentation.inference_seconds, "s", category="runtime")
+        )
+    observed = reconstruction.extras.get("coverage_mask")
+    filled = reconstruction.extras.get("filled_mask")
+    if observed is not None:
+        report.extend(coverage_metrics(observed, filled))
+    report.extend(
+        evaluate_withheld(
+            reconstruction,
+            withheld,
+            None if segmentation is None else segmentation.labels,
+            window_size=ssim_window,
+            image_metrics=images_enabled,
+            mask_metrics=consistency_enabled,
+        )
+    )
+    if images_enabled and case.reference_intensity_volume is not None and report.metadata["synthetic"]:
+        reference, support = resample_reference(case.reference_intensity_volume, grid)
+        report.add(MetricValue("reference_support_fraction", float(support.mean()), category="coverage"))
+        report.extend(
+            image_similarity(
+                reconstruction.volume.array, reference.array, mask=support, prefix="reference/", window_size=ssim_window
+            )
+        )
+        if observed is not None:
+            report.extend(
+                image_similarity(
+                    reconstruction.volume.array,
+                    reference.array,
+                    mask=support & observed,
+                    prefix="reference_observed/",
+                    window_size=ssim_window,
+                )
+            )
+        report.metadata["intensity_reference"] = (
+            "synthetic view-independent echogenicity (input frames include degradations)"
+        )
+    elif images_enabled:
+        report.add(
+            MetricValue.undefined(
+                "reference/ssim", "no compatible synthetic ultrasound intensity reference", category="image_similarity"
+            )
+        )
+    if geometry_enabled and segmentation is not None and case.reference_label_volume is not None:
+        reference_labels = case.reference_label_volume
+        # Evaluate on the full reference lattice so missing reconstruction coverage is penalized.
+        predicted = resample_volume(segmentation.labels, reference_labels.grid)
+        report.add(dice(predicted.array > 0, reference_labels.array > 0, "whole_organ_dice"))
+        if segmentation_options.get("surface_distances", True):
+            report.extend(surface_distances(predicted.array > 0, reference_labels.array > 0, reference_labels.grid))
+        if not segmentation_options.get("per_class_dice", True):
+            pass
+        elif len(segmentation.class_names) == 1:
+            for label_id in reference_labels.labels or {}:
+                report.add(
+                    MetricValue.undefined(
+                        f"dice_class_{label_id}",
+                        "whole-organ binary method does not predict individual tissue classes",
+                        category="segmentation_accuracy",
+                    )
+                )
+        else:
+            report.extend(per_class_dice(predicted.array, reference_labels.array, reference_labels.labels or {}))
+        report.metadata["segmentation_evaluation_grid"] = reference_labels.grid.to_dict()
+    elif geometry_enabled:
+        report.add(
+            MetricValue.undefined(
+                "whole_organ_dice", "segmentation or reference labels unavailable", category="segmentation_accuracy"
+            )
+        )
+    report.add(MetricValue("processing_seconds", time.perf_counter() - start, "s", category="runtime"))
+    destination = Path(output_dir)
+    destination.mkdir(parents=True, exist_ok=True)
+    save_volume(reconstruction.volume, destination / "reconstruction.nii.gz")
+    if segmentation is not None:
+        save_volume(segmentation.labels, destination / "segmentation.nii.gz")
+    save_sweep(model_sweep, destination / "fitting.npz")
+    if withheld is not None:
+        save_sweep(withheld, destination / "withheld.npz")
+    for key in ("weights", "coverage_mask", "filled_mask", "filled_coverage_mask"):
+        array = reconstruction.extras.get(key)
+        if array is not None:
+            save_volume(Volume(np.asarray(array, dtype=np.float32), grid), destination / f"{key}.nii.gz")
+    report.save(destination / "metrics.json")
+    (destination / "metadata.json").write_text(json.dumps(report.metadata, indent=2, allow_nan=False))
+    return PipelineResult(reconstruction, segmentation, report, destination)
+
+
+def aggregate_reports(reports: list[MetricReport]) -> dict[str, Any]:
+    """Aggregate each metric with explicit defined/undefined subject counts."""
+    filtered = [
+        replace(report, metrics=[m for m in report.metrics if not m.name.startswith("withheld/")]) for report in reports
+    ]
+    aggregate = aggregate_metrics(filtered)
+    return {"subjects": [r.subject_id for r in reports], "metrics": aggregate, "disclaimer": DISCLAIMER}

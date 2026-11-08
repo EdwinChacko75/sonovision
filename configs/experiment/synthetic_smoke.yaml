@@ -1,0 +1,10 @@
+# @package _global_
+defaults:
+  - override /data: synthetic_tiny
+  - override /trainer: smoke
+experiment_name: synthetic_smoke
+device: cpu
+recon:
+  grid_spacing_xyz: [1.6, 1.6, 1.6]
+  kernel_radius_mm: 2.4
+withheld_fraction: 0.2

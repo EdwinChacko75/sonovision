@@ -33,7 +33,7 @@ typecheck:          ## mypy on the package
 
 ci: lint typecheck test-fast
 
-synth:              ## write the synthetic dataset to data/synthetic for inspection
+synth:              ## write a synthetic dataset manifest under the Hydra output directory
 	sonovision-synth
 
 clean:

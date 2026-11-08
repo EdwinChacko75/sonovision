@@ -78,6 +78,47 @@ window test passes. Actual CLI training took two optimizer steps and saved
 `outputs/verified-training/last.ckpt`; CLI checkpoint inference also completed. These
 are execution smokes, not claims of useful segmentation accuracy.
 
+**Integrated runnable milestone / resume point:** All seven declared CLIs now operate.
+`pipeline.py` performs withholding before grid selection, strips model-facing masks/config,
+reconstructs, segments, evaluates and saves physical artifacts. Reference labels are scored
+on their complete reference lattice after inference; missing reconstruction is background.
+Synthetic intensity metrics report reference support separately. Evaluation switches work;
+unsupported surface percentiles fail explicitly. Reports use strict finite JSON. A Hydra
+experiment composition defect (threshold-only options leaking into DynUNet) was fixed and
+has a regression test. Source-only config discovery is explicit, with
+`SONOVISION_CONFIG_DIR` supported; wheel-bundled configs remain future work.
+
+Final local verification: **127 CPU tests passed**, one GPU test deselected; the separate
+CUDA smoke **passed** (11 CPU training tests deselected). Ruff includes all source/data,
+lint and formatting pass (61 Python files); mypy passes (46 source modules); `pip check`
+passes. Three upstream Lightning warnings concern a deprecated PyTorch tree helper and
+intentionally small zero-worker loaders. No assertions, markers or scientific validations
+were weakened to obtain these results. EGL was actually used for local rendering.
+
+Executed artifact workflows (all exit 0): synthetic generation, Gaussian reconstruction,
+threshold evaluation, two-seed Hydra benchmark multirun, headless viewer export, actual
+two-step Lightning training, checkpoint segmentation inference, and evaluation from a
+persisted manifest. Examples live under ignored `outputs/verified-*`; these artifacts and
+weights are not committed. Fourteen integration tests cover CLI composition/help, actual
+CPU outputs, withholding/reference isolation, JSON and geometry. README has working commands.
+
+Next work, in order:
+1. Establish permitted complete real ultrasound data with verified spacing, calibrated poses,
+   healthy-subject identity and independently registered evaluation labels. Implement a
+   format-specific adapter only after those facts are verified; never invent missing geometry.
+2. Fix a reproducible real/synthetic comparison protocol and train meaningfully on independent
+   synthetic subjects. The two-step smoke proves execution only. An authorized, separately
+   designated real training-target source is required before enabling real supervision.
+3. Integrate one advanced method from pinned authoritative code/weights with verified terms
+   and algorithmic parity. UltraGauss, ImplicitVol, Ultra-NeRF, MedSAM2 and official nnU-Net
+   remain unimplemented. Historical licence/source leads below are not current permissions.
+4. Pin the tested environment and bundle/configure installed-package Hydra assets. Expand
+   multi-subject benchmarking and usability only after valid protocols exist.
+
+Current documentation: `README.md`, `docs/{architecture,assumptions,datasets,evaluation,
+implementation_plan,research_methods,training}.md`. The original audit below remains
+historical evidence and intentionally still describes the pre-implementation repository.
+
 [A. Executive summary](#a-executive-summary) · [B. Requirements](#b-original-requirements) · [C. Recovered history](#c-recovered-conversation-context) · [D. Architecture](#d-repository-architecture) · [E. Status](#e-implementation-status) · [F. Environment](#f-environment-and-dependencies) · [G. Verification](#g-test-and-execution-results) · [H. Scientific risks](#h-scientific-and-technical-risks) · [I. Defects and debt](#i-bugs-technical-debt-and-blockers) · [J. Roadmap](#j-prioritized-implementation-roadmap) · [K. Next steps](#k-immediate-next-steps) · [L. Commands](#l-commands-and-quick-start) · [M. Agent instructions](#m-instructions-for-the-next-ai-coding-agent)
 
 Evidence labels used below:

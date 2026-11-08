@@ -84,3 +84,7 @@ not count as originally observed. Per-subject reconstruction fit and segmentatio
 seconds are recorded separately; overall processing time also includes evaluation and excludes
 artifact serialization. These times are wall-clock measurements on the executing hardware,
 not benchmark claims about another machine or dataset.
+
+The Hydra evaluation switches control image similarity, geometry, tissue Dice, surface distances
+and slice consistency. Disabled families are omitted. The implemented surface percentile is fixed
+to the documented HD95 convention; requesting another percentile fails before model fitting.

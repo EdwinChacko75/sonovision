@@ -1,0 +1,6 @@
+# @package _global_
+defaults:
+  - synthetic_smoke
+experiment_name: synthetic_baseline
+subjects: null
+split: test
