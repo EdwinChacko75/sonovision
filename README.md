@@ -1,111 +1,206 @@
 # SonoVision
 
-Research framework for reconstructing **labelled 3D anatomical visualizations from several 2D
-ultrasound images**, built for the Deaf AI / SonoVision capstone (University of Toronto,
-Division of Engineering Science).
+A University of Toronto Engineering Science capstone framework for turning calibrated
+**2D ultrasound sweeps → 3D reconstruction → segmentation → quantitative evaluation →
+interactive visualization**. Built with PyTorch, PyTorch Lightning, Hydra, NumPy/SciPy,
+medical imaging libraries and PyVista/VTK.
 
-> **Educational prototype.** Outputs are AI/algorithm-generated visualizations for learning and
-> communication. They are **not clinically validated** and must never be used for diagnosis.
+> **Educational research prototype only. Not clinically validated. Never for diagnosis or
+> commercial use.** Synthetic examples demonstrate software behavior, not patient anatomy.
 
-The executable baseline compounds calibrated 2D sweeps into a physical 3D volume, segments it,
-evaluates withheld planes and independent references, and exports an interactive PyVista scene.
-It also includes a MONAI DynUNet model trained through PyTorch Lightning. Synthetic results
-validate software; they do not establish anatomical accuracy. UltraGauss, ImplicitVol,
-Ultra-NeRF, MedSAM2 and official nnU-Net remain unimplemented.
+## Project status
 
-## Run the CPU baseline
+| Status | What is available / what remains |
+| --- | --- |
+| **Implemented and software-verified** | Known-pose nearest, distance-weighted and Gaussian compounding; observed/filled coverage; synthetic datasets and physical NPZ/NIfTI I/O; threshold segmentation; metrics and withheld-plane evaluation; Lightning DynUNet training/checkpoints; viewer and exports; seven Hydra CLIs. |
+| **Implemented, scientifically unvalidated** | Reconstruction/segmentation accuracy and viewer anatomy. Execution is tested on generic synthetic phantoms; useful learned segmentation and real anatomical validity have not been established. |
+| **Unimplemented research methods** | UltraGauss, ImplicitVol, Ultra-NeRF, MedSAM2 and official 3D nnU-Net. |
+| **Blocked real-data integrations** | Source-specific adapters need permitted, complete data and verified poses, spacing/calibration, subject identities and reference registration. Real-data training additionally needs a separate authorized supervision protocol. |
 
-Use the existing environment in this source checkout:
+Compounding is a conventional fixed-kernel splatting baseline: choosing Gaussian weights does
+**not** implement UltraGauss. The MONAI DynUNet baseline is an adapted Lightning implementation;
+it does **not** implement official nnU-Net's planning, preprocessing and full training workflow.
+See [method provenance](docs/research_methods.md).
+
+## Install from a fresh clone
+
+Requires **Python 3.11 or 3.12** and access to this private repository. Bash/Linux commands are
+shown; substitute `python3.11` if needed. Keep the source checkout: Hydra configs are not bundled
+in a standalone wheel. If this checkout already has a working `.venv`, activate it and skip installation.
 
 ```bash
-cd /home/edwin/capstone/sonovision
-CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
-  .venv/bin/sonovision-evaluate +experiment=synthetic_smoke hydra.run.dir=outputs/demo
+git clone https://github.com/EdwinChacko75/sonovision.git
+cd sonovision
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
 ```
 
-This selects a held-out synthetic subject, withholds frames **before** fitting, reconstructs
-from known simulated poses, segments with binary Otsu thresholding and saves computed metrics.
-Reconstruction bounds use fitting frames only. Reference masks and phantom metadata do not
-enter reconstruction or inference. The threshold method predicts the union of all foreground
-tissues; individual tissue-class Dice is undefined. It is a weak software baseline.
-
-The run directory contains resolved configuration, environment/package/Git metadata, persisted
-subject splits and aggregate metrics. Each subject directory contains reconstruction,
-segmentation, weights and separate observed/filled coverage NIfTIs with mandatory JSON physical
-metadata; fitting/withheld NPZs and sidecars; `metrics.json` and `metadata.json`.
-Compounding accepts `recon.method=nearest`, `distance_weighted` or `gaussian`. Disable filling
-with `recon.hole_fill_passes=0`. See [evaluation conventions](docs/evaluation.md).
-
-## View and export
+**CPU-only setup** follows the dependency installation used by [CI](.github/workflows/ci.yml):
 
 ```bash
-.venv/bin/sonovision-viewer +input_dir=outputs/demo/synthetic_001001
-# Headless rendering/export:
-.venv/bin/sonovision-viewer +input_dir=outputs/demo/synthetic_001001 viz.off_screen=true
+python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -e ".[dev,viz,monai]"
+python -m pip check
 ```
 
-The viewer supports rotation/zoom, three physical slice sliders, label controls and an
-original-versus-reconstructed frame slider. VTI, unsmoothed STL, PNG and a physical-coordinate
-manifest go into `visualization/`. Select formats with `viz.export.formats=[vti,png]`.
-The educational disclaimer stays visible. Omitting `input_dir` generates a new configured run.
+The extras provide developer tools, visualization and MONAI. No pretrained weights or external
+datasets are downloaded by the example workflows. Dependencies use ranges in
+[pyproject.toml](pyproject.toml), not a pinned environment lock; each run records installed versions.
 
-## Train and infer
+**Optional NVIDIA GPU setup:** install the PyTorch build selected for your platform/driver by the
+[official PyTorch installer](https://pytorch.org/get-started/locally/) instead of the CPU wheel command,
+then run the editable install and dependency check above. No universal CUDA installation command
+is assumed. Check availability with:
 
 ```bash
-CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
-  .venv/bin/sonovision-train +experiment=synthetic_train_smoke hydra.run.dir=outputs/training-demo
-CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
-  .venv/bin/sonovision-segment +experiment=synthetic_smoke seg=dynunet_tiny \
+python -c "import torch; print(torch.__version__); print('CUDA available:', torch.cuda.is_available())"
+```
+
+Compounding remains CPU-based. Lightning training selects its backend with `trainer=cpu|gpu`;
+DynUNet checkpoint inference uses `device=cpu|cuda`.
+
+## Quick start: synthetic CPU pipeline
+
+Run from the repository root with the environment activated:
+
+```bash
+export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
+CUDA_VISIBLE_DEVICES='' sonovision-evaluate +experiment=synthetic_smoke seed=0 \
+  hydra.run.dir=outputs/demo
+```
+
+This configuration defines three synthetic subjects and generates/processes the default test subject,
+`synthetic_001001`: 20 frames fit the reconstruction and four are withheld for evaluation.
+Withholding happens **before grid selection and fitting**. Reference volumes and masks are
+excluded from reconstruction inputs. Segmentation uses a binary Otsu baseline; its foreground
+is the union of synthetic organ tissue, vessels and cysts, not individual tissue predictions.
+
+A shortened output tree follows. Every NPZ/NIfTI also has a required `<filename>.json` sidecar.
+Use a new run directory for each experiment.
+
+```text
+outputs/demo/
+├── config.yaml                 # resolved experiment
+├── environment.json            # package versions and Git revision
+├── splits.json
+├── summary.json
+└── synthetic_001001/
+    ├── reconstruction.nii.gz
+    ├── segmentation.nii.gz
+    ├── weights.nii.gz
+    ├── coverage_mask.nii.gz     # originally observed voxels
+    ├── filled_mask.nii.gz       # imputed voxels only
+    ├── filled_coverage_mask.nii.gz
+    ├── fitting.npz
+    ├── withheld.npz
+    ├── metrics.json
+    ├── metadata.json
+    └── visualization/          # added by the viewer below
+```
+
+### View and export
+
+```bash
+sonovision-viewer +input_dir=outputs/demo/synthetic_001001
+# Without an interactive window:
+sonovision-viewer +input_dir=outputs/demo/synthetic_001001 viz.off_screen=true
+```
+
+Rotate/zoom the reconstruction, move three slice sliders, toggle labels, and compare an acquired
+frame with its reconstructed plane. Exports include VTI volumes, unsmoothed label STL meshes,
+`viewer.png` and a manifest under `visualization/`.
+
+![Actual synthetic SonoVision viewer: reconstruction, threshold overlay and slices at left; simulated ultrasound at centre; reconstructed plane at right.](docs/assets/synthetic-viewer.png)
+
+*Actual software screenshot from revision `8734fe7`, `synthetic_smoke`, seed 0, subject
+`synthetic_001001`. Red shows threshold foreground, not validated organ anatomy. The screenshot
+was reused from an existing run and compressed losslessly; all imagery comes from the synthetic pipeline.*
+
+### Example quantitative output
+
+The same configuration was rerun for this README at revision `8734fe7`. One **synthetic** subject
+produced these rounded values; the quick-start run writes its report to
+`outputs/demo/synthetic_001001/metrics.json`:
+
+| Metric | Example value |
+| --- | ---: |
+| Whole-organ foreground Dice | 0.2354 |
+| HD95 | 30.94 mm |
+| Mean withheld-frame SSIM | 0.6484 |
+| Originally observed grid coverage | 69.49% |
+
+This weak segmentation result is an execution example, **not anatomical validation or a research
+benchmark**. Hole-filled voxels do not count as original coverage. Tissue-class Dice is undefined
+for this binary method. Definitions, reference support and undefined-value rules are in
+[evaluation](docs/evaluation.md); numerical results can vary with dependency versions.
+
+## Training smoke and checkpoint inference
+
+```bash
+CUDA_VISIBLE_DEVICES='' sonovision-train +experiment=synthetic_train_smoke \
+  hydra.run.dir=outputs/training-demo
+CUDA_VISIBLE_DEVICES='' sonovision-segment +experiment=synthetic_smoke seg=dynunet_tiny \
   seg.checkpoint_path=outputs/training-demo/last.ckpt hydra.run.dir=outputs/trained-demo
 ```
 
-Training performs two CPU optimizer steps on reconstructed synthetic training subjects,
-validates separate subjects, and saves a checkpoint, TensorBoard logs and a training manifest.
-Inference loads the checkpoint and uses sliding windows on the exact physical grid. This is
-an **adapted MONAI baseline**, not official nnU-Net. Two steps establish execution, not useful
-segmentation performance. The training adapter accepts synthetic simulated-label supervision
-only; real evaluation references cannot become training targets. See [training](docs/training.md).
+The smoke performs **two optimizer steps**, with one synthetic subject in each of train,
+validation and test. It verifies training and checkpoint execution; it does not train a useful
+model. Meaningful experiments need more independent subjects, longer training, validation-based
+selection and an untouched test cohort. The adapter currently accepts **synthetic simulated-label
+supervision only**. See [training](docs/training.md) for losses, optimizers, sliding windows,
+checkpoint provenance and the real-data supervision boundary.
 
-## Other commands
+## Configure experiments with Hydra
 
-```bash
-# Portable cases and an explicit dataset/manifest.json:
-.venv/bin/sonovision-synth data=synthetic_tiny
-# Reconstruction without segmentation:
-.venv/bin/sonovision-reconstruct +experiment=synthetic_smoke
-# Identical protocol with two fixed withholding seeds:
-.venv/bin/sonovision-benchmark -m +experiment=synthetic_baseline seed=0,1
-# Persisted calibrated cases:
-.venv/bin/sonovision-evaluate +experiment=synthetic_smoke data=manifest \
-  data.manifest_path=/absolute/path/to/dataset/manifest.json
-```
-
-All seven commands accept `--help`. `subjects=[id,...]` selects explicit subjects; otherwise
-the configured subject split is used, including for generation. Select every ID explicitly
-when persisting a training dataset. There are no real dataset adapters yet. Missing poses,
-spacing, corrupt images and inconsistent physical metadata fail explicitly.
-
-## Verification and setup
+Configs live in [configs/](configs/). `+experiment=...` adds an experiment; `data=...` and `seg=...`
+replace existing groups; `recon.method=...` changes a value. `+input_dir=...` adds a viewer-only key.
+Inspect the job configuration with `sonovision-evaluate +experiment=synthetic_smoke --cfg job --resolve`.
+Runtime paths, such as the logging directory, are populated when a run starts.
 
 ```bash
-CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
-  .venv/bin/python -m pytest -m 'not gpu and not slow and not external' -q
-.venv/bin/ruff check src tests
-.venv/bin/ruff format --check src tests
-.venv/bin/mypy
-.venv/bin/python -m pip check
-# Optional CUDA inference smoke:
-OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/bin/python -m pytest -m gpu -q
+# Change reconstruction settings without changing the evaluation protocol:
+CUDA_VISIBLE_DEVICES='' sonovision-evaluate +experiment=synthetic_smoke \
+  recon.method=gaussian recon.hole_fill_passes=0 hydra.run.dir=outputs/gaussian-demo
+# Two fixed withholding seeds; each job gets its own output directory:
+CUDA_VISIBLE_DEVICES='' sonovision-benchmark -m +experiment=synthetic_baseline seed=0,1 \
+  hydra.sweep.dir=outputs/seed-comparison
 ```
 
-Python 3.11–3.12 is supported. The existing `.venv` contains the dependencies; do not recreate
-it to resume. For a fresh source checkout, create a separate environment, install CPU PyTorch
-from its official CPU index, then `pip install -e '.[dev,viz,monai]'`. No pretrained weights or
-restricted datasets are downloaded by these workflows. Commands use the checkout's `configs/`;
-`SONOVISION_CONFIG_DIR` selects an external directory. Each run records package versions;
-a pinned distribution/lock remains future work.
+For longer training, increase `data.n_subjects` and replace `trainer=smoke` with `trainer=cpu`
+(or `trainer=gpu`), then set `trainer.max_epochs` and other training parameters deliberately.
+Replacing the trainer removes smoke limits; the GPU preset defaults to **50 epochs**, not two steps.
+These are configuration controls, not a validated training recipe.
 
-Read [conventions](docs/conventions.md), [architecture](docs/architecture.md),
-[dataset formats](docs/datasets.md), [assumptions](docs/assumptions.md),
+Other entry points: `sonovision-reconstruct +experiment=synthetic_smoke` skips segmentation;
+`sonovision-synth data=synthetic_tiny` writes portable cases and a dataset manifest. Generation
+also defaults to the selected **test split**, not all subjects. `subjects=[id,...]` selects subjects
+for generation/evaluation, while training always uses dataset subject splits. Persisted manifests
+and real-data requirements are described in [datasets](docs/datasets.md). All seven CLIs accept `--help`.
+
+## Troubleshooting
+
+| Symptom | Check / action |
+| --- | --- |
+| CLI missing, `.venv/bin/...` not found, or relative input path fails | Activate the checkout's environment, run the editable install, and run these examples from the repository root. Hydra leaves the working directory unchanged. |
+| Missing Hydra config | Restore the checkout's `configs/`, or set `SONOVISION_CONFIG_DIR` to its absolute path. Config discovery occurs before CLI flag parsing; standalone wheels do not include configs. |
+| Viewer fails on a headless machine | Use `viz.off_screen=true`. A working EGL, OSMesa or Xvfb/OpenGL context and system graphics libraries are still required. See the Linux setup in [CI](.github/workflows/ci.yml). Offscreen mode alone does not install a renderer. |
+| Missing DynUNet checkpoint | Run the training smoke first, then set `seg.checkpoint_path` to its saved `last.ckpt`. Inference requires a real checkpoint; random weights are not substituted. |
+| Missing poses, spacing, images or metadata | Keep NPZ/NIfTI JSON sidecars with their arrays and validate the manifest. Missing real acquisition geometry is an input-data blocker; do not fabricate it. See [formats](docs/datasets.md). |
+| GPU unused or CUDA unavailable | Confirm the installed PyTorch build and driver with the availability check above, and ensure `CUDA_VISIBLE_DEVICES` is not empty. Use `trainer=gpu` for training and `device=cuda` for DynUNet inference; `device=cuda` does not accelerate compounding. |
+
+## Developer checks and documentation
+
+```bash
+CUDA_VISIBLE_DEVICES='' python -m pytest -m 'not gpu and not slow and not external' -q
+ruff check src tests
+ruff format --check src tests
+mypy
+```
+
+The implementation handoff records 128 passing CPU tests and a separate CUDA inference smoke;
+these establish software contracts, not scientific validity. See [architecture](docs/architecture.md),
+[coordinate/tensor conventions](docs/conventions.md), [datasets](docs/datasets.md),
+[evaluation](docs/evaluation.md), [training](docs/training.md), [assumptions](docs/assumptions.md),
 [method provenance](docs/research_methods.md) and [continuation priorities](docs/implementation_plan.md).
-[HANDOFF.md](HANDOFF.md) preserves the audit and adds dated implementation evidence.
+[HANDOFF.md](HANDOFF.md) contains dated implementation evidence and historical context.
