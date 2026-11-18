@@ -7,6 +7,75 @@
 
 ## Navigation and evidence
 
+### Visual error monitoring milestone — November 17, 2026 (America/Toronto)
+
+**Current resume point:** Fixed validation-case diagnostics, learning curves and separate final
+evaluation error reports now work. This extends monitoring; model architecture, loss, fitting,
+metric definitions and scientific scope are unchanged. The validation step returns its already
+computed detached prediction and Dice-defined flag to a callback; there is no extra network pass.
+
+- Added `training/diagnostics.py` (Lightning callback), `viz/diagnostics.py` (Matplotlib/Agg),
+  `configs/diagnostics/default.yaml`, CLI/pipeline wiring, analytic tests and documentation.
+- Reports are optional (`diagnostics.enabled=true`, requires existing `[viz]` extra), enabled
+  automatically by `synthetic_smoke`, `synthetic_train_smoke` and `ultra_nerf_liver_smoke`.
+  Other configurations remain opt-in; `diagnostics.enabled=false` disables all plotting.
+- Training writes `<run>/diagnostics/{selection.json,history.json,curves.png,index.html}` and
+  `epoch_XXXX/case_YY.{png,json}`. Fixed validation IDs come from persisted split order, default
+  maximum two. Three target-derived orthogonal slices remain fixed across epochs. Input and
+  target/prediction overlays accompany FP/FN/wrong-class/ignored maps and full-volume error
+  counts. JSON records grid, classes, IDs and slice indices. TensorBoard Images receives the
+  same real panels; scalar losses/Dice remain logged by the model.
+- Sanity validation is excluded; training diagnostics never load test subjects. Skipped
+  validation epochs and all-both-empty Dice monitors are null rather than stale repeated scores.
+  Exports occur on rank zero, so distributed sharding or validation limits can omit some
+  selected IDs. Callback checkpoint-history merging/resume is not implemented; use fresh runs.
+- Final evaluation writes `<subject>/diagnostics/{index.html,report.json,frame_scores.png}`,
+  bounded `frame_XXXX.png` residual panels and `segmentation_errors.png` only with reference
+  labels. Default selection: four worst full-frame MAEs plus three evenly spaced frames,
+  deduplicated. Full-frame errors penalize missing reconstruction as zero. Residual display
+  shares fixed `[0,0.25]` normalized-intensity scale; numerical JSON MAE is unclipped.
+  Reference label comparison uses the full physical reference lattice and explicit binary
+  foreground-union versus exact tissue semantics. No liver labels/error masks are fabricated.
+- Static galleries need no VTK/display server. Existing interactive 3D viewer remains separate.
+  Diagnostic plotting is excluded from `processing_seconds`; existing non-runtime liver
+  metrics were compared exactly before/after and are unchanged.
+
+**Actually executed and visually inspected:**
+
+```bash
+CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
+  .venv/bin/sonovision-train +experiment=synthetic_train_smoke trainer=cpu \
+  trainer.max_epochs=2 hydra.run.dir=outputs/diagnostics-training
+CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
+  .venv/bin/sonovision-segment +experiment=synthetic_smoke seg=dynunet_tiny \
+  seg.checkpoint_path=outputs/diagnostics-training/last.ckpt \
+  hydra.run.dir=outputs/diagnostics-trained-test
+CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
+  .venv/bin/sonovision-evaluate +experiment=ultra_nerf_liver_smoke \
+  paths.data_root=/home/edwin/capstone/data data.frame_stride=1 \
+  hydra.run.dir=outputs/diagnostics-liver
+```
+
+The two training epochs execute four optimizer steps: still a software smoke, not useful
+anatomical training. Validation `synthetic_001000` has identical slice indices across epochs,
+changing error counts/predictions, and two actual TensorBoard images matching saved panels.
+Training is `synthetic_001002`; the separate checkpoint test report is `synthetic_001001`.
+The liver gallery reports all 40 withheld frames with seven selected PNG panels, no label map.
+The labelled Otsu phantom report also ran at `outputs/diagnostics-phantom-smoke`. Gallery image
+links, physical metadata and TensorBoard scalar/image events were checked from actual artifacts.
+
+**Verification:** 157 CPU tests passed, three GPU/external tests deselected; two actual external
+liver tests separately passed. New tests cover analytic FP/FN/tissue/ignore semantics, deterministic
+slice selection, unclipped MAE/ranking, missing labels, full-reference physical resampling, actual
+multi-epoch TensorBoard output, skipped validation and stale/undefined Dice handling. Ruff lint
+and format pass (68 Python files), mypy passes (50 source modules), `pip check` passes. Only the
+existing upstream Lightning deprecation/zero-worker warnings remain. No new dependencies installed;
+generated reports/checkpoints stay outside Git. See README and docs/training.md / docs/evaluation.md.
+
+**Next:** Run longer controlled reconstruction experiments on the admitted liver subset; labelled
+independent anatomies are still needed for meaningful liver segmentation training. Advanced methods,
+the l2 pose issue and real-data access/compatibility remain as documented below.
+
 ### Simulated liver dataset milestone — November 17, 2026 (America/Toronto)
 
 **Current resume point:** External simulated liver data now runs through the existing baseline.

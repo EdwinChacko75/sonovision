@@ -1,0 +1,8 @@
+# Optional Matplotlib reports: enable with diagnostics.enabled=true (requires [viz]).
+enabled: false
+max_cases: 2
+every_n_epochs: 1
+worst_frames: 4
+representative_frames: 3
+# Fixed normalized-intensity scale across residual images; JSON MAE is never clipped.
+residual_max: 0.25

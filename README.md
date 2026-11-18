@@ -97,6 +97,7 @@ outputs/demo/
     ├── withheld.npz
     ├── metrics.json
     ├── metadata.json
+    ├── diagnostics/            # error gallery and plots (smoke presets)
     └── visualization/          # added by the viewer below
 ```
 
@@ -176,6 +177,33 @@ selection and an untouched test cohort. The adapter currently accepts **syntheti
 supervision only**. See [training](docs/training.md) for losses, optimizers, sliding windows,
 checkpoint provenance and the real-data supervision boundary.
 
+## Inspect training and evaluation errors
+
+The `synthetic_smoke`, `synthetic_train_smoke` and `ultra_nerf_liver_smoke` presets enable
+Matplotlib diagnostics (requires `[viz]`). Other configurations can use `diagnostics.enabled=true`.
+
+- Training writes `diagnostics/index.html`, `curves.png`, `history.json` and
+  `epoch_0000/case_00.png` with input, target/prediction overlays and error maps on three fixed
+  orthogonal slices. The same validation subjects/slices are followed across epochs, also in
+  TensorBoard Images. Test subjects are excluded from training diagnostics.
+- Evaluation writes `<subject>/diagnostics/index.html`, per-frame PSNR/SSIM/MAE plots,
+  residual images for representative/worst-MAE withheld frames, and label error panels when
+  references exist. Simulated liver cases have no label error panel because labels are absent.
+
+```bash
+# Two short training epochs to inspect monitoring (still only a software smoke):
+CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
+  sonovision-train +experiment=synthetic_train_smoke trainer=cpu trainer.max_epochs=2 \
+  hydra.run.dir=outputs/diagnostics-training
+tensorboard --logdir outputs/diagnostics-training/tb
+```
+
+Open the generated HTML locally, or view its PNGs directly. Red marks foreground false
+positives, blue false negatives, magenta wrong tissue IDs and grey ignored target support.
+Final test reports require a separate evaluation/checkpoint-inference run; they are not generated
+every epoch. See [training diagnostics](docs/training.md#visual-error-monitoring) and
+[evaluation diagnostics](docs/evaluation.md#visual-error-reports) for selection and scaling conventions.
+
 ## Configure experiments with Hydra
 
 Configs live in [configs/](configs/). `+experiment=...` adds an experiment; `data=...` and `seg=...`
@@ -223,7 +251,7 @@ ruff format --check src tests
 mypy
 ```
 
-The latest dataset milestone verifies 147 CPU tests plus two opt-in tests on the actual simulated
+The latest diagnostics milestone verifies 157 CPU tests plus two opt-in tests on the actual simulated
 liver files. The earlier model milestone also verified a separate CUDA inference smoke;
 these establish software contracts, not scientific validity. See [architecture](docs/architecture.md),
 [coordinate/tensor conventions](docs/conventions.md), [datasets](docs/datasets.md),

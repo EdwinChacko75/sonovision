@@ -10,6 +10,7 @@ defaults:
   - viz: default
   - trainer: cpu
   - logging: tensorboard
+  - diagnostics: default
   - _self_
 
 experiment_name: default

@@ -43,6 +43,7 @@ def run_case(
     seed: int = 0,
     ssim_window: int = 7,
     evaluation: Mapping[str, Any] | None = None,
+    diagnostics: Mapping[str, Any] | None = None,
 ) -> PipelineResult:
     """Withhold first, fit from images/poses, then evaluate and persist physical artifacts.
 
@@ -181,6 +182,20 @@ def run_case(
             save_volume(Volume(np.asarray(array, dtype=np.float32), grid), destination / f"{key}.nii.gz")
     report.save(destination / "metrics.json")
     (destination / "metadata.json").write_text(json.dumps(report.metadata, indent=2, allow_nan=False))
+    if diagnostics is not None and diagnostics.get("enabled", False):
+        from sonovision.viz.diagnostics import write_case_diagnostics
+
+        write_case_diagnostics(
+            reconstruction,
+            withheld,
+            None if segmentation is None else segmentation.labels,
+            case.reference_label_volume,
+            report,
+            destination / "diagnostics",
+            worst_frames=int(diagnostics.get("worst_frames", 4)),
+            representative_frames=int(diagnostics.get("representative_frames", 3)),
+            residual_max=float(diagnostics.get("residual_max", 0.25)),
+        )
     return PipelineResult(reconstruction, segmentation, report, destination)
 
 

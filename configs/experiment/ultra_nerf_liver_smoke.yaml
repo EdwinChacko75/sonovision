@@ -4,6 +4,8 @@ defaults:
   - override /data: ultra_nerf
 experiment_name: ultra_nerf_liver_smoke
 device: cpu
+diagnostics:
+  enabled: true
 data:
   frame_stride: 10
 recon:

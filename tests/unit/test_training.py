@@ -1,7 +1,9 @@
 """Actual CPU optimizer steps, subject isolation and checkpoint/inference integration."""
 
 import hashlib
+import json
 from importlib import import_module
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -9,6 +11,7 @@ import torch
 from hydra.errors import InstantiationException
 from hydra.utils import instantiate
 from lightning.pytorch import Trainer
+from lightning.pytorch.loggers import TensorBoardLogger
 from omegaconf import OmegaConf
 
 from sonovision.data.datasets.synthetic import SyntheticSweepDataset
@@ -16,6 +19,7 @@ from sonovision.data.types import Volume, VolumeGrid
 from sonovision.geometry.transforms import rotation_matrix
 from sonovision.recon.base import IntegrationStatus
 from sonovision.recon.compounding import CompoundingReconstructor
+from sonovision.training.diagnostics import ValidationDiagnostics
 from sonovision.training.seg_data import SegmentationDataModule
 from sonovision.utils.seed import seed_everything
 
@@ -130,6 +134,53 @@ def test_deterministic_crops_flips_and_epoch_seeds():
     assert data.manifest["subjects"][validation["subject_id"]]["split"] == "val"
 
 
+def test_fixed_validation_diagnostics_log_real_epochs_without_loading_test_subjects(tmp_path):
+    from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+
+    seed_everything(31)
+    reconstructor = SpyCompounding()
+    data = SegmentationDataModule(_dataset(), reconstructor, seed=31, patches_per_subject=2)
+    module = SegmentationModule()
+    diagnostics = ValidationDiagnostics(tmp_path / "diagnostics")
+    logger = TensorBoardLogger(str(tmp_path), name="tb")
+    trainer = Trainer(
+        accelerator="cpu",
+        devices=1,
+        max_epochs=3,
+        limit_train_batches=2,
+        limit_val_batches=1,
+        check_val_every_n_epoch=2,
+        callbacks=[diagnostics],
+        logger=logger,
+        enable_checkpointing=False,
+        enable_progress_bar=False,
+        enable_model_summary=False,
+        log_every_n_steps=1,
+        deterministic=True,
+        num_sanity_val_steps=1,
+    )
+    trainer.fit(module, datamodule=data)
+    assert set(reconstructor.seen).isdisjoint(data.splits["test"])
+    root = tmp_path / "diagnostics"
+    selection = json.loads((root / "selection.json").read_text())
+    assert selection["subject_ids"] == data.splits["val"]
+    images = list(root.glob("epoch_*/*.png"))
+    assert [p.parent.name for p in images] == ["epoch_0001"]  # no sanity, skipped epochs or test images
+    record = json.loads(images[0].with_suffix(".json").read_text())
+    assert record["role"] == "validation_only" and record["subject_id"] == data.splits["val"][0]
+    assert record["grid"] == data.manifest["subjects"][record["subject_id"]]["grid"]
+    history = json.loads((root / "history.json").read_text())["epochs"]
+    assert [r["epoch"] for r in history] == [0, 1, 2]
+    assert history[0]["val/dice"] is None and history[2]["val/dice"] is None  # no stale validation
+    logger.experiment.flush()
+    events = EventAccumulator(logger.log_dir, size_guidance={"images": 0})
+    events.Reload()
+    assert len(events.Images("validation/case_00")) == 1
+    logged_losses = events.Scalars("train/loss_epoch")
+    np.testing.assert_allclose([r["train/loss_epoch"] for r in history], [event.value for event in logged_losses])
+    assert (root / "curves.png").stat().st_size > 1000 and (root / "index.html").exists()
+
+
 def test_real_evaluation_references_cannot_be_repurposed_for_training():
     dataset = _dataset()
     dataset.is_synthetic = False
@@ -137,6 +188,24 @@ def test_real_evaluation_references_cannot_be_repurposed_for_training():
     with pytest.raises(ValueError, match="separate authorized training-target"):
         SegmentationDataModule(dataset, reconstructor)
     assert reconstructor.seen == []
+
+
+def test_diagnostics_do_not_repeat_prior_dice_when_current_validation_is_both_empty(tmp_path):
+    callback = ValidationDiagnostics(tmp_path)
+    module = SegmentationModule()
+    trainer = SimpleNamespace(
+        sanity_checking=False,
+        is_global_zero=True,
+        current_epoch=1,
+        global_step=4,
+        callback_metrics={"val/dice": torch.tensor(0.9), "val/loss": torch.tensor(0.0)},
+    )
+    callback.on_validation_epoch_start(trainer, module)
+    callback.on_validation_batch_end(trainer, module, {"dice_defined": False}, {"subject_id": ["empty"]}, 0)
+    callback.on_validation_epoch_end(trainer, module)
+    callback.on_train_epoch_end(trainer, module)
+    history = json.loads((tmp_path / "history.json").read_text())["epochs"]
+    assert history[0]["val/dice"] is None and history[0]["val/loss"] == 0
 
 
 def test_disjoint_splits_and_reference_target_requirements():

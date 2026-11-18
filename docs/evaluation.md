@@ -88,3 +88,36 @@ not benchmark claims about another machine or dataset.
 The Hydra evaluation switches control image similarity, geometry, tissue Dice, surface distances
 and slice consistency. Disabled families are omitted. The implemented surface percentile is fixed
 to the documented HD95 convention; requesting another percentile fails before model fitting.
+
+## Visual error reports
+
+With `[viz]` installed and `diagnostics.enabled=true`, evaluation/reconstruction/checkpoint
+inference writes `<subject>/diagnostics/` after scoring and artifact persistence. The three smoke
+presets enable this optional feature. Plotting does not change predictions, metric definitions,
+fitting inputs, split selection or `processing_seconds` (which excludes export/plotting time).
+
+- `frame_scores.png`: all withheld frames in acquisition order, with MAE and existing PSNR/SSIM.
+  Disabled/undefined PSNR/SSIM values are omitted; display MAE is computed independently for
+  ranking even if image metric scoring is disabled. It is not added to the scientific metric report.
+- `frame_XXXX.png`: withheld image, reconstructed plane and absolute residual. Default selection
+  is four worst full-frame MAEs plus three evenly spaced representative frames, deduplicated.
+  Filenames use stable withheld indices; original frame IDs are shown and recorded in JSON.
+- `segmentation_errors.png`: three orthogonal input/label-overlay/error rows, only when prediction
+  and reference labels exist. Predictions are resampled onto the full reference grid, penalizing
+  missing reconstruction as background like the existing metrics. Binary methods merge reference
+  foreground, never claim tissue subclasses. Multiclass methods compare exact IDs.
+- `report.json`: all per-frame errors/scores, selected/worst indices, full-volume segmentation
+  error counts/geometry when available, and explicit unavailable-label reason otherwise.
+- `index.html`: local gallery with relative PNG links and educational disclaimer.
+
+Input/predicted image display uses `[0,1]`. All residual panels share a fixed default scale
+`[0,0.25]` in normalized intensity units (`diagnostics.residual_max`); values above it saturate
+visually, while JSON MAE remains unclipped. Full-frame MAE includes missing support as zero;
+worst-MAE ordering is a qualitative inspection aid, not anatomical ranking or an additional
+generalization benchmark. A simulated liver residual measures image consistency, not segmentation
+correctness. Its absent masks/CT do not become fabricated error maps. Labelled procedural phantoms
+can exercise segmentation reports but do not establish real anatomical accuracy.
+
+Control volume with `diagnostics.worst_frames`, `diagnostics.representative_frames`, or disable
+all reports with `diagnostics.enabled=false`. The existing interactive 3D viewer is a separate
+command; these static diagnostic reports require Matplotlib/Agg, not VTK/EGL or a display server.

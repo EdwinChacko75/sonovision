@@ -68,3 +68,8 @@ def test_actual_liver_cli_saves_data_provenance_and_physical_outputs(tmp_path):
     assert not scores["whole_organ_dice"]["defined"]
     assert len(report["metadata"]["withheld_frame_ids"]) == 4
     assert set(report["metadata"]["fitting_frame_ids"]).isdisjoint(report["metadata"]["withheld_frame_ids"])
+    diagnostics = json.loads((subject / "diagnostics/report.json").read_text())
+    assert len(diagnostics["frames"]) == 4
+    assert not diagnostics["segmentation"]["available"]
+    assert not (subject / "diagnostics/segmentation_errors.png").exists()
+    assert (subject / "diagnostics/frame_scores.png").is_file()

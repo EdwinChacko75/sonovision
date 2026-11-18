@@ -47,6 +47,7 @@ evaluation. It rejects real datasets; real evaluation references cannot be reuse
 | `pipeline.py` | Scientific orchestration and subject artifacts |
 | `cli/` | Hydra commands, selected subject splits and environment/config capture |
 | `viz/viewer.py` | Optional PyVista/VTK educational display and exports |
+| `viz/diagnostics.py`, `training/diagnostics.py` | Optional static error reports, fixed validation-case overlays and learning curves |
 
 Concrete methods declare `MethodInfo` and `IntegrationStatus`. `ReconstructionResult` contains the
 volume, final poses, timing, provenance, optional model renderer and coverage diagnostics.
@@ -63,7 +64,7 @@ JSON sidecar. See [datasets.md](datasets.md) for format and physical-coordinate 
 
 `reconstruction_fit_seconds` excludes automatic grid creation. Segmentation timing covers the model
 wrapper call. `processing_seconds` covers splitting, reconstruction, segmentation and evaluation;
-it is recorded before artifact serialization and viewer rendering. These timings are distinct from
+it is recorded before artifact serialization, diagnostic plotting and viewer rendering. These timings are distinct from
 training time and complete command wall time.
 
 Seeds initialize Python, NumPy and PyTorch; independent generators determine synthetic subjects,

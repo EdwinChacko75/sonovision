@@ -6,6 +6,8 @@ defaults:
   - override /trainer: smoke
 experiment_name: synthetic_train_smoke
 device: cpu
+diagnostics:
+  enabled: true
 recon:
   grid_spacing_xyz: [1.6, 1.6, 1.6]
   kernel_radius_mm: 2.4

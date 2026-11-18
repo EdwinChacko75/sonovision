@@ -97,6 +97,48 @@ reload and bit-identical sliding-window predictions, plus rotated anisotropic gr
 A separately marked GPU smoke runs only with CUDA. Full-scale training, an authorized real-data supervision protocol, independent anatomical
 validation and official nnU-Net integration remain future work.
 
+## Visual error monitoring
+
+Enable `diagnostics.enabled=true` with the visualization extra installed; the training smoke
+preset enables it automatically. `ValidationDiagnostics` observes the predictions already
+computed by `validation_step`, without another network pass, target-dependent fitting or
+access to test subjects. Training loss/validation loss/Dice definitions remain unchanged.
+
+Artifacts under `<run>/diagnostics/`:
+
+```text
+selection.json                 # fixed validation IDs and selection rule
+history.json                   # per-epoch scalar monitors, null if validation did not run
+curves.png                     # losses and validation Dice
+index.html                     # local HTML gallery, no server required
+epoch_0000/case_00.png          # three orthogonal input/target/prediction/error rows
+epoch_0000/case_00.json         # subject, epoch, grid, classes, slice indices, full-volume counts
+```
+
+The first `diagnostics.max_cases` validation IDs in persisted split order are selected; default
+two. Slice positions are the centre of the target foreground bounding box (grid centre if empty),
+so they stay fixed across epochs and do not track the model's predictions. These are voxel-index
+views, not inferred anatomical axial/sagittal/coronal orientations. JSON retains physical geometry.
+Red errors are foreground false positives, blue false negatives, magenta wrong tissue IDs where
+both sides are foreground, and grey ignored support/padding (`-1`). Background remains visible
+under label overlays; error counts describe the entire volume, not just displayed slices.
+
+`diagnostics.every_n_epochs=5` limits image exports to every fifth epoch; curves/history update
+each completed training epoch. Sanity-validation images are omitted. Skipped validation epochs
+have null validation monitors, never stale repeated scores. A validation pass with only both-empty
+foreground cases also leaves its Dice monitor null rather than repeating a prior value. TensorBoard receives image tags
+`validation/case_00`, etc., with epoch as the image step; scalar loss logging keeps optimizer steps.
+Reports are written only on rank zero. A validation batch limit or distributed sharding can mean
+that some selected IDs are not visited on that rank; only actually observed cases are exported.
+
+Use a new run directory each time. Checkpoint continuation/history merging is not implemented
+by this callback. This is bounded case sampling, not exhaustive visual inspection of every voxel
+or subject. Full testing remains a separate checkpoint-inference/evaluation job; inspect validation
+throughout development and reserve test subjects for final assessment.
+
+The two-epoch README example executes four optimizer steps on generated phantoms, providing
+real changing predictions and curves without claiming useful anatomical training.
+
 ## Sources and license
 
 MONAI is an Apache-2.0 dependency, used through its installed Python API; no research repository

@@ -160,7 +160,7 @@ class SegmentationModule(pl.LightningModule):
         if data is not None and hasattr(data, "set_epoch"):
             data.set_epoch(self.current_epoch)
 
-    def validation_step(self, batch: dict[str, Any], batch_idx: int) -> None:
+    def validation_step(self, batch: dict[str, Any], batch_idx: int) -> dict[str, torch.Tensor | bool]:
         logits = self.infer_logits(batch["image"])
         target = batch["target"]
         self.log("val/loss", self.compute_loss(logits, target), batch_size=1, sync_dist=True)
@@ -175,6 +175,7 @@ class SegmentationModule(pl.LightningModule):
         # Both-empty classes are excluded from the monitor; evaluation reports undefined explicitly.
         if scores:
             self.log("val/dice", torch.stack(scores).mean(), batch_size=1, sync_dist=True)
+        return {"prediction": prediction.detach(), "dice_defined": bool(scores)}
 
     @torch.no_grad()
     def infer_logits(self, image: torch.Tensor) -> torch.Tensor:

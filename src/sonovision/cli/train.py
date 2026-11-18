@@ -46,7 +46,20 @@ def main(cfg: DictConfig) -> None:
     data.setup("fit")
     write_json(output / "training_data.json", data.manifest)
     module = SegmentationModule(**model)
-    trainer = instantiate(cfg.trainer, logger=instantiate(cfg.logging), default_root_dir=str(output))
+    callbacks = []
+    if cfg.diagnostics.enabled:
+        from sonovision.training.diagnostics import ValidationDiagnostics
+
+        callbacks.append(
+            ValidationDiagnostics(
+                output / "diagnostics",
+                max_cases=int(cfg.diagnostics.max_cases),
+                every_n_epochs=int(cfg.diagnostics.every_n_epochs),
+            )
+        )
+    trainer = instantiate(
+        cfg.trainer, logger=instantiate(cfg.logging), default_root_dir=str(output), callbacks=callbacks
+    )
     trainer.fit(module, datamodule=data)
     checkpoint = output / "last.ckpt"
     trainer.save_checkpoint(checkpoint)

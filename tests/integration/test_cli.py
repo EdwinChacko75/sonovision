@@ -46,6 +46,10 @@ def test_actual_hydra_cpu_pipeline(tmp_path):
     assert report["metadata"]["synthetic"] is True
     assert set(report["metadata"]["fitting_frame_ids"]).isdisjoint(report["metadata"]["withheld_frame_ids"])
     assert summary["metrics"]["whole_organ_dice"]["defined_count"] == 1
+    diagnostics = tmp_path / subject / "diagnostics"
+    assert (diagnostics / "segmentation_errors.png").is_file()
+    assert (diagnostics / "frame_scores.png").is_file()
+    assert (diagnostics / "index.html").is_file()
 
 
 def test_smoke_experiment_allows_segmenter_replacement():

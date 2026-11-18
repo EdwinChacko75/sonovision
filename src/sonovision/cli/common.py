@@ -47,6 +47,10 @@ def run(cfg: DictConfig, *, stage: str = "evaluate") -> Path:
         if not isinstance(raw_evaluation, dict):
             raise TypeError("eval configuration must be a mapping")
         evaluation = {str(key): value for key, value in raw_evaluation.items()}
+        raw_diagnostics = OmegaConf.to_container(cfg.diagnostics, resolve=True)
+        if not isinstance(raw_diagnostics, dict):
+            raise TypeError("diagnostics configuration must be a mapping")
+        diagnostics = {str(key): value for key, value in raw_diagnostics.items()}
         for subject in subjects:
             reconstructor = instantiate(cfg.recon)
             segmenter = None if stage == "reconstruct" else instantiate(cfg.seg)
@@ -59,6 +63,7 @@ def run(cfg: DictConfig, *, stage: str = "evaluate") -> Path:
                 seed=int(cfg.seed),
                 ssim_window=int(cfg.eval.reconstruction.ssim_window),
                 evaluation=evaluation,
+                diagnostics=diagnostics,
             )
             reports.append(result.report)
         (output / "summary.json").write_text(json.dumps(aggregate_reports(reports), indent=2, allow_nan=False))

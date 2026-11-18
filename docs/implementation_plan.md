@@ -20,6 +20,9 @@ its original audit sections intentionally preserve the earlier repository state.
 - PyVista educational display, physical slicing, label controls, frame comparisons and VTI/STL/PNG export.
 - Adapted Lightning/MONAI DynUNet with synthetic subject separation, configurable loss/optimizer,
   actual CPU training, safe checkpoint reload and physically aligned sliding-window inference.
+- Fixed validation-subject overlays/error maps per epoch, TensorBoard images and learning curves;
+  separate final-case withheld residual galleries and labelled segmentation error panels. No test
+  subjects are loaded by training diagnostics; missing liver labels remain unavailable.
 
 These features establish a reproducible software baseline. They do not establish real anatomical
 accuracy or reproduce the proposal's advanced methods. [README.md](../README.md) contains runnable
