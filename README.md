@@ -12,9 +12,9 @@ medical imaging libraries and PyVista/VTK.
 
 | Status | What is available / what remains |
 | --- | --- |
-| **Implemented and software-verified** | Known-pose nearest, distance-weighted and Gaussian compounding; observed/filled coverage; generated phantoms and pinned simulated liver dataset adapter; physical NPZ/NIfTI I/O; threshold segmentation; metrics and withheld-plane evaluation; Lightning DynUNet training/checkpoints; viewer and exports; seven Hydra CLIs plus dataset preparation. |
+| **Implemented and software-verified** | Known-pose compounding; adapted UltraNeRF-Studio neural-field training/inference; coverage; generated phantoms and pinned simulated liver adapter; physical I/O; threshold segmentation; metrics; Lightning DynUNet training; viewer, error galleries and exports. |
 | **Implemented, scientifically unvalidated** | Reconstruction/segmentation accuracy and viewer anatomy. Execution is tested on generated phantoms and one external simulated liver case; useful learned segmentation and real anatomical validity have not been established. |
-| **Unimplemented research methods** | UltraGauss, ImplicitVol, Ultra-NeRF, MedSAM2 and official 3D nnU-Net. |
+| **Unimplemented research methods** | UltraGauss, ImplicitVol, faithful original Ultra-NeRF, MedSAM2 and official 3D nnU-Net. The Studio adaptation is a separate supported method. |
 | **Blocked real-data integrations** | Source-specific adapters need permitted, complete data and verified poses, spacing/calibration, subject identities and reference registration. Real-data training additionally needs a separate authorized supervision protocol. |
 
 Compounding is a conventional fixed-kernel splatting baseline: choosing Gaussian weights does
@@ -163,6 +163,14 @@ requested; its acquisition geometry and supervision still need compatibility rev
 
 ## Training smoke and checkpoint inference
 
+**Reconstruction:** an adapted UltraNeRF-Studio field now runs per-case optimization through
+`sonovision-reconstruct +experiment=ultranerf_studio_smoke`. It uses images/poses, not organ masks.
+The smoke performs eight full-frame draws; model-rendered evaluation and a labelled display
+surrogate are exported separately. See [reconstruction training](docs/reconstruction_training.md)
+for CPU/GPU commands, resume, source parity and important renderer limitations.
+
+**Segmentation:** `sonovision-train` trains the adapted DynUNet on labelled generated phantoms:
+
 ```bash
 CUDA_VISIBLE_DEVICES='' sonovision-train +experiment=synthetic_train_smoke \
   hydra.run.dir=outputs/training-demo
@@ -251,8 +259,8 @@ ruff format --check src tests
 mypy
 ```
 
-The latest diagnostics milestone verifies 157 CPU tests plus two opt-in tests on the actual simulated
-liver files. The earlier model milestone also verified a separate CUDA inference smoke;
+The latest reconstruction milestone verifies 166 CPU tests, with additional opt-in upstream/data
+and GPU checks documented in the handoff;
 these establish software contracts, not scientific validity. See [architecture](docs/architecture.md),
 [coordinate/tensor conventions](docs/conventions.md), [datasets](docs/datasets.md),
 [evaluation](docs/evaluation.md), [training](docs/training.md), [assumptions](docs/assumptions.md),

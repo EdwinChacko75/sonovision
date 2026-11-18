@@ -64,7 +64,7 @@ Repository = "https://github.com/EdwinChacko75/sonovision"
 where = ["src"]
 
 [tool.setuptools.package-data]
-sonovision = ["py.typed"]
+sonovision = ["py.typed", "recon/licenses/*.txt"]
 
 [tool.ruff]
 line-length = 120

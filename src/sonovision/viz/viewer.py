@@ -94,6 +94,14 @@ class EducationalViewer:
         self.frame_index = 0
         self.plotter.set_background("#182431", all_renderers=True)
         self.plotter.add_text(DISCLAIMER, position="upper_left", font_size=8, color="white", name="disclaimer")
+        if self.volume.metadata.get("display_notice"):
+            self.plotter.add_text(
+                str(self.volume.metadata["display_notice"]),
+                position="lower_left",
+                font_size=7,
+                color="white",
+                name="display-notice",
+            )
         self.plotter.add_volume(
             self.grid,
             scalars="intensity",
@@ -256,6 +264,7 @@ class EducationalViewer:
             {
                 "disclaimer": DISCLAIMER,
                 "grid": self.volume.grid.to_dict(),
+                "volume_semantics": self.volume.metadata.get("volume_semantics", "reconstructed intensity volume"),
                 "labels": None if self.segmentation is None else self.segmentation.labels,
                 "exports": {key: Path(value).name for key, value in outputs.items()},
             },

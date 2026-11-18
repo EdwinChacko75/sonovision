@@ -57,3 +57,38 @@ def test_smoke_experiment_allows_segmenter_replacement():
         cfg = compose(config_name="config", overrides=["+experiment=synthetic_smoke", "seg=dynunet_tiny"])
     assert cfg.seg._target_ == "sonovision.seg.dynunet.DynUNetSegmenter"
     assert "min_component_voxels" not in cfg.seg
+
+
+def test_neural_reconstruction_hydra_fit_and_checkpoint_inference(tmp_path):
+    root = tmp_path / "fit"
+    arguments = [
+        "+experiment=ultranerf_studio_smoke",
+        "data=synthetic_tiny",
+        "recon.steps_per_epoch=2",
+        "trainer.max_steps=2",
+        "diagnostics.enabled=false",
+    ]
+    cli("reconstruct", *arguments, f"hydra.run.dir={root}")
+    subject = json.loads((root / "summary.json").read_text())["subjects"][0]
+    report = json.loads((root / subject / "metrics.json").read_text())
+    reconstruction = report["metadata"]["reconstruction"]
+    assert reconstruction["render_mode"] == "model"
+    assert reconstruction["method"]["status"] == "adapted_reimplementation"
+    membership = json.loads((root / "reconstruction_training" / subject / "membership.json").read_text())
+    test_ids = set(report["metadata"]["withheld_frame_ids"])
+    assert test_ids.isdisjoint(membership["fitting_frame_ids"])
+    assert test_ids.isdisjoint(membership["validation_frame_ids"])
+    assert set(membership["fitting_frame_ids"]).isdisjoint(membership["validation_frame_ids"])
+    checkpoint = reconstruction["extras"]["checkpoint_path"]
+    reused = tmp_path / "inference"
+    cli("reconstruct", *arguments, f"recon.checkpoint_path={checkpoint}", f"hydra.run.dir={reused}")
+    again = json.loads((reused / subject / "metrics.json").read_text())
+    assert (
+        again["metadata"]["reconstruction"]["extras"]["checkpoint_sha256"]
+        == reconstruction["extras"]["checkpoint_sha256"]
+    )
+
+    def values(r):
+        return {m["name"]: m["value"] for m in r["metrics"] if m["category"] != "runtime"}
+
+    assert values(again) == values(report)

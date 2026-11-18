@@ -1,0 +1,22 @@
+# Adapted ec78eac components; per-case optimization, NOT original Ultra-NeRF reproduction.
+_target_: sonovision.recon.studio.StudioReconstructor
+_recursive_: false
+output_dir: ${hydra:runtime.output_dir}/reconstruction_training
+model:
+  depth: 4
+  width: 32
+  multires: 4
+  learning_rate: 0.001
+  point_chunk: 32768
+  render_seed: 123
+trainer: ${trainer}
+steps_per_epoch: 8
+validation_fraction: 0.125
+validation_seed: 1
+seed: ${seed}
+checkpoint_path: null
+resume_from: null
+device: ${device}
+diagnostics: ${diagnostics.enabled}
+grid_spacing_xyz: [2.0, 2.0, 2.0]
+grid_margin_mm: 2.0

@@ -41,6 +41,7 @@ evaluation. It rejects real datasets; real evaluation references cannot be reuse
 | `data/io.py` | Pickle-free sweep arrays, JSON metadata, NIfTI and case persistence |
 | `geometry/` | NumPy/PyTorch transforms, plane sampling, evaluation-only reference resampling |
 | `recon/base.py`, `recon/compounding.py` | Shared reconstruction contract and known-pose compounding |
+| `recon/studio.py`, `studio_core.py`, `training/recon_module.py` | Adapted per-case neural ultrasound optimization and native model rendering; labelled display-volume surrogate |
 | `seg/base.py`, `seg/threshold.py` | Shared label contract and binary threshold baseline |
 | `training/`, `seg/dynunet.py` | Verified adapted Lightning/MONAI training, checkpoints and sliding-window inference |
 | `eval/` | Metric definitions, withheld-frame protocol and strict JSON reports |
@@ -53,6 +54,11 @@ Concrete methods declare `MethodInfo` and `IntegrationStatus`. `ReconstructionRe
 volume, final poses, timing, provenance, optional model renderer and coverage diagnostics.
 `SegmentationResult` contains physical integer labels, class names, timing and provenance. A volume
 method renders comparison planes with trilinear sampling; labels use nearest-neighbour sampling.
+
+The Studio adaptation reserves internal validation frames after outer test withholding; even its
+grid uses training frames only. Lightning owns optimization/checkpointing. Its acoustic field
+renders planes natively for scoring; a separate compounded model-plane surrogate supplies the
+viewer/volume interface. See [reconstruction training](reconstruction_training.md) for semantics.
 
 ## Persistence and reproducibility
 

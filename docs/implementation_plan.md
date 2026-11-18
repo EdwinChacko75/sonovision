@@ -23,6 +23,10 @@ its original audit sections intentionally preserve the earlier repository state.
 - Fixed validation-subject overlays/error maps per epoch, TensorBoard images and learning curves;
   separate final-case withheld residual galleries and labelled segmentation error panels. No test
   subjects are loaded by training diagnostics; missing liver labels remain unavailable.
+- Adapted UltraNeRF-Studio per-case neural-field reconstruction: original-resolution r2 GPU smoke,
+  Lightning optimization, separate frame validation, checkpoint inference/epoch resume, small-input
+  upstream map/gradient parity and explicit display-surrogate volume semantics. This does not
+  fulfill faithful original Ultra-NeRF reproduction.
 
 These features establish a reproducible software baseline. They do not establish real anatomical
 accuracy or reproduce the proposal's advanced methods. [README.md](../README.md) contains runnable
@@ -33,8 +37,9 @@ commands; [architecture.md](architecture.md) describes interfaces and outputs.
 The current simulated-data milestone is complete for the supported `r2` subset. Next, investigate
 corrected `l2` poses or a justified affine-aware conversion, obtain the complete permitted release
 and seek independent geometry/reference evidence. Do not silently repair the current poses.
-Metric/visualization improvements and longer controlled reconstruction experiments can now build
-on this subset; supervised liver segmentation still requires labelled independent subjects.
+Static error diagnostics and an initial trainable Studio adaptation are now operational. Longer
+controlled reconstruction experiments can build on this subset; supervised liver segmentation
+still requires labelled independent subjects.
 
 1. **Establish one scientifically usable real dataset.** Obtain permitted data; verify complete images,
    source spacing, calibration, poses and subject identity. Define registered reference availability,

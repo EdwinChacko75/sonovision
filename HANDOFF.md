@@ -7,6 +7,90 @@
 
 ## Navigation and evidence
 
+### Adapted neural reconstruction milestone — November 17, 2026 (America/Toronto)
+
+**Current resume point:** An actual trainable reconstruction method is operational:
+`StudioReconstructor` (`recon=ultranerf_studio`), adapted from MIT-licensed UltraNeRF-Studio
+revision `ec78eac60a2c84e6d86ed05b5aa05b732ab09c3a`. It is **not faithful original Ultra-NeRF**,
+UltraGauss or ImplicitVol. Original required research-method fidelity remains outstanding.
+
+- Added `recon/studio_core.py` (adapted encoder/MLP/active render_method_3), `recon/studio.py`
+  (existing interface), `training/recon_module.py` (Lightning/data/monitoring), recon/experiment
+  configs, tests and `docs/reconstruction_training.md`. Upstream source SHA-256 values are
+  recorded; full MIT notices/acknowledgments are packaged under `recon/licenses/`.
+- First ran the unmodified pinned upstream CLI in an isolated durable checkout at
+  `/home/edwin/capstone/third_party/ultranerf-studio`. Eight original-resolution r2 GPU steps
+  completed, with checkpoints/previews in `outputs/studio-native-smoke/native/`. Native config,
+  140/20/40 split, environment/source records are alongside it. Native default RNG was not fixed;
+  it is a compatibility smoke, not a reproducible benchmark. Integration/parity tests use fixed seeds.
+  Only configargparse 1.10.1, ptwt 1.0.1 and PyWavelets 1.10.0 were installed into the separate
+  `/home/edwin/capstone/third_party/ultranerf-python-deps` directory; main environment unchanged.
+- Integrated path uses existing dependencies only. Lightning owns full-frame MSE/Adam training,
+  validation, TensorBoard images/curves, checkpoints and epoch resume. No segmentation masks,
+  CT or reference volumes are model inputs. Outer withholding reserves 40 test frames; internal
+  withholding reserves 20 validation frames; 140 remain available for training. Grid selection
+  uses **training poses only**, and known input poses remain unchanged in result metadata.
+- Epochs are configured draws **with replacement**, not full dataset passes. The tiny preset's
+  eight draws do not consume all 140 frames. Actual sampled IDs are saved in stats/checkpoints.
+  Checkpoint inference/resume rejects changed arrays, poses, spacing, IDs, fit/val membership
+  and model hyperparameters. CPU Hydra fit/inference gives identical non-runtime metric values.
+- Tested against exact pinned source on small CPU/GPU fixtures: positional encoding/network
+  outputs, all 12 acoustic maps, raw gradients and centred-probe/canonical coordinate mapping.
+  Canonical world mm convert once to metres at the field boundary. No original TensorFlow
+  renderer parity or full training-trajectory reproduction is claimed.
+- Preserved renderer limitations are explicit: normalized **width-dependent** attenuation
+  interval (not physical depth), fixed stochastic scatter density 0.75, unused outputs 3/4,
+  unnormalized amplification that may exceed 1. Training/native-plane scores remain unclipped;
+  fixed-seed validation/inference repeats one speckle realization without changing training RNG.
+- Exported NIfTI is an explicitly labelled **display surrogate**, nearest compounding of
+  model-rendered training planes, clipped only for volume display. Clip counts/provenance are
+  saved. Viewer shows a surrogate notice; it reslices this volume. Native held-out evaluation
+  renders from the field directly; coverage is plane support, not model confidence/anatomy.
+- A focused resume test exposed work being skipped with the inspected Lightning runtime's
+  finite-step resume. Use epoch-bounded runs (`trainer.max_steps=-1`); step-bounded resume is
+  explicitly rejected. Save actual epoch-boundary checkpoints, not a new checkpoint after fit
+  advances its epoch counter. Additional optimizer steps/changed weights are verified; bit-exact
+  mid-epoch replay, cross-run diagnostic history merging and multi-GPU training are not claimed.
+
+**Executed integrated GPU commands** (RTX 3080; repository root):
+
+```bash
+CUDA_VISIBLE_DEVICES=GPU-d9ffa590-6fb3-5d0d-5c82-10b0537c0650 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
+  .venv/bin/sonovision-reconstruct +experiment=ultranerf_studio_smoke trainer=gpu \
+  trainer.max_epochs=1 paths.data_root=/home/edwin/capstone/data device=cuda \
+  hydra.run.dir=outputs/studio-liver-final
+CUDA_VISIBLE_DEVICES=GPU-d9ffa590-6fb3-5d0d-5c82-10b0537c0650 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
+  .venv/bin/sonovision-reconstruct +experiment=ultranerf_studio_smoke trainer=gpu \
+  trainer.max_epochs=2 paths.data_root=/home/edwin/capstone/data device=cuda \
+  recon.resume_from=outputs/studio-liver-final/reconstruction_training/ultra_nerf_simulated_liver_example/last.ckpt \
+  hydra.run.dir=outputs/studio-liver-resumed
+```
+
+First run executed eight steps on the 4.2k-parameter field, recorded 165,629,440 bytes peak CUDA
+tensor allocation on this hardware (not total GPU memory or a general model requirement).
+Resume advanced **8→16** steps, retained draw history and changed weights. Actual residual panels,
+gallery links, 140/20/40 membership, checkpoint epoch/step and physical output metadata were checked.
+Headless viewer export ran on `outputs/studio-liver-final/ultra_nerf_simulated_liver_example`.
+The early render is nearly blank at depth; eight/sixteen steps are **not useful trained liver
+reconstruction**. First eight-step held-out SSIM ~0.01475, PSNR ~13.0 dB, much weaker than the
+compounding example. These are diagnostic smoke observations, not benchmarks or anatomical proof.
+
+**Verification:** 166 CPU tests passed (eight optional GPU/external deselected). Separately all
+four GPU tests and all four non-GPU external tests passed, including actual liver inputs and
+upstream parity. Ruff lint/format pass (73 Python files), mypy passes (53 source modules),
+`pip check` passes. A wheel build succeeded and its complete third-party MIT notices were checked.
+Warnings concern upstream Lightning deprecation/zero-worker loaders, intentionally populated
+checkpoint directories/new resume paths and short logging intervals; setuptools also reports the
+existing project.license-table deprecation. No tests/validations were weakened. Raw data, native
+checkout/dependencies, outputs and checkpoints remain outside Git.
+
+**Next:** Verify useful single-case convergence before larger studies; inspect initialization,
+resolution-dependent renderer behavior and model capacity without silently changing the named
+method. Fix a validation/final-evaluation protocol before tuning; current example has already been
+explored and is not an untouched anatomical benchmark. More valid trajectories/anatomies, independent
+geometry evidence, l2 resolution and real-data compatibility remain as below. `sonovision-train`
+still trains segmentation; the neural reconstructor optimizes per case through `reconstruct`.
+
 ### Visual error monitoring milestone — November 17, 2026 (America/Toronto)
 
 **Current resume point:** Fixed validation-case diagnostics, learning curves and separate final

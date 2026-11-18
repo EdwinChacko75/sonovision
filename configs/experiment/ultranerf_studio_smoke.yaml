@@ -1,0 +1,14 @@
+# @package _global_
+# Per-case adapted neural reconstruction: 140 train / 20 validation / 40 test frames.
+defaults:
+  - override /data: ultra_nerf
+  - override /recon: ultranerf_studio
+  - override /trainer: cpu
+experiment_name: ultranerf_studio_smoke
+device: cpu
+trainer:
+  max_epochs: 1
+  max_steps: -1  # eight draws per epoch; epoch-boundary resume is supported
+diagnostics:
+  enabled: true
+withheld_fraction: 0.2

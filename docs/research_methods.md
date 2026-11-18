@@ -1,6 +1,6 @@
 # Method provenance and research integrations
 
-Updated November 8, 2026. This document distinguishes executable baselines from proposed research
+Updated November 17, 2026. This document distinguishes executable baselines from proposed research
 integrations. No published-method benchmark or clinical validation is claimed.
 
 ## Executable methods
@@ -10,6 +10,7 @@ integrations. No published-method benchmark or clinical validation is claimed.
 | `CompoundingReconstructor` | `simplified_baseline` | Known-pose pixel-centre forward splatting; nearest, bounded inverse-distance or truncated Gaussian kernels; explicit original/filled support |
 | `ThresholdSegmenter` | `simplified_baseline` | Gaussian smoothing, Otsu/fixed threshold, optional hole filling and component filtering; one foreground label |
 | `DynUNetSegmenter` | `adapted_reimplementation` | MONAI three-level DynUNet, Lightning training on reconstructed synthetic subjects, checkpoints and sliding windows; not official nnU-Net |
+| `StudioReconstructor` | `adapted_reimplementation` | Pinned UltraNeRF-Studio encoder/MLP/render_method_3; per-case Lightning MSE optimization, fixed-seed native rendering and explicitly labelled compounded display volume. Original Ultra-NeRF parity is not claimed. |
 
 Compounding transforms each pixel centre into world millimetres and then voxel indices. Nearest
 rounding resolves half ties toward increasing indices. Weighted kernels accumulate within a physical
@@ -26,8 +27,10 @@ for whole-organ versus individual tissue evaluation and metric definitions.
 
 ## Required research methods: unimplemented
 
-UltraGauss, ImplicitVol, Ultra-NeRF, MedSAM2 and official 3D nnU-Net have no operational adapters or
-project configurations. Archived experiments and downloaded checkpoints are not project integrations.
+UltraGauss, ImplicitVol, faithful original Ultra-NeRF, MedSAM2 and official 3D nnU-Net remain
+unimplemented. An adapted Studio variant is now operational; it is not substituted for original
+Ultra-NeRF fidelity. See [reconstruction training](reconstruction_training.md) for exact retained
+behavior, deviations, source revision/licensing and component parity evidence.
 The following leads were preserved by the handoff; upstream availability, licences and compatibility
 must be checked again before integration.
 
@@ -53,7 +56,8 @@ MIT terms for the two Ultra-NeRF codebases and separate MedSAM2 code/model terms
 assets had AGPL and CC-BY-NC-ND files. These observations do not establish permission for a new copy,
 a particular dataset, derived weights, redistribution or combination with SonoVision. Consult the
 exact pinned asset's terms before use. No third-party research implementation has been vendored by
-the current baseline work.
+the initial baseline work. The November 17 Studio integration now includes a small adapted subset
+with all upstream MIT notices packaged under `src/sonovision/recon/licenses/`.
 
 Every future method must record its source revision, code/data/weight terms, units, pose assumptions,
 preprocessing, rendering rule, training or per-subject optimization, hardware and deviations. Use

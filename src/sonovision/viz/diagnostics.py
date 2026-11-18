@@ -128,18 +128,54 @@ def segmentation_panel(
     }
 
 
-def plot_learning_curves(history: Sequence[Mapping[str, Any]], path: Path) -> None:
+def plot_learning_curves(
+    history: Sequence[Mapping[str, Any]], path: Path, *, validation_metric: str = "val/dice"
+) -> None:
     figure, axes = _figure(1, 2)
     for key in ("train/loss_epoch", "val/loss"):
         rows = [row for row in history if row.get(key) is not None]
         axes[0, 0].plot([r["epoch"] for r in rows], [r[key] for r in rows], marker="o", label=key)
     axes[0, 0].set(xlabel="Completed epoch (zero based)", ylabel="Loss")
     axes[0, 0].legend()
-    rows = [r for r in history if r.get("val/dice") is not None]
-    axes[0, 1].plot([r["epoch"] for r in rows], [r["val/dice"] for r in rows], marker="o")
-    axes[0, 1].set(xlabel="Completed epoch (zero based)", ylabel="Validation foreground Dice", ylim=(0, 1))
+    rows = [r for r in history if r.get(validation_metric) is not None]
+    axes[0, 1].plot([r["epoch"] for r in rows], [r[validation_metric] for r in rows], marker="o")
+    axes[0, 1].set(xlabel="Completed epoch (zero based)", ylabel=validation_metric)
+    if validation_metric == "val/dice":
+        axes[0, 1].set(ylabel="Validation foreground Dice", ylim=(0, 1))
     figure.suptitle(f"Training / validation monitors (not test scores)\n{DISCLAIMER}", fontsize=10)
     save_figure(figure, path)
+
+
+def residual_panel(
+    original: np.ndarray,
+    rendered: np.ndarray,
+    *,
+    title: str,
+    spacing_rc: tuple[float, float],
+    residual_max: float = 0.25,
+) -> Any:
+    """Reusable full-frame measured/predicted/error panel for training and evaluation."""
+    figure, axes = _figure(1, 3)
+    h, w = original.shape
+    sy, sx = spacing_rc
+    extent = [-sx / 2, (w - 0.5) * sx, (h - 0.5) * sy, -sy / 2]
+    for ax, array, name in zip(
+        axes[0],
+        (original, rendered, np.abs(rendered - original)),
+        ("Measured image", "Reconstructed plane", "Absolute intensity error"),
+        strict=True,
+    ):
+        heatmap = ax.imshow(
+            array,
+            cmap="magma" if name.startswith("Absolute") else "gray",
+            vmin=0,
+            vmax=residual_max if name.startswith("Absolute") else 1,
+            extent=extent,
+        )
+        ax.set(title=name, xlabel="Frame-local x (mm)", ylabel="Frame-local y (mm)")
+    figure.colorbar(heatmap, ax=axes[0, 2], label=f"|prediction - image| (display clips at {residual_max:g})")
+    figure.suptitle(f"{title}\n{DISCLAIMER}", fontsize=10)
+    return figure
 
 
 def write_gallery(directory: Path, title: str, images: Sequence[tuple[str, str]]) -> None:
