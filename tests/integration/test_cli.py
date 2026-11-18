@@ -40,6 +40,7 @@ def test_actual_hydra_cpu_pipeline(tmp_path):
     labels = load_volume(tmp_path / subject / "segmentation.nii.gz")
     assert volume.grid.same_geometry(labels.grid)
     assert (tmp_path / "environment.json").is_file()
+    assert (tmp_path / "dataset.json").is_file()
     assert (tmp_path / "config.yaml").is_file()
     report = json.loads((tmp_path / subject / "metrics.json").read_text())
     assert report["metadata"]["synthetic"] is True

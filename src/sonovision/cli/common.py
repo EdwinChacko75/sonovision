@@ -11,6 +11,7 @@ from omegaconf import DictConfig, OmegaConf
 
 from sonovision.data.datasets.base import SweepDataset
 from sonovision.data.datasets.manifest import save_split, write_manifest
+from sonovision.data.io import write_json
 from sonovision.pipeline import DISCLAIMER, aggregate_reports, run_case
 from sonovision.utils.env import save_environment_info
 from sonovision.utils.seed import seed_everything
@@ -29,6 +30,7 @@ def prepare_run(cfg: DictConfig) -> Path:
 def run(cfg: DictConfig, *, stage: str = "evaluate") -> Path:
     output = prepare_run(cfg)
     dataset: SweepDataset = instantiate(cfg.data)
+    write_json(output / "dataset.json", dataset.describe())
     splits = save_split(output / "splits.json", dataset.subject_ids, tuple(cfg.split_fractions), int(cfg.split_seed))
     subjects = list(cfg.subjects) if cfg.subjects is not None else splits[str(cfg.split)]
     if not subjects:

@@ -1,0 +1,15 @@
+# @package _global_
+# Dataset integration/geometry smoke, not a clinical benchmark or training cohort.
+defaults:
+  - override /data: ultra_nerf
+experiment_name: ultra_nerf_liver_smoke
+device: cpu
+data:
+  frame_stride: 10
+recon:
+  method: nearest
+  grid_spacing_xyz: [2.0, 2.0, 2.0]
+  grid_margin_mm: 2.0
+  hole_fill_radius_vox: 1
+  hole_fill_passes: 1
+withheld_fraction: 0.2

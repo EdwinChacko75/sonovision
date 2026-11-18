@@ -12,8 +12,8 @@ medical imaging libraries and PyVista/VTK.
 
 | Status | What is available / what remains |
 | --- | --- |
-| **Implemented and software-verified** | Known-pose nearest, distance-weighted and Gaussian compounding; observed/filled coverage; synthetic datasets and physical NPZ/NIfTI I/O; threshold segmentation; metrics and withheld-plane evaluation; Lightning DynUNet training/checkpoints; viewer and exports; seven Hydra CLIs. |
-| **Implemented, scientifically unvalidated** | Reconstruction/segmentation accuracy and viewer anatomy. Execution is tested on generic synthetic phantoms; useful learned segmentation and real anatomical validity have not been established. |
+| **Implemented and software-verified** | Known-pose nearest, distance-weighted and Gaussian compounding; observed/filled coverage; generated phantoms and pinned simulated liver dataset adapter; physical NPZ/NIfTI I/O; threshold segmentation; metrics and withheld-plane evaluation; Lightning DynUNet training/checkpoints; viewer and exports; seven Hydra CLIs plus dataset preparation. |
+| **Implemented, scientifically unvalidated** | Reconstruction/segmentation accuracy and viewer anatomy. Execution is tested on generated phantoms and one external simulated liver case; useful learned segmentation and real anatomical validity have not been established. |
 | **Unimplemented research methods** | UltraGauss, ImplicitVol, Ultra-NeRF, MedSAM2 and official 3D nnU-Net. |
 | **Blocked real-data integrations** | Source-specific adapters need permitted, complete data and verified poses, spacing/calibration, subject identities and reference registration. Real-data training additionally needs a separate authorized supervision protocol. |
 
@@ -83,6 +83,7 @@ Use a new run directory for each experiment.
 outputs/demo/
 ├── config.yaml                 # resolved experiment
 ├── environment.json            # package versions and Git revision
+├── dataset.json                # dataset inventory and available source provenance
 ├── splits.json
 ├── summary.json
 └── synthetic_001001/
@@ -134,6 +135,30 @@ This weak segmentation result is an execution example, **not anatomical validati
 benchmark**. Hole-filled voxels do not count as original coverage. Tissue-class Dice is undefined
 for this binary method. Definitions, reference support and undefined-value rules are in
 [evaluation](docs/evaluation.md); numerical results can vary with dependency versions.
+
+## External simulated liver case
+
+The pinned Ultra-NeRF repository examples are now usable through a validated dataset adapter.
+All 400 source images passed PNG/array integrity checks; **200 `r2` frames are admitted**.
+The other sweep, `l2`, is explicitly quarantined because its poses contain shear. No poses are
+repaired. Geometry matches the pinned official renderer; independent simulator calibration
+has not been established. This adapter does **not** implement the Ultra-NeRF model.
+
+Prepare the local source checkout using the commands in [datasets](docs/datasets.md#ultra-nerf-simulated-liver-examples),
+then run:
+
+```bash
+CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
+  sonovision-evaluate +experiment=ultra_nerf_liver_smoke \
+  data.root=/absolute/path/to/prepared-dataset hydra.run.dir=outputs/liver-demo
+# Process all 200 admitted frames instead of the 20-frame integration preset:
+# add data.frame_stride=1 and select a new output directory.
+```
+
+This is **one simulated anatomy with no verified masks or reference CT**, suitable for
+reconstruction development and withheld-image checks. It cannot provide supervised liver
+segmentation training or patient-level generalization evidence. LiverUSRecon access has been
+requested; its acquisition geometry and supervision still need compatibility review.
 
 ## Training smoke and checkpoint inference
 
@@ -198,7 +223,8 @@ ruff format --check src tests
 mypy
 ```
 
-The implementation handoff records 128 passing CPU tests and a separate CUDA inference smoke;
+The latest dataset milestone verifies 147 CPU tests plus two opt-in tests on the actual simulated
+liver files. The earlier model milestone also verified a separate CUDA inference smoke;
 these establish software contracts, not scientific validity. See [architecture](docs/architecture.md),
 [coordinate/tensor conventions](docs/conventions.md), [datasets](docs/datasets.md),
 [evaluation](docs/evaluation.md), [training](docs/training.md), [assumptions](docs/assumptions.md),

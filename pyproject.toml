@@ -55,6 +55,7 @@ sonovision-train = "sonovision.cli.train:main"
 sonovision-benchmark = "sonovision.cli.benchmark:main"
 sonovision-viewer = "sonovision.cli.viewer:main"
 sonovision-synth = "sonovision.cli.synth:main"
+sonovision-prepare-ultra-nerf = "sonovision.cli.prepare_ultra_nerf:main"
 
 [project.urls]
 Repository = "https://github.com/EdwinChacko75/sonovision"

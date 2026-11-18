@@ -1,5 +1,5 @@
-# Ultra-NeRF liver dataset adapter (public, synthetic liver sweeps). See docs/datasets.md.
+# Pinned examples, ONE anatomy case: r2 usable; l2 preserved but quarantined (sheared poses).
 _target_: sonovision.data.datasets.ultra_nerf.UltraNerfDataset
-root: ${paths.raw_dir}/ultra_nerf
-subset: liver
-normalize: minmax
+root: ${paths.raw_dir}/ultra_nerf/synthetic_liver_examples
+frame_stride: 1
+sweeps: [r2]

@@ -7,6 +7,80 @@
 
 ## Navigation and evidence
 
+### Simulated liver dataset milestone — November 17, 2026 (America/Toronto)
+
+**Current resume point:** External simulated liver data now runs through the existing baseline.
+This is a dataset integration, not an Ultra-NeRF model implementation or anatomical validation.
+The November 8 audit/progress below remains historical evidence and has not been rewritten.
+
+- Added `data/datasets/ultra_nerf.py`, the `sonovision-prepare-ultra-nerf` CLI and
+  `experiment=ultra_nerf_liver_smoke`. The former placeholder `data=ultra_nerf` is operational
+  for the pinned official repository examples at `4271e03539b4537be6db36b00e04654ceb781217`.
+- Preparation verified all **400** original PNG/NPY pairs, pinned array/source SHA-256 hashes,
+  array structure and geometry. Durable local data is at
+  `/home/edwin/capstone/data/raw/ultra_nerf/synthetic_liver_examples`, outside Git. It includes
+  unchanged arrays, supporting source evidence/LICENSE, manifest and validation report.
+- **Important source defect:** `l2` contains shear (`max(abs(R.T @ R-I))=0.0100343057`),
+  violating the existing rigid-pose contract. Both source sweeps are preserved, but `l2` is
+  explicitly quarantined. Selecting it fails; no pose projection, resampling or tolerance
+  weakening was performed. Default `r2` admits **200** frames; Gram error is `5.96e-8`.
+- Geometry follows the pinned official linear renderer: raw translations remain mm,
+  row spacing `140/511` mm, column spacing `80/256` mm, pixel-zero translation shifted
+  `R @ [-40,0,0]` mm. Images remain `[N,512,256]`, scaled uint8/255 without flipping.
+  All r2 frames match source ray equations at tested corners/midline (`1.42e-14` mm
+  arithmetic discrepancy). This verifies coordinate conversion, **not independent ImFusion
+  calibration or anatomical accuracy**. Do not infer complete dataset geometry from README
+  spacing rounded to two decimal places.
+- Both sweeps conservatively share **one anatomy ID**, not separate subjects. No verified
+  masks, labels or CT references exist in these examples. The complete external release is
+  not integrated. These inputs support reconstruction development, not supervised liver
+  segmentation training or independent-subject generalization claims.
+- Runs now save `dataset.json` alongside config/environment/splits, preserving the source
+  manifest and fresh validation findings. Existing model-facing metadata stripping remains
+  intact. No model, metric, training or viewer algorithms were changed.
+
+**Executed commands** (repository root; all exit 0; source preparation also executed once):
+
+```bash
+.venv/bin/sonovision-prepare-ultra-nerf --validate-only \
+  --root /home/edwin/capstone/data/raw/ultra_nerf/synthetic_liver_examples
+CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
+  .venv/bin/sonovision-evaluate +experiment=ultra_nerf_liver_smoke \
+  paths.data_root=/home/edwin/capstone/data data.frame_stride=1 \
+  hydra.run.dir=outputs/ultra_nerf_liver_dataset_verified
+CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
+  .venv/bin/sonovision-viewer \
+  +input_dir=outputs/ultra_nerf_liver_dataset_verified/ultra_nerf_simulated_liver_example \
+  viz.off_screen=true hydra.run.dir=outputs/ultra_nerf_liver_dataset_viewer
+```
+
+The full run fitted **160** frames and withheld **40** before grid selection; saved grid
+`[38,78,45]`, 2 mm spacing. Reloaded reconstruction, segmentation, weights and all coverage
+NIfTIs agree physically and contain finite values. Source and held-out IDs are disjoint.
+Headless viewer export succeeded; the PNG was visually inspected and the VTI dimensions,
+origin, spacing and direction match the reloaded NIfTI. The viewer uses its existing
+"organ" threshold label, which is not a verified anatomical segmentation.
+Existing nearest compounding + Otsu produced withheld PSNR `27.56197` dB and SSIM `0.52097`;
+these are single simulated-case consistency observations, **not anatomical benchmarks**.
+Anatomical Dice/reference-volume scores remain explicitly undefined, as expected without
+references. Threshold foreground is a display baseline, not expert liver segmentation.
+
+**Verification:** 147 CPU tests passed, three GPU/external tests deselected. Separately,
+19 new format/geometry/corruption tests plus two tests on the actual prepared source files
+passed (21 combined). Ruff lint and formatting passed (65 Python files), mypy passed
+(48 source files), and `pip check` passed. The existing three upstream Lightning warnings
+remain unchanged. Editable reinstall used `--no-deps --no-build-isolation` to register the
+new CLI; no packages, models or large datasets were downloaded. Data/output files are not
+committed. See `docs/datasets.md` for portable preparation commands and pinned source links.
+
+**Next priorities:** Resolve l2 using corrected source poses or a separately justified
+affine-aware conversion; obtain complete permitted simulation data and independent geometry/
+reference evidence. Improve metrics/visualization and run longer controlled reconstruction
+experiments after this dataset milestone. LiverUSRecon author access has been requested by
+the project team; inspect actual release permissions, acquisition geometry and labels before
+designing its adapter. Meaningful segmentation training needs labelled independent anatomies;
+do not treat this single unlabelled simulation or two-step phantom smoke as that cohort.
+
 ### Implementation progress — November 8, 2026 (America/Toronto)
 
 The historical audit below is preserved. New implementation work starts from revision

@@ -1,6 +1,7 @@
 # Implementation status and continuation order
 
-Updated November 8, 2026. The foundation and an executable synthetic baseline have been implemented.
+Updated November 17, 2026. The foundation, executable synthetic baseline and a pinned external
+simulated liver adapter have been implemented.
 Read the dated progress section of [HANDOFF.md](../HANDOFF.md) for executed checks and commit evidence;
 its original audit sections intentionally preserve the earlier repository state.
 
@@ -9,6 +10,9 @@ its original audit sections intentionally preserve the earlier repository state.
 - Physical grid result validation and full-source lint coverage.
 - Known-pose nearest, distance-weighted and Gaussian compounding, with observed/filled coverage.
 - Deterministic synthetic subjects, sweep/case/volume serialization, manifests and persisted subject splits.
+- Pinned Ultra-NeRF simulated liver import: all 400 source frames checked, 200 rigid-compatible
+  `r2` frames admitted, sheared `l2` explicitly quarantined. One anatomy, no verified labels or CT;
+  renderer-coordinate parity is established, independent simulator calibration is not.
 - Binary threshold segmentation, physical reference resampling, Dice/MSSD/HD95/SSIM/PSNR, withheld-plane
   consistency, coverage/timing and strict JSON reports with undefined-value reasons.
 - Hydra orchestration that withholds before fitting, keeps evaluation references outside model inputs,
@@ -22,6 +26,12 @@ accuracy or reproduce the proposal's advanced methods. [README.md](../README.md)
 commands; [architecture.md](architecture.md) describes interfaces and outputs.
 
 ## Next milestones
+
+The current simulated-data milestone is complete for the supported `r2` subset. Next, investigate
+corrected `l2` poses or a justified affine-aware conversion, obtain the complete permitted release
+and seek independent geometry/reference evidence. Do not silently repair the current poses.
+Metric/visualization improvements and longer controlled reconstruction experiments can now build
+on this subset; supervised liver segmentation still requires labelled independent subjects.
 
 1. **Establish one scientifically usable real dataset.** Obtain permitted data; verify complete images,
    source spacing, calibration, poses and subject identity. Define registered reference availability,

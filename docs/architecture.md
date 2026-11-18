@@ -1,12 +1,12 @@
 # Architecture
 
-Updated November 8, 2026. SonoVision is an educational research prototype, never for diagnosis or
+Updated November 17, 2026. SonoVision is an educational research prototype, never for diagnosis or
 commercial use. [conventions.md](conventions.md) defines the authoritative coordinate contracts.
 
 ## Data and model boundaries
 
 ```text
-SyntheticSweepDataset / ManifestSweepDataset
+SyntheticSweepDataset / UltraNerfDataset / ManifestSweepDataset
     └── SweepCase
          ├── Sweep: images + calibrated poses + pixel spacing
          └── reference intensity/labels: evaluation only
@@ -55,9 +55,10 @@ method renders comparison planes with trilinear sampling; labels use nearest-nei
 
 ## Persistence and reproducibility
 
-A Hydra run stores its resolved configuration, environment/package/Git snapshot and persisted
-subject split. Subject output includes `fitting.npz`, optional `withheld.npz`, NIfTI reconstruction,
-segmentation and coverage arrays, `metrics.json` and `metadata.json`. Each NPZ/NIfTI has a required
+A Hydra run stores its resolved configuration, environment/package/Git snapshot, `dataset.json`
+inventory/provenance and persisted subject split. Subject output includes `fitting.npz`, optional
+`withheld.npz`, NIfTI reconstruction, segmentation and coverage arrays, `metrics.json` and
+`metadata.json`. Each NPZ/NIfTI has a required
 JSON sidecar. See [datasets.md](datasets.md) for format and physical-coordinate details.
 
 `reconstruction_fit_seconds` excludes automatic grid creation. Segmentation timing covers the model

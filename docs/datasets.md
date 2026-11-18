@@ -1,8 +1,9 @@
 # Datasets and persisted formats
 
-Updated November 8, 2026. Only deterministic synthetic subjects and the explicit SonoVision manifest
-format have operational adapters. `data=ultra_nerf` and `data=liverusrecon` are reserved configurations;
-their named adapter modules are absent and they are not runnable dataset integrations.
+Updated November 17, 2026. Operational adapters cover generated synthetic subjects, the pinned
+Ultra-NeRF simulated liver examples described below, and persisted SonoVision manifests.
+`data=liverusrecon` remains a reserved configuration with no implemented adapter; author access
+has been requested by the project team, but the patient dataset is not integrated.
 
 ## Synthetic subjects
 
@@ -24,6 +25,99 @@ results must remain labelled synthetic in reports and presentations.
 The selected subject split is exported under the Hydra run's `dataset/` directory. To process that
 inventory, select `data=manifest` and override `data.manifest_path` with its `manifest.json` path.
 A manifest inventories explicitly persisted subjects; it does not infer source poses or registration.
+
+## Ultra-NeRF simulated liver examples
+
+`data=ultra_nerf` loads a prepared subset of the official repository examples at revision
+`4271e03539b4537be6db36b00e04654ceb781217`. This is an external simulated dataset adapter,
+**not an implementation of the Ultra-NeRF reconstruction method**. The two bundled sweeps
+are `l2` and `r2`, each with 200 uint8 images of shape `[512,256]` plus source transforms.
+They are grouped conservatively as **one anatomy case**, `ultra_nerf_simulated_liver_example`.
+Neither independent-subject identity nor the complete seven-sweep release is established here.
+
+The official [loader](https://github.com/magdalena-wysocki/ultra-nerf/blob/4271e03539b4537be6db36b00e04654ceb781217/load_us.py),
+[ray helper](https://github.com/magdalena-wysocki/ultra-nerf/blob/4271e03539b4537be6db36b00e04654ceb781217/run_nerf_helpers.py),
+[renderer](https://github.com/magdalena-wysocki/ultra-nerf/blob/4271e03539b4537be6db36b00e04654ceb781217/run_ultra_nerf.py)
+and bundled `logs/synthetic_200k/config.txt` define the supported sampling profile:
+
+- Raw translations are millimetres; upstream converts these and probe dimensions to metres.
+  SonoVision keeps millimetres throughout.
+- Lateral pixel centres use `x=(c-W/2)*80/W` mm. Source poses locate the probe centre,
+  so the adapter shifts translation by `R @ [-40,0,0]` to locate pixel `(0,0)`.
+- Depth samples use the renderer's inclusive `linspace(0,140,512)`: row spacing is
+  `140/511` mm, not `140/512`; column spacing is `80/256` mm.
+- Rows follow source local `+y`, columns local `+x`; images are neither flipped nor transposed.
+- Images are scaled by the fixed dtype range, `uint8 / 255`, without per-frame minmax fitting.
+
+These are **pinned official-renderer conventions**, validated by mathematical coordinate parity.
+Independent ImFusion export calibration/anatomical landmark verification is unavailable. The
+README's rounded spacing alone would not establish this mapping; no CT-derived grid is used.
+
+### Geometry finding and explicit quarantine
+
+All 400 original PNG frames match their NPY arrays pixel for pixel. However, the `l2` rotation
+blocks are sheared: `max(abs(R.T @ R-I)) = 0.0100343057`. They violate the existing rigid-pose
+contract. Raw `l2` files are preserved and checksummed, but **excluded by default and explicitly
+quarantined**, with the reason in the manifest and validation report. Selecting `data.sweeps=[l2,r2]`
+fails; the adapter does not project rotations, resample images or relax validation.
+
+`r2` passes rigidity (`max` Gram error about `5.96e-8`) and source/canonical coordinate checks.
+`data.sweeps=[r2]` is the runnable default. A future affine-aware import or corrected upstream
+poses requires a separately documented and validated conversion before `l2` can be admitted.
+
+### Prepare and validate
+
+Preparation copies the already downloaded, pinned examples into durable local storage. It makes
+no network requests and refuses existing destinations. Keep the source repository at the exact
+revision above; the command checks Git state, known asset/source hashes, every PNG/NPY pair,
+array structure, geometry and source evidence before admitting data. It preserves the upstream
+MIT LICENSE and supporting code/config files locally; it does not infer terms for the separate
+full dataset or redistribute any binary data in this repository.
+
+```bash
+.venv/bin/sonovision-prepare-ultra-nerf \
+  --source-repo /absolute/path/to/pinned-ultra-nerf \
+  --root /absolute/path/to/data/raw/ultra_nerf/synthetic_liver_examples
+.venv/bin/sonovision-prepare-ultra-nerf --validate-only \
+  --root /absolute/path/to/data/raw/ultra_nerf/synthetic_liver_examples
+```
+
+The prepared directory contains unchanged `l2/{images,poses}.npy`, `r2/{images,poses}.npy`,
+`source_evidence/`, `liver_examples.json` and `validation.json`. The JSON records source revision,
+SHA-256 digests, quarantine, grouping and limitations. Checksums and geometry are checked again
+when loading. No pose, pixel spacing, segmentation label or reference volume is invented.
+
+### Run the existing pipeline
+
+```bash
+# Fast integration preset: every tenth r2 frame (20 frames, 16 fit / 4 withheld).
+CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
+  .venv/bin/sonovision-evaluate +experiment=ultra_nerf_liver_smoke \
+  data.root=/absolute/path/to/data/raw/ultra_nerf/synthetic_liver_examples
+# Full r2 sweep: 200 frames, 160 fit / 40 withheld, with the same preset and seed.
+CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
+  .venv/bin/sonovision-evaluate +experiment=ultra_nerf_liver_smoke data.frame_stride=1 \
+  data.root=/absolute/path/to/data/raw/ultra_nerf/synthetic_liver_examples
+```
+
+The preset uses nearest compounding at 2 mm spacing with one local hole-fill pass. All source
+frames are integrity/geometry-checked before explicit decimation. Withholding still happens
+before reconstruction bounds and fitting. `dataset.json` saves the source inventory and current
+validation report alongside run configuration/environment records. The source inputs also remain
+available in the saved withheld sweep metadata; model-facing masks/reference metadata are stripped.
+
+There are **no verified segmentation masks or reference CT volumes** in these examples. The
+existing threshold output is a display baseline, not expert anatomy. Withheld image metrics and
+coverage are computable; anatomical Dice, tissue scores and reference-volume similarity cannot
+be claimed. This single anatomy is suitable for reconstruction development, not a supervised
+segmentation training cohort or evidence of generalization across patients.
+
+Optional actual-file tests (excluded from ordinary CPU CI):
+
+```bash
+SONOVISION_ULTRA_NERF_ROOT=/absolute/path/to/prepared-dataset \
+  .venv/bin/python -m pytest -q tests/integration/test_ultra_nerf_external.py
+```
 
 ## On-disk contract
 
