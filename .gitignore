@@ -86,3 +86,6 @@ Thumbs.db
 .idea/
 *.swp
 *~
+
+# --- Tanish benchmark additions ---
+*.zip
