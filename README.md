@@ -185,6 +185,13 @@ sonovision-evaluate data=trusted seg=medsam2 device=cuda subjects=[206L] \
   eval.segmentation.prompts.source=reference_oracle paths.weights_dir=$PWD/weights
 ```
 
+Compare runs on their common subjects (mean ± std, undefined metrics counted, never imputed):
+
+```bash
+sonovision-results threshold=outputs/run-a medsam2=outputs/run-b \
+  --split outputs/run-a/splits.json:test --out outputs/tables/seg
+```
+
 Larger runs use one shared GPU instance on AWS, started and stopped per session:
 see [compute](docs/compute.md).
 
