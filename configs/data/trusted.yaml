@@ -5,6 +5,7 @@ root: ${paths.raw_dir}/trusted/extracted/TRUSTED_dataset_for_nsd
 annotator: GT_estimated_masksUS   # or Annotator1 / Annotator2 for inter-observer studies
 mask_value_map: {1: 1}            # masks are float 0/1 volumes (tiny numerical noise is rounded)
 downsample: 2                     # 0.3 mm -> 0.6 mm voxels; 1 = native resolution (~1.2 GB per volume)
+cache_dir: ${paths.cache_dir}/trusted  # downsampled volumes as NPZ: seconds instead of minutes per kidney
 subjects: null                    # null = every kidney volume; splits are grouped by patient
 frame:
   shape_hw: [160, 128]            # 96 mm depth x 77 mm width at 0.6 mm pixels

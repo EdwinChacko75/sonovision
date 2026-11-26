@@ -154,6 +154,7 @@ def test_hydra_config_composes_and_pipeline_runs_end_to_end(trusted_root, tmp_pa
                 "data.frame.probe_offset_mm=1.0",
                 "data.sweeps=[{kind:linear,n_frames:6,extent_mm:8.0,azimuth_deg:0.0}]",
                 "data.subjects=[250L]",
+                f"data.cache_dir={tmp_path / 'cache'}",
             ],
         )
     dataset = instantiate(cfg.data)
@@ -167,3 +168,23 @@ def test_hydra_config_composes_and_pipeline_runs_end_to_end(trusted_root, tmp_pa
     )
     assert result.report.metadata["synthetic"] is False
     assert result.reconstruction.volume.array.max() > 0
+
+
+def test_cache_round_trips_volumes_and_invalidates_on_source_change(trusted_root, tmp_path):
+    cache = tmp_path / "cache"
+    first = _dataset(trusted_root, downsample=2, cache_dir=cache).load("263R")
+    files = sorted(cache.glob("*.npz"))
+    assert len(files) == 1 and files[0].name == "263R_GT_estimated_masksUS_ds2.npz"
+    second = _dataset(trusted_root, downsample=2, cache_dir=cache).load("263R")
+    assert second.reference_intensity_volume.metadata.get("cache") == str(files[0])
+    assert np.array_equal(first.reference_intensity_volume.array, second.reference_intensity_volume.array)
+    assert np.array_equal(first.reference_label_volume.array, second.reference_label_volume.array)
+    assert first.reference_label_volume.grid.same_geometry(second.reference_label_volume.grid)
+    assert np.array_equal(first.sweep.images, second.sweep.images) and np.array_equal(
+        first.sweep.masks, second.sweep.masks
+    )
+    # A changed source file must bypass the stale cache entry.
+    with (trusted_root / "US_DATA/US_images/263R_imgUS.nii.gz").open("ab") as handle:
+        handle.write(b"\0" * 16)
+    third = _dataset(trusted_root, downsample=2, cache_dir=cache).load("263R")
+    assert "cache" not in third.reference_intensity_volume.metadata

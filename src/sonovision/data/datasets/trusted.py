@@ -104,6 +104,7 @@ class TrustedKidneyDataset(SweepDataset):
         annotator: str = "GT_estimated_masksUS",
         mask_value_map: Mapping[int, int] | None = None,
         downsample: int = 1,
+        cache_dir: str | Path | None = None,
     ) -> None:
         self.root = Path(root)
         if annotator not in ANNOTATORS:
@@ -119,6 +120,7 @@ class TrustedKidneyDataset(SweepDataset):
         if not isinstance(downsample, int) or isinstance(downsample, bool) or downsample < 1:
             raise ValueError("downsample must be a positive integer")
         self.downsample = downsample
+        self.cache_dir = None if cache_dir is None else Path(cache_dir)
         images_dir = self.root / "US_DATA" / "US_images"
         if not images_dir.is_dir():
             raise SweepValidationError(f"TRUSTED layout not found under {self.root} (missing US_DATA/US_images)")
@@ -172,19 +174,70 @@ class TrustedKidneyDataset(SweepDataset):
             "citation": CITATION,
         }
 
-    def load(self, subject_id: str) -> SweepCase:
-        if subject_id not in self._subjects:
-            raise KeyError(subject_id)
+    def _cache_path(self, subject_id: str) -> Path | None:
+        if self.cache_dir is None:
+            return None
+        return self.cache_dir / f"{subject_id}_{self.annotator}_ds{self.downsample}.npz"
+
+    def _volumes(self, subject_id: str) -> tuple[Volume, Volume]:
+        """Source volumes at the configured downsampling, from the NPZ cache when present.
+
+        Decompressing a ~570M-voxel gzipped NIfTI and downsampling it takes minutes; the cache
+        stores the result once per (subject, annotator, downsample). Entries record the source
+        file sizes and are ignored if those change.
+        """
+        cache = self._cache_path(subject_id)
+        sizes = [self.image_path(subject_id).stat().st_size, self.mask_path(subject_id).stat().st_size]
+        if cache is not None and cache.is_file():
+            with np.load(cache, allow_pickle=False) as record:
+                if record["source_sizes"].tolist() == sizes and int(record["schema"]) == 1:
+                    shape = record["shape_zyx"]
+                    spacing = record["spacing_xyz"]
+                    origin = record["origin_xyz"]
+                    grid = VolumeGrid(
+                        (int(shape[0]), int(shape[1]), int(shape[2])),
+                        (float(spacing[0]), float(spacing[1]), float(spacing[2])),
+                        (float(origin[0]), float(origin[1]), float(origin[2])),
+                        record["direction"],
+                    )
+                    meta = {
+                        "source": str(self.image_path(subject_id)),
+                        "downsample": self.downsample,
+                        "cache": str(cache),
+                    }
+                    intensity = Volume(record["intensity"], grid, kind="intensity", metadata=meta)
+                    labels = Volume(record["labels"], grid, kind="label", labels=dict(LABELS), metadata=meta)
+                    return intensity, labels
         intensity = load_nifti_intensity(self.image_path(subject_id))
         labels = load_nifti_labels(self.mask_path(subject_id), self.mask_value_map, LABELS)
         if not labels.grid.same_geometry(intensity.grid, atol=1e-3):
             raise SweepValidationError(f"TRUSTED {subject_id}: mask and image grids disagree")
         labels = Volume(labels.array, intensity.grid, kind="label", labels=labels.labels, metadata=labels.metadata)
         if self.downsample > 1:
-            intensity, labels = (
-                downsample_volume(intensity, self.downsample),
-                downsample_volume(labels, self.downsample),
+            intensity = downsample_volume(intensity, self.downsample)
+            labels = downsample_volume(labels, self.downsample)
+        if cache is not None:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            grid = intensity.grid
+            tmp = cache.with_name(cache.stem + ".tmp.npz")
+            np.savez(
+                tmp,
+                schema=np.int64(1),
+                source_sizes=np.asarray(sizes, dtype=np.int64),
+                shape_zyx=np.asarray(grid.shape_zyx, dtype=np.int64),
+                spacing_xyz=np.asarray(grid.spacing_xyz, dtype=np.float64),
+                origin_xyz=np.asarray(grid.origin_xyz, dtype=np.float64),
+                direction=np.asarray(grid.direction, dtype=np.float64),
+                intensity=intensity.array.astype(np.float32),
+                labels=labels.array.astype(np.uint8),
             )
+            tmp.replace(cache)
+        return intensity, labels
+
+    def load(self, subject_id: str) -> SweepCase:
+        if subject_id not in self._subjects:
+            raise KeyError(subject_id)
+        intensity, labels = self._volumes(subject_id)
         match = SUBJECT_PATTERN.match(subject_id)
         assert match is not None
         provenance = {
@@ -192,6 +245,7 @@ class TrustedKidneyDataset(SweepDataset):
             "side": match.group("side"),
             "annotator": self.annotator,
             "downsample": self.downsample,
+            "cache_dir": None if self.cache_dir is None else str(self.cache_dir),
             "source_image": self.image_path(subject_id).name,
             "source_mask": self.mask_path(subject_id).name,
             "citation": CITATION,
