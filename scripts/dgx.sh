@@ -22,6 +22,12 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 
 case "${1:-}" in
   push)
+    # Record which code version is being sent, so every result can be traced back to it.
+    {
+      echo "commit: $(git -C "$HERE" rev-parse HEAD 2>/dev/null || echo 'no commits yet')"
+      echo "uncommitted_files: $(git -C "$HERE" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+      echo "pushed_at: $(date '+%Y-%m-%d %H:%M:%S')"
+    } > "$HERE/GIT_VERSION.txt"
     rsync -az --delete --exclude results/ --exclude .git/ --exclude __pycache__/ \
       "$HERE/" "$HOST:$REMOTE_DIR/"
     ssh "$HOST" "mkdir -p $REMOTE_DIR/results"
