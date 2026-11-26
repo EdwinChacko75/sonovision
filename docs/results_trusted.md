@@ -21,10 +21,18 @@ Subjects: 59 (common to all runs). Cells are mean ± std over defined subjects (
 
 Subjects: 8 (common to all runs). Cells are mean ± std over defined subjects (n); undefined metrics are counted, not imputed.
 
-| run | methods | whole_organ_dice | mssd_mm | hd95_mm | withheld_psnr | reference/ssim |
-|---|---|---|---|---|---|---|
-| threshold | compounding + Binary threshold | 0.251 ± 0.062 (n=8) | 23.058 ± 4.877 (n=8) | 51.461 ± 4.741 (n=8) | 34.063 ± 0.732 (n=8) | 0.842 ± 0.019 (n=8) |
-| medsam2_oracle | compounding + MedSAM2 (reference_oracle prompts) | 0.661 ± 0.147 (n=8) | 6.366 ± 2.668 (n=8) | 25.935 ± 11.966 (n=8) | 34.063 ± 0.732 (n=8) | 0.842 ± 0.019 (n=8) |
+| run | methods | whole_organ_dice | mssd_mm | hd95_mm | withheld_psnr | reference/ssim | segmentation_inference_seconds |
+|---|---|---|---|---|---|---|---|
+| threshold | compounding + Binary threshold | 0.251 ± 0.062 (n=8) | 23.058 ± 4.877 (n=8) | 51.461 ± 4.741 (n=8) | 34.063 ± 0.732 (n=8) | 0.842 ± 0.019 (n=8) | 0.145 ± 0.008 (n=8) |
+| medsam2_oracle | compounding + MedSAM2 (reference_oracle prompts) | 0.661 ± 0.147 (n=8) | 6.366 ± 2.668 (n=8) | 25.935 ± 11.966 (n=8) | 34.063 ± 0.732 (n=8) | 0.842 ± 0.019 (n=8) | 9.121 ± 0.243 (n=8) |
+| dynunet_trained | compounding + dynunet | 0.792 ± 0.061 (n=8) | 4.841 ± 1.645 (n=8) | 24.963 ± 9.913 (n=8) | 34.063 ± 0.732 (n=8) | 0.842 ± 0.019 (n=8) | 1.525 ± 0.067 (n=8) |
+
+The trained row is the adapted MONAI DynUNet (`seg=dynunet_kidney`: three levels 32/64/128,
+64³ patches, Dice+CE, AdamW 5e-4, batch 2, 8 patches per subject per epoch, 60 epochs, 1.37 M
+parameters) trained on the 42 train kidneys with the 9 validation kidneys for monitoring
+(final validation Dice 0.81, which was also its best epoch). It is **automatic**: no prompt
+and no reference touches it at inference. Checkpoint: `outputs/trusted-dynunet-v1/last.ckpt`
+(not in Git).
 
 ## Reading the numbers
 
@@ -36,7 +44,10 @@ Subjects: 8 (common to all runs). Cells are mean ± std over defined subjects (n
   ultrasound. The box is the only reference-derived input and is recorded in every report; a
   clinician drawing one box per kidney is the intended use, so this is the realistic prompted
   setting, not an automatic result.
-- **Reconstruction metrics are identical across the two rows** by construction (same frames, same
+- **The supervised DynUNet** reaches Dice 0.79 ± 0.06 and MSSD 4.8 mm on held-out patients,
+  above the prompted zero-shot MedSAM2 (0.66 ± 0.15) and with a tighter spread, at 1.5 s per
+  kidney. One training run, one seed, eight test kidneys: a first result, not a benchmark.
+- **Reconstruction metrics are identical across rows** by construction (same frames, same
   compounding); they are the fidelity of the compounded volume to the source: 34 dB on withheld
   planes and 3D SSIM 0.86 to the real volume. Because the frames are resliced from that volume
   this measures geometry and interpolation, not acoustic fusion.
@@ -60,7 +71,5 @@ supervised DynUNet trained on the TRUSTED train split, and (c) comparing annotat
 
 ## Not yet in this table
 
-- DynUNet trained on the TRUSTED train split (run in progress; added when its test-split
-  evaluation exists).
 - Neural reconstruction (adapted UltraNeRF-Studio) on the same inputs.
 - Tanish's coverage benchmark on the resliced sweeps.
