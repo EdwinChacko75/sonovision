@@ -119,6 +119,57 @@ SONOVISION_ULTRA_NERF_ROOT=/absolute/path/to/prepared-dataset \
   .venv/bin/python -m pytest -q tests/integration/test_ultra_nerf_external.py
 ```
 
+## TRUSTED kidney ultrasound (real anatomy, resliced acquisition)
+
+`data=trusted` loads the TRUSTED dataset (IRCAD France; figshare doi:10.6084/m9.figshare.27981050,
+Ndzimbong et al., *Scientific Data* 12:615, 2025): 59 transabdominal **3D** ultrasound volumes of
+single kidneys from 39 patients (both kidneys for 20), 0.3 mm isotropic (up to 1024x768x720 voxels), with whole-kidney
+masks from two annotators plus a STAPLE-estimated ground truth, and paired CT (unused here).
+Expected layout after extraction: `data/raw/trusted/extracted/TRUSTED_dataset_for_nsd/US_DATA/`
+with `US_images/<id>_imgUS.nii.gz` and `US_masks/<annotator>/<id>[1|2]_maskUS.nii.gz`,
+where `<id>` is `<patient><L|R>` (for example `206L`).
+
+**Licensing.** figshare labels the record CC BY 4.0, but the archive contains
+`data_use_agreement.txt`, which must be printed, signed and e-mailed to the dataset
+administrators, forbids redistribution, and requires citing the paper. The project treats the
+DUA as binding: every user signs it, the archive lives only in `data/raw/` and the team's private
+bucket, and reports cite the paper. The adapter's `describe()` repeats this.
+
+**What the adapter does.** Each kidney volume becomes one `SweepCase`:
+
+- The NIfTI affine defines the world frame in millimetres verbatim (flipped axes are kept as a
+  direction matrix; sheared headers are rejected). Intensities are `uint8 / 255`. Masks are
+  stored as float 0/1 volumes with numerical noise around 1e-13; values are rounded (anything
+  further than 1e-3 from an integer is rejected) and `1` maps to class `1 = kidney`.
+- `downsample: k` block-averages intensities and takes the block-majority label, multiplying the
+  voxel spacing by `k` and moving the origin to the first block centre so world positions stay
+  exact. The default `2` gives 0.6 mm voxels (about 150 MB per case instead of 1.2 GB).
+- Frames are **resliced** from the volume along the configured `sweeps` (linear, fan or
+  rotational trajectories in world mm at any azimuth and tilt; see
+  [`reslice.py`](../src/sonovision/data/reslice.py)). Per-frame masks are the label volume
+  sampled nearest-neighbour at the same poses; the sweep metadata records the valid-pixel
+  fraction of every frame (pixels outside the volume read as 0).
+- `reference_label_volume` and `reference_intensity_volume` are the (downsampled) source
+  volumes, used only by evaluation and, because `reference_labels_trainable=True`, by
+  supervised segmentation training.
+- `groups` maps every subject to its patient, and `subject_level_split(..., groups=...)` keeps
+  both kidneys of a patient in the same split. `sonovision-train` and the Hydra CLIs pass
+  `dataset.groups` automatically.
+
+**What it does not do.** No acquisition physics is simulated. The resliced frames carry the real
+texture, speckle and shadows of the source volume, but those artefacts are frozen to the
+original 3D probe direction instead of changing with each slicing angle, and frames never
+disagree with each other. Reconstruction on this data therefore tests pose geometry,
+interpolation and gap handling on real tissue, not the harder fusion of inconsistent real
+sweeps. Every sweep's metadata carries `acquisition: resliced_reference_volume` and this note.
+
+Quick run on one kidney (CPU, 1.2 mm voxels):
+
+```bash
+sonovision-reconstruct +experiment=trusted_smoke data.subjects=[206L] \
+  paths.data_root=/path/to/data hydra.run.dir=outputs/trusted-smoke
+```
+
 ## On-disk contract
 
 All schemas have `schema_version: 1`. JSON uses finite values only; NPZ loading disables pickle.

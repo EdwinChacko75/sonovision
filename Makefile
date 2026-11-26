@@ -2,7 +2,7 @@
 PY ?= python
 PYTEST_ARGS ?= -q
 
-.PHONY: install install-cpu test test-fast test-gpu lint format typecheck ci synth clean
+.PHONY: install install-cpu test test-fast test-gpu lint format typecheck ci synth clean aws-status aws-start aws-stop aws-ssh aws-upload-data aws-pull-outputs
 
 install:            ## editable install with all extras (GPU torch from PyPI/cu wheels pre-installed)
 	$(PY) -m pip install -e ".[all]"
@@ -35,6 +35,25 @@ ci: lint typecheck test-fast
 
 synth:              ## write a synthetic dataset manifest under the Hydra output directory
 	sonovision-synth
+
+# --- AWS: one persistent GPU instance, stopped when idle (see scripts/aws/instance.sh) ---
+aws-status:         ## our instance plus every other instance in the account
+	scripts/aws/instance.sh status
+
+aws-start:          ## resume the stopped GPU instance
+	scripts/aws/instance.sh start
+
+aws-stop:           ## stop it (no compute charge while stopped; disk and env are kept)
+	scripts/aws/instance.sh stop
+
+aws-ssh:            ## SSH into the running instance
+	scripts/aws/instance.sh ssh
+
+aws-upload-data:    ## local data/raw -> S3 (run once per new dataset)
+	scripts/aws/instance.sh upload-data
+
+aws-pull-outputs:   ## S3 outputs -> outputs/aws
+	scripts/aws/instance.sh pull-outputs
 
 clean:
 	rm -rf build dist .pytest_cache .mypy_cache .ruff_cache htmlcov coverage.xml

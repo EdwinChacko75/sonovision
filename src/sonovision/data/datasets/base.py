@@ -42,6 +42,11 @@ class SweepDataset(ABC):
     name: str = "abstract"
     is_synthetic: bool = False
     labels: dict[int, str] | None = None
+    #: Real reference labels are evaluation-only unless a dataset was released for supervised
+    #: segmentation research and the adapter explicitly opts in (see ``docs/assumptions.md``).
+    reference_labels_trainable: bool = False
+    #: Optional subject -> group id (e.g. patient) so that linked subjects never straddle splits.
+    groups: dict[str, str] | None = None
 
     @property
     @abstractmethod
@@ -67,28 +72,45 @@ def subject_level_split(
     subject_ids: list[str],
     fractions: tuple[float, float, float] = (0.7, 0.15, 0.15),
     seed: int = 0,
+    groups: dict[str, str] | None = None,
 ) -> dict[str, list[str]]:
     """Deterministically split subject ids into train/val/test without subject overlap.
 
     Subjects are shuffled with ``seed`` and assigned by cumulative fractions; every split is
     non-empty when there are at least three subjects. With one or two subjects, all go to
     ``test`` (train/val empty) so that nothing is silently evaluated on training subjects.
+
+    With ``groups`` (subject -> group id, e.g. both kidneys of one patient), whole groups are
+    shuffled and assigned instead, so linked subjects never straddle splits. Fractions then
+    apply to the number of groups; the one/two-group fallback likewise sends everything to test.
     """
     if len(fractions) != 3 or any(f < 0 for f in fractions) or not np.isclose(sum(fractions), 1.0):
         raise ValueError(f"fractions must be three non-negative numbers summing to 1, got {fractions}")
     ids = sorted(set(subject_ids))
     if len(ids) != len(subject_ids):
         raise ValueError("subject_ids contains duplicates")
+    if groups is None:
+        units: dict[str, list[str]] = {subject: [subject] for subject in ids}
+    else:
+        missing = set(ids) - set(groups)
+        if missing:
+            raise ValueError(f"groups must cover every subject; missing {sorted(missing)}")
+        units = {}
+        for subject in ids:
+            units.setdefault(str(groups[subject]), []).append(subject)
+    keys = sorted(units)
     rng = np.random.default_rng(seed)
-    order = [ids[i] for i in rng.permutation(len(ids))]
+    order = [keys[i] for i in rng.permutation(len(keys))]
     n = len(order)
     if n < 3:
-        return {"train": [], "val": [], "test": order}
-    n_train = max(1, round(fractions[0] * n))
-    n_val = max(1, round(fractions[1] * n))
-    if n_train + n_val >= n:
-        n_val = max(1, n - n_train - 1)
-        n_train = n - n_val - 1
-    split = {"train": order[:n_train], "val": order[n_train : n_train + n_val], "test": order[n_train + n_val :]}
+        chosen = {"train": [], "val": [], "test": order}
+    else:
+        n_train = max(1, round(fractions[0] * n))
+        n_val = max(1, round(fractions[1] * n))
+        if n_train + n_val >= n:
+            n_val = max(1, n - n_train - 1)
+            n_train = n - n_val - 1
+        chosen = {"train": order[:n_train], "val": order[n_train : n_train + n_val], "test": order[n_train + n_val :]}
+    split = {name: [subject for key in keys_ for subject in units[key]] for name, keys_ in chosen.items()}
     assert not (set(split["train"]) & set(split["val"]) & set(split["test"]))
     return split

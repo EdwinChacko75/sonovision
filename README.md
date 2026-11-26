@@ -158,8 +158,26 @@ CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
 
 This is **one simulated anatomy with no verified masks or reference CT**, suitable for
 reconstruction development and withheld-image checks. It cannot provide supervised liver
-segmentation training or patient-level generalization evidence. LiverUSRecon access has been
-requested; its acquisition geometry and supervision still need compatibility review.
+segmentation training or patient-level generalization evidence. LiverUSRecon never became
+available; the real-anatomy track below replaces it.
+
+## Real kidney anatomy: TRUSTED (resliced 3D ultrasound)
+
+`data=trusted` loads the TRUSTED dataset: 59 real 3D kidney ultrasound volumes from 39 patients
+with expert whole-kidney masks and paired CT. Each volume is resliced into posed 2D sweeps with
+per-frame masks, so one dataset supports reconstruction, supervised segmentation and 3D
+evaluation with patient-grouped splits. The frames carry real texture but an idealised
+acquisition (artefacts frozen to the original probe direction), so reconstruction results on
+it are reported as "resliced", never as freehand-sweep results. Sign the archive's data use
+agreement first; see [datasets](docs/datasets.md#trusted-kidney-ultrasound-real-anatomy-resliced-acquisition).
+
+```bash
+sonovision-reconstruct +experiment=trusted_smoke data.subjects=[206L] \
+  paths.data_root=/absolute/path/to/data hydra.run.dir=outputs/trusted-smoke
+```
+
+Larger runs use one shared GPU instance on AWS, started and stopped per session:
+see [compute](docs/compute.md).
 
 ## Training smoke and checkpoint inference
 

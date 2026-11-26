@@ -1,0 +1,169 @@
+"""TRUSTED adapter on an invented miniature layout (no real patient data in Git)."""
+
+from pathlib import Path
+
+import nibabel as nib
+import numpy as np
+import pytest
+from hydra import compose, initialize_config_dir
+from hydra.utils import instantiate
+
+from sonovision.data.datasets.base import subject_level_split
+from sonovision.data.datasets.trusted import TrustedKidneyDataset, downsample_volume
+from sonovision.data.synthetic import SweepSpec
+from sonovision.data.types import SweepValidationError, Volume, VolumeGrid
+from sonovision.pipeline import run_case
+from sonovision.recon.compounding import CompoundingReconstructor
+from sonovision.training.seg_data import SegmentationDataModule
+
+SUBJECTS = ("206L", "206R", "220R", "250L", "250R", "263R")
+
+
+@pytest.fixture
+def trusted_root(tmp_path):
+    root = tmp_path / "TRUSTED_dataset_for_nsd"
+    images = root / "US_DATA" / "US_images"
+    images.mkdir(parents=True)
+    for ann in ("GT_estimated_masksUS", "Annotator1", "Annotator2"):
+        (root / "US_DATA" / "US_masks" / ann).mkdir(parents=True)
+    rng = np.random.default_rng(5)
+    for n, subject in enumerate(SUBJECTS):
+        shape = (28, 24, 20)
+        affine = np.diag([0.5, 0.5, 0.5, 1.0])
+        affine[0, 0] = -0.5  # LPS-style flipped first axis, as real scanners often write
+        affine[:3, 3] = (10.0 + n, -20.0, 5.0)
+        image = rng.integers(0, 256, shape, dtype=np.uint8)
+        # Real TRUSTED masks are float 0/1 volumes carrying ~1e-13 numerical noise.
+        mask = np.zeros(shape, dtype=np.float32)
+        mask[6:22, 5:19, 4:16] = 1.0
+        mask[0, 0, 0], mask[6, 5, 4] = 5.7e-14, 0.99999994
+        nib.save(nib.Nifti1Image(image, affine), images / f"{subject}_imgUS.nii.gz")
+        nib.save(
+            nib.Nifti1Image(mask, affine), root / "US_DATA/US_masks/GT_estimated_masksUS" / f"{subject}_maskUS.nii.gz"
+        )
+        nib.save(
+            nib.Nifti1Image(mask.astype(np.float64), affine),
+            root / "US_DATA/US_masks/Annotator1" / f"{subject}1_maskUS.nii.gz",
+        )
+        nib.save(nib.Nifti1Image(mask, affine), root / "US_DATA/US_masks/Annotator2" / f"{subject}2_maskUS.nii.gz")
+    return root
+
+
+def _dataset(root, **kwargs):
+    defaults = dict(
+        sweeps=[
+            SweepSpec(kind="linear", n_frames=6, extent_mm=8.0),
+            SweepSpec(kind="fan", n_frames=4, angle_deg=30, azimuth_deg=90),
+        ],
+        frame={"shape_hw": (16, 12), "spacing_rc": (0.8, 0.8), "probe_offset_mm": 1.0},
+    )
+    return TrustedKidneyDataset(root, **{**defaults, **kwargs})
+
+
+def test_discovers_subjects_groups_by_patient_and_validates_layout(trusted_root):
+    dataset = _dataset(trusted_root)
+    assert dataset.subject_ids == sorted(SUBJECTS)
+    assert dataset.groups == {s: s[:-1] for s in SUBJECTS}
+    assert dataset.patients == ["206", "220", "250", "263"]
+    assert dataset.reference_labels_trainable and not dataset.is_synthetic and dataset.labels == {1: "kidney"}
+    assert dataset.describe()["n_patients"] == 4
+    with pytest.raises(KeyError):
+        _dataset(trusted_root, subjects=["999L"])
+    with pytest.raises(ValueError, match="annotator"):
+        _dataset(trusted_root, annotator="Annotator9")
+    (trusted_root / "US_DATA/US_masks/Annotator2/263R2_maskUS.nii.gz").unlink()
+    with pytest.raises(SweepValidationError, match="Missing Annotator2"):
+        _dataset(trusted_root, annotator="Annotator2")
+    with pytest.raises(SweepValidationError, match="layout"):
+        _dataset(trusted_root / "nope")
+
+
+def test_load_reslices_real_texture_with_exact_masks_and_references(trusted_root):
+    case = _dataset(trusted_root).load("206L")
+    sweep = case.sweep
+    assert sweep.subject_id == "206L" and sweep.n_frames == 10 and sweep.frame_shape_hw == (16, 12)
+    assert sweep.has_masks and sweep.labels == {1: "kidney"} and sweep.pose_source == "simulated"
+    assert sweep.metadata["dataset"] == "trusted_kidney_us" and sweep.metadata["synthetic"] is False
+    assert sweep.metadata["patient"] == "206" and sweep.metadata["side"] == "L"
+    assert case.has_reference_labels and case.reference_label_volume.kind == "label"
+    assert case.reference_intensity_volume.grid.same_geometry(case.reference_label_volume.grid)
+    assert set(np.unique(case.reference_label_volume.array)) == {0, 1}
+    assert np.allclose(case.reference_label_volume.grid.direction, np.diag([-1, 1, 1]))
+    assert sweep.masks.any(), "sweeps centred on the kidney must intersect it"
+    assert case.metadata["acquisition"] == "resliced_reference_volume"
+
+
+def test_downsample_keeps_world_positions_and_majority_labels():
+    grid = VolumeGrid((8, 6, 4), (0.5, 0.5, 0.5), origin_xyz=(1.0, 2.0, 3.0))
+    intensity = Volume(np.arange(8 * 6 * 4, dtype=np.float32).reshape(8, 6, 4) / 200, grid)
+    labels = Volume(np.zeros((8, 6, 4), np.uint8), grid, kind="label", labels={1: "kidney"})
+    labels.array[2:8, :, :] = 1
+    labels.array[2, 0, 0] = 0
+    small = downsample_volume(intensity, 2)
+    small_labels = downsample_volume(labels, 2)
+    assert small.shape_zyx == (4, 3, 2) and np.allclose(small.grid.spacing_xyz, (1.0, 1.0, 1.0))
+    # Block centre of the first 2x2x2 block sits half a native voxel further along every axis.
+    assert np.allclose(small.grid.origin_xyz, (1.25, 2.25, 3.25))
+    assert np.allclose(small.array[0, 0, 0], intensity.array[:2, :2, :2].mean())
+    assert (
+        small_labels.array.dtype == np.uint8 and small_labels.array[0].max() == 0 and small_labels.array[1:].min() == 1
+    )
+    assert small_labels.grid.same_geometry(small.grid)
+    assert downsample_volume(intensity, 1) is intensity
+    with pytest.raises(SweepValidationError):
+        downsample_volume(intensity, 9)
+
+
+def test_downsampled_case_is_consistent(trusted_root):
+    full = _dataset(trusted_root).load("220R")
+    half = _dataset(trusted_root, downsample=2).load("220R")
+    assert half.reference_label_volume.shape_zyx == tuple(n // 2 for n in full.reference_label_volume.shape_zyx)
+    assert half.sweep.frame_shape_hw == full.sweep.frame_shape_hw
+    assert half.sweep.metadata["downsample"] == 2
+    # Same world placement: sweep poses are driven by the (nearly identical) foreground bounds.
+    assert np.allclose(half.sweep.poses[:, :3, 3], full.sweep.poses[:, :3, 3], atol=1.0)
+
+
+def test_grouped_split_and_supervised_training_opt_in(trusted_root, tmp_path):
+    dataset = _dataset(trusted_root)
+    split = subject_level_split(dataset.subject_ids, (0.5, 0.25, 0.25), seed=1, groups=dataset.groups)
+    for name, ids in split.items():
+        for other, other_ids in split.items():
+            if other != name:
+                assert not {s[:-1] for s in ids} & {s[:-1] for s in other_ids}
+    module = SegmentationDataModule(
+        dataset,
+        CompoundingReconstructor(method="nearest", grid_spacing_xyz=(1.6, 1.6, 1.6)),
+        splits=split,
+        patch_size_zyx=(8, 8, 8),
+    )
+    assert module.dataset is dataset
+
+
+def test_hydra_config_composes_and_pipeline_runs_end_to_end(trusted_root, tmp_path):
+    config_dir = str(Path(__file__).resolve().parents[2] / "configs")
+    with initialize_config_dir(version_base=None, config_dir=config_dir):
+        cfg = compose(
+            config_name="config",
+            overrides=[
+                "+experiment=trusted_smoke",
+                f"data.root={trusted_root}",
+                "data.downsample=1",
+                "data.frame.shape_hw=[16,12]",
+                "data.frame.spacing_rc=[0.8,0.8]",
+                "data.frame.probe_offset_mm=1.0",
+                "data.sweeps=[{kind:linear,n_frames:6,extent_mm:8.0,azimuth_deg:0.0}]",
+                "data.subjects=[250L]",
+            ],
+        )
+    dataset = instantiate(cfg.data)
+    assert dataset.subject_ids == ["250L"]
+    result = run_case(
+        dataset.load("250L"),
+        CompoundingReconstructor(method="nearest", grid_spacing_xyz=(1.6, 1.6, 1.6)),
+        None,
+        tmp_path / "run",
+        withheld_fraction=0.2,
+    )
+    assert result.report.metadata["synthetic"] is False
+    assert result.reconstruction.volume.array.max() > 0

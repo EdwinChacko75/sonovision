@@ -1,0 +1,207 @@
+"""TRUSTED kidney adapter: real 3D ultrasound volumes + expert masks, resliced into posed sweeps.
+
+Source: "TRUSTED: The Paired 3D Ultrasound and CT Human Data for Kidney Segmentation and
+Registration Research" (IRCAD France; figshare doi:10.6084/m9.figshare.27981050, Sci Data 2025).
+59 transabdominal 3D ultrasound volumes of single kidneys from 39 patients (both kidneys for
+20 patients), ~0.3 mm isotropic, with whole-kidney masks from two annotators and an estimated
+ground truth (STAPLE), plus paired CT (not used here).
+
+**Licensing:** figshare lists CC BY 4.0, but the archive ships a Data Use Agreement that must
+be signed and e-mailed to the dataset administrators, forbids redistribution and requires
+citation. Treat the DUA as binding: each user signs it, the raw data stays outside Git and
+outside shared public storage, and every report cites the paper.
+
+**Acquisition caveat:** frames are *resliced* from the 3D volume (see
+:mod:`sonovision.data.reslice`): real texture, exact poses, but artefacts frozen to the original
+probe direction. Reconstruction on this data tests geometry, not acoustics.
+
+Subject ids are ``<patient><L|R>`` (e.g. ``206L``); ``groups`` maps them to the patient so that
+both kidneys of one patient always share a split.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from omegaconf import OmegaConf
+
+from sonovision.data.datasets.base import SweepCase, SweepDataset
+from sonovision.data.reslice import FrameSpec, load_nifti_intensity, load_nifti_labels, reslice_sweep
+from sonovision.data.synthetic import SweepSpec
+from sonovision.data.types import SweepValidationError, Volume, VolumeGrid
+
+SUBJECT_PATTERN = re.compile(r"^(?P<patient>\d{3})(?P<side>[LR])$")
+ANNOTATORS = {"GT_estimated_masksUS": "", "Annotator1": "1", "Annotator2": "2"}
+LABELS = {1: "kidney"}
+CITATION = "Ndzimbong et al., TRUSTED: paired 3D US and CT kidney data, Scientific Data 12:615 (2025)"
+
+
+def _plain(value: Any) -> Any:
+    if OmegaConf.is_config(value):
+        return OmegaConf.to_container(value, resolve=True)
+    if isinstance(value, Mapping):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, Sequence) and not isinstance(value, str):
+        return [_plain(v) for v in value]
+    return value
+
+
+def downsample_volume(volume: Volume, factor: int) -> Volume:
+    """Block-average (intensity) or block-majority (labels) by an integer factor per axis.
+
+    The grid spacing is multiplied by ``factor`` and the origin moves to the centre of the
+    first block, so world coordinates of the retained samples stay exact.
+    """
+    if not isinstance(factor, int) or isinstance(factor, bool) or factor < 1:
+        raise ValueError("factor must be a positive integer")
+    if factor == 1:
+        return volume
+    d, h, w = volume.shape_zyx
+    nd, nh, nw = d // factor, h // factor, w // factor
+    if min(nd, nh, nw) < 1:
+        raise SweepValidationError(f"factor {factor} exceeds volume shape {volume.shape_zyx}")
+    cropped = volume.array[: nd * factor, : nh * factor, : nw * factor]
+    blocks = cropped.reshape(nd, factor, nh, factor, nw, factor)
+    if volume.kind == "intensity":
+        array = blocks.mean(axis=(1, 3, 5), dtype=np.float64).astype(np.float32)
+    else:
+        classes = [0, *sorted(volume.labels or {int(v) for v in np.unique(volume.array) if v})]
+        counts = np.stack([(blocks == c).sum(axis=(1, 3, 5)) for c in classes])
+        array = np.asarray(classes, dtype=volume.array.dtype)[counts.argmax(axis=0)]
+    grid = volume.grid
+    shift = np.asarray(grid.spacing_xyz) * (factor - 1) / 2.0
+    sx, sy, sz = grid.spacing_xyz
+    ox, oy, oz = (np.asarray(grid.origin_xyz) + grid.direction @ shift).tolist()
+    new_grid = VolumeGrid(
+        shape_zyx=(nd, nh, nw),
+        spacing_xyz=(sx * factor, sy * factor, sz * factor),
+        origin_xyz=(ox, oy, oz),
+        direction=grid.direction,
+    )
+    return Volume(
+        array, new_grid, kind=volume.kind, labels=volume.labels, metadata={**volume.metadata, "downsample": factor}
+    )
+
+
+class TrustedKidneyDataset(SweepDataset):
+    """Reslice TRUSTED 3D kidney ultrasound into posed frames with per-frame kidney masks."""
+
+    name = "trusted_kidney_us"
+    is_synthetic = False
+    reference_labels_trainable = True  # released for supervised kidney segmentation research (DUA + citation)
+    labels = dict(LABELS)
+
+    def __init__(
+        self,
+        root: str | Path,
+        sweeps: Sequence[Mapping[str, Any] | SweepSpec],
+        frame: Mapping[str, Any] | FrameSpec | None = None,
+        subjects: Sequence[str] | None = None,
+        annotator: str = "GT_estimated_masksUS",
+        mask_value_map: Mapping[int, int] | None = None,
+        downsample: int = 1,
+    ) -> None:
+        self.root = Path(root)
+        if annotator not in ANNOTATORS:
+            raise ValueError(f"annotator must be one of {sorted(ANNOTATORS)}")
+        self.annotator = annotator
+        self.sweeps = [s if isinstance(s, SweepSpec) else SweepSpec(**_plain(s)) for s in sweeps]
+        if not self.sweeps:
+            raise ValueError("At least one sweep specification is required")
+        self.frame = frame if isinstance(frame, FrameSpec) else FrameSpec(**_plain(frame or {}))
+        self.mask_value_map = {int(k): int(v) for k, v in _plain(mask_value_map or {1: 1}).items()}
+        if set(self.mask_value_map.values()) != {1}:
+            raise ValueError("TRUSTED masks describe one class; mask_value_map must map onto class 1")
+        if not isinstance(downsample, int) or isinstance(downsample, bool) or downsample < 1:
+            raise ValueError("downsample must be a positive integer")
+        self.downsample = downsample
+        images_dir = self.root / "US_DATA" / "US_images"
+        if not images_dir.is_dir():
+            raise SweepValidationError(f"TRUSTED layout not found under {self.root} (missing US_DATA/US_images)")
+        discovered = sorted(p.name.removesuffix("_imgUS.nii.gz") for p in images_dir.glob("*_imgUS.nii.gz"))
+        bad = [s for s in discovered if not SUBJECT_PATTERN.match(s)]
+        if bad:
+            raise SweepValidationError(f"Unexpected TRUSTED subject ids {bad[:5]}")
+        if subjects is not None:
+            unknown = sorted(set(subjects) - set(discovered))
+            if unknown:
+                raise KeyError(f"Unknown TRUSTED subjects {unknown}")
+            discovered = sorted(set(subjects))
+        if not discovered:
+            raise SweepValidationError("No TRUSTED ultrasound subjects found")
+        self._subjects = discovered
+        self.groups: dict[str, str] = {s: s[:-1] for s in discovered}
+        for subject in discovered:
+            if not self.mask_path(subject).is_file():
+                raise SweepValidationError(f"Missing {annotator} mask for TRUSTED subject {subject}")
+
+    # ------------------------------------------------------------------ paths
+    def image_path(self, subject_id: str) -> Path:
+        return self.root / "US_DATA" / "US_images" / f"{subject_id}_imgUS.nii.gz"
+
+    def mask_path(self, subject_id: str) -> Path:
+        return (
+            self.root
+            / "US_DATA"
+            / "US_masks"
+            / self.annotator
+            / f"{subject_id}{ANNOTATORS[self.annotator]}_maskUS.nii.gz"
+        )
+
+    # ------------------------------------------------------------------ dataset API
+    @property
+    def subject_ids(self) -> list[str]:
+        return list(self._subjects)
+
+    @property
+    def patients(self) -> list[str]:
+        return sorted(set(self.groups.values()))
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            **super().describe(),
+            "n_patients": len(self.patients),
+            "annotator": self.annotator,
+            "downsample": self.downsample,
+            "acquisition": "resliced_reference_volume",
+            "licence": "CC BY 4.0 on figshare; archive DUA requires signature, citation and no redistribution",
+            "citation": CITATION,
+        }
+
+    def load(self, subject_id: str) -> SweepCase:
+        if subject_id not in self._subjects:
+            raise KeyError(subject_id)
+        intensity = load_nifti_intensity(self.image_path(subject_id))
+        labels = load_nifti_labels(self.mask_path(subject_id), self.mask_value_map, LABELS)
+        if not labels.grid.same_geometry(intensity.grid, atol=1e-3):
+            raise SweepValidationError(f"TRUSTED {subject_id}: mask and image grids disagree")
+        labels = Volume(labels.array, intensity.grid, kind="label", labels=labels.labels, metadata=labels.metadata)
+        if self.downsample > 1:
+            intensity, labels = (
+                downsample_volume(intensity, self.downsample),
+                downsample_volume(labels, self.downsample),
+            )
+        match = SUBJECT_PATTERN.match(subject_id)
+        assert match is not None
+        provenance = {
+            "patient": match.group("patient"),
+            "side": match.group("side"),
+            "annotator": self.annotator,
+            "downsample": self.downsample,
+            "source_image": self.image_path(subject_id).name,
+            "source_mask": self.mask_path(subject_id).name,
+            "citation": CITATION,
+        }
+        sweep = reslice_sweep(
+            intensity, labels, self.sweeps, self.frame, subject_id, dataset=self.name, metadata=provenance
+        )
+        return SweepCase(
+            sweep=sweep,
+            reference_label_volume=labels,
+            reference_intensity_volume=intensity,
+            metadata={"synthetic": False, "acquisition": "resliced_reference_volume", **provenance},
+        )

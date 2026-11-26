@@ -31,7 +31,9 @@ def run(cfg: DictConfig, *, stage: str = "evaluate") -> Path:
     output = prepare_run(cfg)
     dataset: SweepDataset = instantiate(cfg.data)
     write_json(output / "dataset.json", dataset.describe())
-    splits = save_split(output / "splits.json", dataset.subject_ids, tuple(cfg.split_fractions), int(cfg.split_seed))
+    splits = save_split(
+        output / "splits.json", dataset.subject_ids, tuple(cfg.split_fractions), int(cfg.split_seed), dataset.groups
+    )
     subjects = list(cfg.subjects) if cfg.subjects is not None else splits[str(cfg.split)]
     if not subjects:
         raise ValueError(f"no subjects selected for split {cfg.split!r}; use subjects=[id] or a nonempty split")

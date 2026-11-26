@@ -88,8 +88,9 @@ def save_split(
     subject_ids: list[str],
     fractions: tuple[float, float, float] = (0.7, 0.15, 0.15),
     seed: int = 0,
+    groups: dict[str, str] | None = None,
 ) -> dict[str, list[str]]:
-    split = subject_level_split(subject_ids, fractions, seed)
+    split = subject_level_split(subject_ids, fractions, seed, groups)
     validate_split(split, subject_ids)
     write_json(
         path,
@@ -99,6 +100,7 @@ def save_split(
             "seed": seed,
             "fractions": list(fractions),
             "subjects": sorted(subject_ids),
+            "groups": None if groups is None else {s: str(groups[s]) for s in sorted(subject_ids)},
             "splits": split,
         },
     )

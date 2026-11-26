@@ -113,7 +113,12 @@ def run_case(
             mask_metrics=consistency_enabled,
         )
     )
-    if images_enabled and case.reference_intensity_volume is not None and report.metadata["synthetic"]:
+    # A 3D intensity reference is comparable only when it generated the frames: synthetic phantoms
+    # and real volumes resliced into sweeps. Independently acquired references are not.
+    frames_from_reference = bool(report.metadata["synthetic"]) or (
+        case.sweep.metadata.get("acquisition") == "resliced_reference_volume"
+    )
+    if images_enabled and case.reference_intensity_volume is not None and frames_from_reference:
         reference, support = resample_reference(case.reference_intensity_volume, grid)
         report.add(MetricValue("reference_support_fraction", float(support.mean()), category="coverage"))
         report.extend(
@@ -133,11 +138,13 @@ def run_case(
             )
         report.metadata["intensity_reference"] = (
             "synthetic view-independent echogenicity (input frames include degradations)"
+            if report.metadata["synthetic"]
+            else "real 3D ultrasound volume the frames were resliced from (no acquisition physics added)"
         )
     elif images_enabled:
         report.add(
             MetricValue.undefined(
-                "reference/ssim", "no compatible synthetic ultrasound intensity reference", category="image_similarity"
+                "reference/ssim", "no intensity reference that generated the frames", category="image_similarity"
             )
         )
     if geometry_enabled and segmentation is not None and case.reference_label_volume is not None:

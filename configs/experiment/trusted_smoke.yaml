@@ -1,0 +1,20 @@
+# @package _global_
+# Real-anatomy integration smoke on a few TRUSTED kidneys: geometry/eval wiring, not a benchmark.
+defaults:
+  - override /data: trusted
+experiment_name: trusted_smoke
+device: cpu
+diagnostics:
+  enabled: true
+data:
+  downsample: 4                   # 1.2 mm voxels for a fast CPU run
+  frame:
+    shape_hw: [80, 64]
+    spacing_rc: [1.2, 1.2]
+  sweeps:
+    - {kind: linear, n_frames: 48, extent_mm: 130.0, azimuth_deg: 0.0}
+    - {kind: fan, n_frames: 24, angle_deg: 60.0, azimuth_deg: 90.0}
+recon:
+  grid_spacing_xyz: [1.2, 1.2, 1.2]
+  kernel_radius_mm: 1.8
+withheld_fraction: 0.2

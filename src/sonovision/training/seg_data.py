@@ -73,11 +73,11 @@ class _SegmentationPatches(Dataset):
 
 
 class SegmentationDataModule(pl.LightningDataModule):
-    """Prepare disjoint synthetic subjects and reproducible augmented training patches.
+    """Prepare disjoint subjects and reproducible augmented training patches.
 
-    Only ``dataset.is_synthetic=True`` is supported. Real-data supervision requires a
-    separate authorized training-target dataset/protocol; SweepCase references remain
-    evaluation-only for real subjects.
+    Supported datasets are synthetic ones and adapters declaring
+    ``reference_labels_trainable=True``. Other real SweepCase references remain
+    evaluation-only. Splits are expected to respect ``dataset.groups``.
 
     ``whole_organ=True`` merges all positive phantom tissue labels into class 1, explicitly
     including vessels/cysts inside the generic organ. ``False`` preserves tissue IDs and
@@ -101,11 +101,11 @@ class SegmentationDataModule(pl.LightningDataModule):
         num_workers: int = 0,
     ) -> None:
         super().__init__()
-        if not dataset.is_synthetic:
+        if not (dataset.is_synthetic or dataset.reference_labels_trainable):
             raise ValueError(
-                "Segmentation training currently supports synthetic datasets only. Real SweepCase "
-                "reference labels are evaluation-only; provide a separate authorized training-target "
-                "dataset and supervision protocol before enabling real-data training."
+                "Segmentation training uses synthetic datasets or adapters that explicitly declare "
+                "reference_labels_trainable=True (datasets released for supervised segmentation research). "
+                "Other real SweepCase reference labels are evaluation-only."
             )
         for name, value, minimum in (
             ("batch_size", batch_size, 1),

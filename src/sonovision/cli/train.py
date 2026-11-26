@@ -29,7 +29,9 @@ def main(cfg: DictConfig) -> None:
         raise TypeError("seg.model must be a model hyperparameter mapping")
     model = {str(key): value for key, value in raw_model.items()}
     dataset = instantiate(cfg.data)
-    splits = save_split(output / "splits.json", dataset.subject_ids, tuple(cfg.split_fractions), int(cfg.split_seed))
+    splits = save_split(
+        output / "splits.json", dataset.subject_ids, tuple(cfg.split_fractions), int(cfg.split_seed), dataset.groups
+    )
     data = SegmentationDataModule(
         dataset,
         instantiate(cfg.recon),

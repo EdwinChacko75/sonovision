@@ -185,8 +185,12 @@ def test_real_evaluation_references_cannot_be_repurposed_for_training():
     dataset = _dataset()
     dataset.is_synthetic = False
     reconstructor = SpyCompounding()
-    with pytest.raises(ValueError, match="separate authorized training-target"):
+    with pytest.raises(ValueError, match="evaluation-only"):
         SegmentationDataModule(dataset, reconstructor)
+    assert reconstructor.seen == []
+    # Adapters for datasets released for supervised segmentation research opt in explicitly.
+    dataset.reference_labels_trainable = True
+    SegmentationDataModule(dataset, reconstructor)
     assert reconstructor.seen == []
 
 

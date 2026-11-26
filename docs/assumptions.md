@@ -32,6 +32,18 @@ component operations do not establish organ identity. The pipeline reports whole
 the foreground union; individual tissue-label Dice is explicitly undefined for this binary method.
 It does not interpret its foreground as tissue class `1` to generate misleading multiclass scores.
 
+### Resliced real volumes (TRUSTED)
+
+- Frames resliced from a real 3D ultrasound volume are **real anatomy under an idealised
+  acquisition**: poses are exact by construction and artefacts do not vary with the slicing
+  angle. Results on such data are reported as "resliced" and never as freehand-sweep results.
+- Reference volumes of datasets that were released for supervised segmentation research
+  (TRUSTED, under its DUA) may train segmenters: the adapter sets
+  `reference_labels_trainable=True`. All other real references remain evaluation-only.
+- Both kidneys of one patient are never split across train/val/test (`dataset.groups`).
+- TRUSTED's two annotators and STAPLE estimate are selectable (`annotator=`); the default is
+  the estimated ground truth. Inter-observer agreement is a bound on achievable Dice, not noise.
+
 ## Evaluation definitions
 
 | Quantity | Convention |
