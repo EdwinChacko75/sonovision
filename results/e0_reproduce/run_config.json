@@ -1,0 +1,59 @@
+{
+  "args": {
+    "data_root": "/data",
+    "sweep": "l2",
+    "downsample": 4,
+    "methods": "idw,fourier_mlp",
+    "test_starts": [
+      90
+    ],
+    "buffers": [
+      0,
+      10,
+      30
+    ],
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "test_len": 20,
+    "n_train": 120,
+    "steps": 2500,
+    "out": "results/e0_reproduce",
+    "save_predictions": false
+  },
+  "environment": {
+    "python": "3.12.3",
+    "numpy": "2.1.0",
+    "torch": "2.15.0a0+875d815502.nv26.10",
+    "gpu": "NVIDIA GB10"
+  },
+  "sweep_hashes": {
+    "images.npy": "61f4bca1f95333ebbd264d0a738c3f2a551fe8c9de9294885c9aaa2fb34d7355",
+    "poses.npy": "ca6af88a83345e15b7d4dc47f587b1c3d115a48d4445438e52deaaffc2ba0983"
+  },
+  "pose_audit": {
+    "finite": true,
+    "max_orthogonality_error": 0.010034304112195969,
+    "determinant_range": [
+      0.9998993277549744,
+      1.0
+    ],
+    "translation_min_mm": [
+      71.17386627197266,
+      -117.43897247314453,
+      35.58209991455078
+    ],
+    "translation_max_mm": [
+      71.8957748413086,
+      -109.19498443603516,
+      87.11507415771484
+    ]
+  },
+  "working_shape": [
+    200,
+    128,
+    64
+  ]
+}
