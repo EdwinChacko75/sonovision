@@ -1,5 +1,10 @@
 # Compute: local GPUs and the shared AWS instance
 
+**Picking a local GPU.** `CUDA_VISIBLE_DEVICES` indexes GPUs in CUDA's default order, which is
+fastest-first and does **not** match `nvidia-smi`'s index on a mixed machine. Export
+`CUDA_DEVICE_ORDER=PCI_BUS_ID` first so both agree, then choose a GPU that `nvidia-smi` shows idle
+(other people's jobs run on this machine).
+
 Development and small runs use the university multi-GPU machine. Larger runs use **one**
 persistent GPU instance in the team AWS account (us-east-2, quota: 8 G/VT vCPUs on demand,
 which fits exactly one `g5.2xlarge`, A10G 24 GB).
