@@ -44,6 +44,13 @@ It does not interpret its foreground as tissue class `1` to generate misleading 
 - TRUSTED's two annotators and STAPLE estimate are selectable (`annotator=`); the default is
   the estimated ground truth. Inter-observer agreement is a bound on achievable Dice, not noise.
 
+### Determinism
+
+- CPU runs are deterministic. On CUDA, Lightning runs with `deterministic="warn"`: deterministic
+  kernels where PyTorch provides them, a logged warning where it does not (cross-entropy
+  backward is the known case). GPU training is therefore seed-fixed but best-effort
+  reproducible; report seeds and repeat runs rather than claiming bit-exact replay.
+
 ### Prompted segmentation
 
 - Promptable segmenters (MedSAM2) receive box prompts only through `eval.segmentation.prompts`.
