@@ -176,6 +176,15 @@ sonovision-reconstruct +experiment=trusted_smoke data.subjects=[206L] \
   paths.data_root=/absolute/path/to/data hydra.run.dir=outputs/trusted-smoke
 ```
 
+Promptable segmentation with the official MedSAM2 fork and weights (research use only):
+
+```bash
+SAM2_BUILD_CUDA=0 pip install -e ".[medsam2]"
+curl -L -o weights/MedSAM2_latest.pt https://huggingface.co/wanglab/MedSAM2/resolve/main/MedSAM2_latest.pt
+sonovision-evaluate data=trusted seg=medsam2 device=cuda subjects=[206L] \
+  eval.segmentation.prompts.source=reference_oracle paths.weights_dir=$PWD/weights
+```
+
 Larger runs use one shared GPU instance on AWS, started and stopped per session:
 see [compute](docs/compute.md).
 

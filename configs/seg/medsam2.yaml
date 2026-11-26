@@ -1,0 +1,11 @@
+# Official MedSAM2 fork (332f30d) + MedSAM2_latest.pt; promptable. Needs the [medsam2] extra and
+# weights at ${paths.weights_dir}/MedSAM2_latest.pt (research use only, never committed).
+# Prompts come from eval.segmentation.prompts (manual boxes or the evaluation-only reference oracle).
+_target_: sonovision.seg.medsam2.MedSAM2Segmenter
+checkpoint_path: ${paths.weights_dir}/MedSAM2_latest.pt
+device: ${device}
+keep_largest_component: true
+offload_state_to_cpu: false
+autocast_bf16: true
+class_names:
+  1: whole_organ

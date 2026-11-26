@@ -37,6 +37,9 @@ dependencies = [
 viz = ["pyvista>=0.44", "vtk>=9.3", "matplotlib>=3.8", "trimesh>=4", "imageio>=2.34"]
 monai = ["monai>=1.4"]
 nnunet = ["nnunetv2>=2.5"]
+# Official MedSAM2 fork (provides the `sam2` package with the in-memory video predictor). Build without the
+# optional CUDA extension: SAM2_BUILD_CUDA=0 pip install -e ".[medsam2]"
+medsam2 = ["MedSAM2 @ git+https://github.com/bowang-lab/MedSAM2.git@332f30d", "pillow>=10.4"]
 dev = [
   "pytest>=8",
   "pytest-cov>=5",
@@ -45,7 +48,7 @@ dev = [
   "pre-commit>=3.7",
   "types-PyYAML",
 ]
-all = ["sonovision[viz,monai,nnunet,dev]"]
+all = ["sonovision[viz,monai,nnunet,dev]"]  # medsam2 is opt-in (git dependency)
 
 [project.scripts]
 sonovision-reconstruct = "sonovision.cli.reconstruct:main"
@@ -64,7 +67,7 @@ Repository = "https://github.com/EdwinChacko75/sonovision"
 where = ["src"]
 
 [tool.setuptools.package-data]
-sonovision = ["py.typed", "recon/licenses/*.txt"]
+sonovision = ["py.typed", "recon/licenses/*.txt", "seg/medsam2_assets/*"]
 
 [tool.ruff]
 line-length = 120

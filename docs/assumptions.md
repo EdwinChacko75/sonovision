@@ -44,6 +44,14 @@ It does not interpret its foreground as tissue class `1` to generate misleading 
 - TRUSTED's two annotators and STAPLE estimate are selectable (`annotator=`); the default is
   the estimated ground truth. Inter-observer agreement is a bound on achievable Dice, not noise.
 
+### Prompted segmentation
+
+- Promptable segmenters (MedSAM2) receive box prompts only through `eval.segmentation.prompts`.
+  `reference_oracle` derives one box per class from the reference label on the reconstruction
+  grid and is the only sanctioned use of a reference as a model input; every report records
+  the boxes and the note that they stand in for a user interaction. Automatic segmenters never
+  see prompts or references.
+
 ## Evaluation definitions
 
 | Quantity | Convention |
