@@ -1,0 +1,13 @@
+gap_mm,fill,median_abs_volume_error_pct,median_dice_3d
+1,nearest,0.088,0.9684
+1,shape,2.512,0.982
+2,nearest,0.281,0.937
+2,shape,3.202,0.9607
+4,nearest,1.066,0.8791
+4,shape,7.476,0.9139
+6,nearest,2.417,0.8098
+6,shape,14.054,0.8327
+8,nearest,4.467,0.7614
+8,shape,19.163,0.7597
+12,nearest,9.964,0.6677
+12,shape,29.541,0.6105

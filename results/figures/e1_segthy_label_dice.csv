@@ -1,0 +1,5 @@
+buffer_frames,mean_gap_mm,label_transfer_dice
+0,2.4,0.6002
+2,4.32,0.408
+5,6.72,0.1255
+10,11.52,0.0

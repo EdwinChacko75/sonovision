@@ -1,0 +1,256 @@
+{
+  "args": {
+    "mode": "segthy",
+    "cases": "spread:8",
+    "test_fracs": "0.35,0.65",
+    "data_root": "/data",
+    "sweep": "l2",
+    "train_sweep": "l2",
+    "test_sweep": "r2",
+    "downsample": 4,
+    "methods": "all",
+    "test_starts": [
+      90
+    ],
+    "buffers": [
+      0,
+      2,
+      5,
+      10
+    ],
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "test_len": 6,
+    "n_train": 30,
+    "out": "results/e1_segthy",
+    "save_predictions": false
+  },
+  "methods": [
+    "nearest",
+    "idw",
+    "compounding_gaussian",
+    "compounding_idw",
+    "fourier_mlp",
+    "hashgrid",
+    "gaussian_field"
+  ],
+  "environment": {
+    "python": "3.12.3",
+    "numpy": "2.1.0",
+    "torch": "2.15.0a0+875d815502.nv26.10",
+    "gpu": "NVIDIA GB10"
+  },
+  "sweeps": {
+    "001_P1_1_left": {
+      "hashes": null,
+      "pose_audit": {
+        "finite": true,
+        "max_orthogonality_error": 0.0,
+        "determinant_range": [
+          1.0,
+          1.0
+        ],
+        "translation_min_mm": [
+          0.9599999785423279,
+          0.0,
+          0.0
+        ],
+        "translation_max_mm": [
+          56.639998733997345,
+          0.0,
+          0.0
+        ]
+      },
+      "working_shape": [
+        59,
+        113,
+        92
+      ]
+    },
+    "003_P3_1_left": {
+      "hashes": null,
+      "pose_audit": {
+        "finite": true,
+        "max_orthogonality_error": 0.0,
+        "determinant_range": [
+          1.0,
+          1.0
+        ],
+        "translation_min_mm": [
+          0.9599999785423279,
+          0.0,
+          0.0
+        ],
+        "translation_max_mm": [
+          57.59999871253967,
+          0.0,
+          0.0
+        ]
+      },
+      "working_shape": [
+        60,
+        111,
+        103
+      ]
+    },
+    "006_P2_1_left": {
+      "hashes": null,
+      "pose_audit": {
+        "finite": true,
+        "max_orthogonality_error": 0.0,
+        "determinant_range": [
+          1.0,
+          1.0
+        ],
+        "translation_min_mm": [
+          0.8799999952316284,
+          0.0,
+          0.0
+        ],
+        "translation_max_mm": [
+          51.03999972343445,
+          0.0,
+          0.0
+        ]
+      },
+      "working_shape": [
+        58,
+        97,
+        98
+      ]
+    },
+    "008_P1_1_left": {
+      "hashes": null,
+      "pose_audit": {
+        "finite": true,
+        "max_orthogonality_error": 0.0,
+        "determinant_range": [
+          1.0,
+          1.0
+        ],
+        "translation_min_mm": [
+          0.9599999785423279,
+          0.0,
+          0.0
+        ],
+        "translation_max_mm": [
+          54.71999877691269,
+          0.0,
+          0.0
+        ]
+      },
+      "working_shape": [
+        57,
+        107,
+        111
+      ]
+    },
+    "014_P3_1_left": {
+      "hashes": null,
+      "pose_audit": {
+        "finite": true,
+        "max_orthogonality_error": 0.0,
+        "determinant_range": [
+          1.0,
+          1.0
+        ],
+        "translation_min_mm": [
+          0.9599999785423279,
+          0.0,
+          0.0
+        ],
+        "translation_max_mm": [
+          58.559998691082,
+          0.0,
+          0.0
+        ]
+      },
+      "working_shape": [
+        61,
+        110,
+        119
+      ]
+    },
+    "020_P2_1_left": {
+      "hashes": null,
+      "pose_audit": {
+        "finite": true,
+        "max_orthogonality_error": 0.0,
+        "determinant_range": [
+          1.0,
+          1.0
+        ],
+        "translation_min_mm": [
+          0.9599999785423279,
+          0.0,
+          0.0
+        ],
+        "translation_max_mm": [
+          69.11999845504761,
+          0.0,
+          0.0
+        ]
+      },
+      "working_shape": [
+        72,
+        120,
+        140
+      ]
+    },
+    "024_P3_1_left": {
+      "hashes": null,
+      "pose_audit": {
+        "finite": true,
+        "max_orthogonality_error": 0.0,
+        "determinant_range": [
+          1.0,
+          1.0
+        ],
+        "translation_min_mm": [
+          0.9599999785423279,
+          0.0,
+          3.3599999248981476
+        ],
+        "translation_max_mm": [
+          58.559998691082,
+          0.0,
+          3.3599999248981476
+        ]
+      },
+      "working_shape": [
+        61,
+        120,
+        126
+      ]
+    },
+    "028_P3_1_left": {
+      "hashes": null,
+      "pose_audit": {
+        "finite": true,
+        "max_orthogonality_error": 0.0,
+        "determinant_range": [
+          1.0,
+          1.0
+        ],
+        "translation_min_mm": [
+          0.9599999785423279,
+          0.0,
+          2.8799999356269836
+        ],
+        "translation_max_mm": [
+          65.2799985408783,
+          0.0,
+          2.8799999356269836
+        ]
+      },
+      "working_shape": [
+        68,
+        111,
+        139
+      ]
+    }
+  }
+}
