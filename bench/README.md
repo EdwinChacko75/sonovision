@@ -3,7 +3,7 @@
 **MIE429 Machine Intelligence Capstone, University of Toronto, Fall 2026**
 **Author:** Tanish Sharma. Part of the SonoVision team project (client: Deaf AI Inc. & SonoVision).
 
-> Educational research prototype using simulated ultrasound. It is not clinically validated and
+> Educational research prototype using simulated and public research ultrasound. It is not clinically validated and
 > must never be used for diagnosis. The client project is under NDA, so this repository is
 > private: please do not share it without team and client approval.
 
@@ -19,8 +19,13 @@ It asks one question: **how well does each method predict ultrasound frames it h
 the nearest observed frame gets further away?** Every method receives exactly the same training
 frames, poses and test planes, and is scored with the same metrics (PSNR, SSIM, fit time).
 
+It then asks two follow-up questions on real thyroid ultrasound with expert labels (SegThy):
+**how far apart can frames be before the 3D thyroid volume becomes unreliable**, and **can the
+labels themselves be predicted from the images**.
+
 This covers my responsibilities in the team proposal: investigating alternative reconstruction
-methods and developing the SSIM, PSNR and processing-time evaluation.
+methods, developing the SSIM, PSNR and processing-time evaluation, and assessing how segmentation
+fits into the pipeline.
 
 ## Relationship to the team repository
 
@@ -63,6 +68,9 @@ request against `EdwinChacko75/sonovision`, or ask Edwin to add this repository 
 │   ├── run.py                  Runs methods over splits and seeds, writes results.jsonl
 │   ├── candidates.py           Loads candidate datasets into one common format
 │   ├── screen.py               Checks which proposal goals each dataset can measure
+│   ├── segthy.py               SegThy adapter: 3D thyroid volumes -> 2D sweeps in the team format
+│   ├── volumetry.py            E7: thyroid volume error vs frame spacing
+│   ├── segment2d.py            E8: 2D U-Net thyroid segmentation, then 3D rebuild
 │   └── methods/
 │       ├── idw.py              Nearest neighbour and inverse-distance weighting (spatial baselines)
 │       ├── team_compounding.py The team's compounding method, imported unchanged
@@ -72,9 +80,13 @@ request against `EdwinChacko75/sonovision`, or ask Edwin to add this repository 
 ├── analysis/
 │   ├── compare_legacy.py       Confirms the new code reproduces the Nov 5 results
 │   ├── check_r2_overlap.py     Tests whether the two simulated sweeps image the same region
-│   └── summarize.py            Turns result files into the tables in results/SUMMARY.md
+│   ├── summarize.py            Turns result files into the tables in results/*SUMMARY.md
+│   └── figures.py              Report figures (PNG montages) and CSV tables for charts
 ├── experiments/legacy/         Original Nov 5 progress-update scripts, kept unchanged
-├── scripts/dgx.sh              Sends code to the DGX Spark, runs jobs, copies results back
+├── scripts/
+│   ├── dgx.sh                  Sends code to the DGX Spark, runs jobs, copies results back
+│   ├── queue.sh                Runs all experiments one after another; logs to results/QUEUE_STATUS.md
+│   └── monitor.sh              Every minute: GPU use and job progress to results/PROGRESS.md
 └── results/                    Summaries, logs and per-run JSON (large arrays are git-ignored)
 ```
 
@@ -84,7 +96,14 @@ request against `EdwinChacko75/sonovision`, or ask Edwin to add this repository 
 |---|---|---|
 | UltraNeRF-Studio bundled sweeps `l2`, `r2` ([repo](https://github.com/mfazampour/UltraNeRF-Studio), commit `ec78eac`) | Used | Simulated, 200 frames each, 512 × 256, known probe poses. Downsampled to 128 × 64. No anatomical labels. |
 | Team synthetic phantom (team repo) | Used for software checks | Generated organ with known labels. Useful for testing, not anatomy. |
-| SegThy, LiverUSRecon, TUS-REC 2024, full Ultra-NeRF liver set | Being screened | See `results/screening/SCREENING.md`. |
+| [SegThy](https://www.cs.cit.tum.de/camp/publications/segthy-dataset/) (TUM CAMP, CC BY; Krönke et al., PLOS ONE 2022) | Used | Real tracked 3D thyroid ultrasound of volunteers. 32 scans with expert labels (thyroid, carotid, jugular), about 500 with the authors' network labels. |
+| LiverUSRecon, TUS-REC 2024, full Ultra-NeRF liver set | Screened, not used | See `results/screening/SCREENING.md`. |
+
+**Important caveat for SegThy.** The release contains compounded 3D volumes, not the raw 2D
+frames. `bench/segthy.py` reslices each volume into parallel 2D frames 1 mm apart with exact
+poses. These frames are cleaner than real freehand frames, so absolute scores are optimistic.
+The comparisons between methods and between gap sizes are still fair, because every method gets
+the same frames.
 
 Data files are never committed. They stay on the DGX and are mounted read-only. Each run records
 SHA-256 hashes of its input files in `run_config.json`.
@@ -93,7 +112,11 @@ Probe geometry follows UltraNeRF-Studio's linear-probe convention: 80 mm wide, 1
 
 ## Experiments and results so far
 
-Full tables: [`results/E0_SUMMARY.md`](results/E0_SUMMARY.md) and [`results/SUMMARY.md`](results/SUMMARY.md).
+Full tables: [`results/E0_SUMMARY.md`](results/E0_SUMMARY.md), [`results/SUMMARY.md`](results/SUMMARY.md)
+(simulated), [`results/SEGTHY_ALL_SUMMARY.md`](results/SEGTHY_ALL_SUMMARY.md) (real thyroid, all 32
+expert scans) and `results/e7_volumetry_*/VOLUMETRY.md`. Job history: `results/QUEUE_STATUS.md`.
+
+### Simulated sweeps (UltraNeRF-Studio)
 
 **E0: Reproduction.** The refactored code reproduces all 18 Nov 5 runs exactly. It also showed that
 sweep `r2` covers the same region as `l2` but with the beam tilted 13° differently.
@@ -110,9 +133,43 @@ sweep `r2` covers the same region as `l2` but with the beam tilted 13° differen
 - This suggests that beam direction changes the image itself, which is what ultrasound-specific
   methods such as Ultra-NeRF are designed to model.
 
-**Limitations.** One simulated phantom, two sweeps, 4× downsampling. PSNR and SSIM measure image
-agreement, not anatomical correctness. Seeds capture training variability, not variation
-between patients.
+### Real thyroid ultrasound (SegThy)
+
+**E1 on SegThy** (32 expert scans × 2 test blocks × 4 gap sizes, 3,302 runs, 0 failures).
+- **The simulated ranking holds on real anatomy.** IDW is best at every gap size: 24.8 dB at
+  2.4 mm, falling to 18.9 dB at 11.6 mm.
+- **The team's compounding** scores 21.1 dB at 2.4 mm, then drops to about 16 dB once the gap
+  exceeds its kernel.
+- **The learned methods** (Fourier MLP, hash-grid, Gaussian field) do not beat IDW on PSNR or SSIM.
+- **Labels fall off faster than images.** Copying expert labels from the nearest training frame
+  gives a mean Dice of 0.59 at 2.4 mm, 0.40 at 4.2 mm and 0.04 at 11.6 mm. For anatomy
+  labels, frames need to be within a few millimetres.
+- PSNR is also reported inside the scanned area only, so the black background does not inflate it.
+
+**E7: How sparse can a sweep be?** We keep every k-th sagittal frame, rebuild the 3D thyroid label
+and compare its volume with the full label.
+- **With 501 network-labelled scans:** the same lobe scanned by different physicians varies by a
+  median of 12% in volume. We treat that spread as the clinical tolerance.
+- **Nearest-frame filling** stays well within it, with a median error of 1.1% at 4 mm and 4.5% at 8 mm.
+- **Shape blending** looks smoother but adds bias, with a median error of 14% at 6 mm.
+- **The 32 expert scans** give the same trend, but they have no repeat scans, so they cannot
+  estimate the tolerance.
+
+**Not finished yet.**
+- **E6:** the same benchmark on all ~500 network-labelled scans (1,316 rows written so far).
+- **E8:** 2D U-Net segmentation of the thyroid.
+
+Both stopped on a scan whose label file has no matching ultrasound volume (`bench/segthy.py`
+`_files`, `StopIteration`). See `results/FAILURES.md`. The fix is to skip such scans and rerun.
+
+### Limitations
+
+- **Simulated data:** one phantom and two sweeps, downsampled 4×.
+- **SegThy:** frames are resliced from compounded volumes (see Data above), and the scans come from
+  healthy volunteers.
+- **Metrics:** PSNR and SSIM measure image agreement, not anatomical correctness. That is why
+  SegThy adds label Dice and volume error.
+- **Seeds:** they capture training variability, not variation between patients.
 
 ## How to run
 
@@ -134,17 +191,32 @@ Other entry points:
 python -m bench.run cross --data-root /data --train-sweep l2 --test-sweep r2 --methods all --out results/e3_l2_to_r2
 python -m bench.screen --candidates all --out results/screening
 python -m analysis.summarize results/e1_benchmark results/e3_l2_to_r2 results/e3_r2_to_l2 > results/SUMMARY.md
+python -m bench.run segthy --data-root /data --cases all --label-source expert --test-fracs 0.35,0.65 \
+    --buffers 0,2,5,10 --test-len 6 --n-train 30 --seeds 0,1,2 --methods all --out results/e1_segthy_all
+python -m bench.volumetry --source network --out results/e7_volumetry_network
+python -m bench.segment2d --out results/e8_segmentation
+python -m analysis.figures
+```
+
+To run everything unattended, use the queue. It skips jobs already marked OK:
+
+```bash
+scripts/dgx.sh push
+ssh dgx-spark 'tmux new-window -t bench -n queue "bash ~/sonovision/scripts/queue.sh"'
+ssh dgx-spark 'cat ~/sonovision/results/QUEUE_STATUS.md'   # check on it
 ```
 
 ## Next steps
 
-1. **E2:** train the actual Ultra-NeRF model on the same splits to test whether modelling beam
+1. **Fix the missing-file crash** in `bench/segthy.py`, then rerun E6 and E8.
+2. **E8:** report 2D U-Net Dice against expert labels, and the 3D volume error when using predicted
+   labels instead of expert ones (proposal objective O3).
+3. **E2:** train the actual Ultra-NeRF model on the simulated splits to test whether modelling beam
    direction closes the cross-sweep gap.
-2. **E4:** add segmentation (MedSAM2) and measure label consistency at withheld planes (proposal objective O2).
-3. **E5:** export the best reconstruction and labels to the team viewer for the final presentation.
-4. Move to a real dataset with reference anatomy once one passes screening.
+4. **E5:** export a SegThy reconstruction with labels to the team viewer for the final presentation.
 
 ## Acknowledgements
 
 Team members Arshan Ghanbari, Jason You and Edwin Chacko. Edwin Chacko wrote the team pipeline that
-this benchmark builds on. UltraNeRF-Studio (Azampour et al.) provided the simulated sweeps.
+this benchmark builds on. UltraNeRF-Studio (Azampour et al.) provided the simulated sweeps, and
+TUM CAMP (Krönke et al.) provided SegThy.
