@@ -8,6 +8,8 @@
 #   scripts/aws/instance.sh push-creds    # copy your temporary SSO credentials to the instance
 #   scripts/aws/instance.sh bootstrap     # first-time setup on the instance: repo, venv, data from S3
 #   scripts/aws/instance.sh upload-data   # local data/raw -> s3://$BUCKET/data/raw (run once per dataset)
+#   scripts/aws/instance.sh upload-cache  # local data/cache -> s3://$BUCKET/data/cache (preprocessed NPZ volumes)
+#   scripts/aws/instance.sh pull-data     # s3://$BUCKET/data/{raw,cache} -> local data/ (new teammate or machine)
 #   scripts/aws/instance.sh pull-outputs  # s3://$BUCKET/outputs -> local outputs/aws
 #   scripts/aws/instance.sh allow-ip      # allow SSH from your current public IP
 #   scripts/aws/instance.sh image         # snapshot the stopped instance into an AMI (launch anywhere: AMI=ami-... launch)
@@ -149,6 +151,14 @@ case "${1:-}" in
   upload-data)
     aws s3 sync "$HERE/../data/raw" "s3://$BUCKET/data/raw" --exclude "*/part_*" --exclude "*.log"
     ;;
+  upload-cache)
+    aws s3 sync "$HERE/../data/cache" "s3://$BUCKET/data/cache" --exclude "*.tmp"
+    ;;
+  pull-data)
+    mkdir -p "$HERE/../data/raw" "$HERE/../data/cache"
+    aws s3 sync "s3://$BUCKET/data/raw" "$HERE/../data/raw"
+    aws s3 sync "s3://$BUCKET/data/cache" "$HERE/../data/cache"
+    ;;
   pull-outputs)
     mkdir -p "$HERE/outputs/aws"; aws s3 sync "s3://$BUCKET/outputs" "$HERE/outputs/aws"
     ;;
@@ -164,5 +174,5 @@ case "${1:-}" in
     echo "creating $image (takes a few minutes). Launch it in whichever zone has capacity with:"
     echo "  AMI=$image NAME=$NAME-2 $0 launch"
     ;;
-  *) sed -n '2,14p' "$0"; exit 1 ;;
+  *) sed -n '2,16p' "$0"; exit 1 ;;
 esac

@@ -21,8 +21,10 @@ fi
 # Pin the CUDA 12.6 wheels verified locally; the default PyPI cu13x build fails in cuDNN on this AMI.
 .venv/bin/pip install -q torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu126
 .venv/bin/pip install -q -e ".[all]"
-mkdir -p ../data/raw outputs
+mkdir -p ../data/raw ../data/cache outputs
 aws s3 sync "s3://$BUCKET/data/raw" ../data/raw
+# Preprocessed NPZ volumes (minutes per kidney to rebuild; the loader validates them against the raw files).
+aws s3 sync "s3://$BUCKET/data/cache" ../data/cache
 if [ -f ../data/raw/trusted/TRUSTED_dataset_for_nsd.zip ] && [ ! -d ../data/raw/trusted/extracted ]; then
   mkdir -p ../data/raw/trusted/extracted && unzip -q ../data/raw/trusted/TRUSTED_dataset_for_nsd.zip -d ../data/raw/trusted/extracted
 fi

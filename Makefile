@@ -2,7 +2,7 @@
 PY ?= python
 PYTEST_ARGS ?= -q
 
-.PHONY: install install-cpu test test-fast test-gpu lint format typecheck ci synth clean aws-status aws-start aws-stop aws-ssh aws-upload-data aws-pull-outputs
+.PHONY: install install-cpu test test-fast test-gpu lint format typecheck ci synth clean aws-status aws-start aws-stop aws-ssh aws-upload-data aws-upload-cache aws-pull-data aws-pull-outputs
 
 install:            ## editable install with all extras (GPU torch from PyPI/cu wheels pre-installed)
 	$(PY) -m pip install -e ".[all]"
@@ -51,6 +51,12 @@ aws-ssh:            ## SSH into the running instance
 
 aws-upload-data:    ## local data/raw -> S3 (run once per new dataset)
 	scripts/aws/instance.sh upload-data
+
+aws-upload-cache:   ## local data/cache -> S3 (after building a new preprocessed cache)
+	scripts/aws/instance.sh upload-cache
+
+aws-pull-data:      ## S3 raw + cache -> local data/ (new teammate or machine)
+	scripts/aws/instance.sh pull-data
 
 aws-pull-outputs:   ## S3 outputs -> outputs/aws
 	scripts/aws/instance.sh pull-outputs

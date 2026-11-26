@@ -42,6 +42,15 @@ out of capacity at times (seen on 2026-11-26 for g6.2xlarge in us-east-2a). Opti
 `~/data/raw`, so no dataset is ever downloaded from its publisher more than once. The bucket is
 private with public access blocked. Raw data, checkpoints and outputs never enter Git.
 
+`s3://sonovision-capstone-216241083409/data/cache/` holds the preprocessed caches next to the
+raw data (`make aws-upload-cache` after building one; `make aws-pull-data` fetches raw and
+cache together on a new machine, and `bootstrap` does the same on the instance). The TRUSTED
+cache is 59 NPZ files, about 20 GB, each a downsampled volume that takes minutes to rebuild
+from the gzipped NIfTI. The loader checks every entry against the raw file sizes and schema
+version, so a stale cache is rebuilt rather than trusted. The cache is derived TRUSTED data
+and carries the same data-use agreement: it stays in the private bucket and on machines of
+people who have signed the DUA, never in Git or a public location.
+
 ## Shared account etiquette
 
 The account is shared with other student projects; `make aws-status` shows their instances

@@ -7,6 +7,7 @@ data/
   raw/
     ultra_nerf/      # Ultra-NeRF public dataset (see docs/datasets.md)
     liverusrecon/    # LiverUSRecon (obtained from the authors under their terms)
-  cache/             # preprocessed caches
+    trusted/         # TRUSTED kidney 3D US (DUA-restricted; zip + extracted/)
+  cache/             # preprocessed caches, e.g. cache/trusted/*.npz (mirrored in S3: make aws-pull-data)
   synthetic/         # output of `sonovision-synth` (inspection only)
 ```
