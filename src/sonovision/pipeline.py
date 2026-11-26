@@ -21,6 +21,7 @@ from sonovision.eval.types import MetricReport, MetricValue
 from sonovision.geometry.resample import resample_reference, resample_volume
 from sonovision.recon.base import ReconstructionResult, Reconstructor
 from sonovision.seg.base import SegmentationResult, Segmenter
+from sonovision.seg.prompts import describe_prompts, prompts_from_options
 
 DISCLAIMER = "Educational research prototype only. Not clinically validated. Never for diagnosis or commercial use."
 
@@ -75,8 +76,14 @@ def run_case(
         },
     )
     reconstruction = reconstructor.fit(model_sweep)
-    segmentation = None if segmenter is None else segmenter.segment(reconstruction.volume)
     grid = reconstruction.volume.grid
+    prompt_options = dict(segmentation_options.get("prompts", {}) or {})
+    prompts = (
+        prompts_from_options(prompt_options, case.reference_label_volume, grid)
+        if segmenter is not None and segmenter.requires_prompts
+        else []
+    )
+    segmentation = None if segmenter is None else segmenter.segment(reconstruction.volume, prompts or None)
     report = MetricReport(
         case.subject_id,
         reconstruction.method.name,
@@ -86,6 +93,7 @@ def run_case(
             "seed": seed,
             "reconstruction": reconstruction.summary(),
             "segmentation": None if segmentation is None else segmentation.summary(),
+            "segmentation_prompts": None if not prompts else describe_prompts(prompt_options, prompts),
             "fitting_frame_ids": fitting.frame_ids,
             "withheld_frame_ids": [] if withheld is None else withheld.frame_ids,
             "grid_source": "fitting frames only",
