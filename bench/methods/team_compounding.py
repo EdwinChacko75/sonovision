@@ -34,9 +34,7 @@ def shifted_poses(poses: np.ndarray, downsample: int) -> np.ndarray:
 def check_alignment(problem) -> None:
     from sonovision.geometry.transforms import frame_pixel_centers_world
 
-    spacing, _ = plane_geometry(problem.downsample)
-    pose = shifted_poses(problem.train_poses[:1], problem.downsample)[0]
-    theirs = frame_pixel_centers_world(pose, problem.shape_hw, spacing)
+    theirs = frame_pixel_centers_world(problem.team_train_poses[0], problem.shape_hw, problem.spacing_rc)
     err = np.abs(theirs - problem.train_world[0]).max()
     if err > 1e-6:
         raise RuntimeError(f"pixel geometry mismatch with team convention: {err} mm")
@@ -61,18 +59,21 @@ def _relax_rigidity_check() -> None:
 
 
 def fit_predict(problem, seed: int = 0, kernel: str = "gaussian", kernel_radius_mm: float = 1.5,
-                grid_spacing_mm: float = 1.0, **_):
+                grid_spacing_mm: float | None = None, **_):
+    # Default grid: 1 mm, or the pixel size if finer (SegThy 0.48 mm). UltraNeRF stays at 1 mm as in E1.
+    if grid_spacing_mm is None:
+        grid_spacing_mm = min(1.0, float(min(problem.spacing_rc)))
     _relax_rigidity_check()
     from sonovision.data.types import Sweep as TeamSweep
     from sonovision.recon.compounding import CompoundingReconstructor
 
     check_alignment(problem)
-    spacing, _ = plane_geometry(problem.downsample)
+    spacing = problem.spacing_rc
     sweep = TeamSweep(
         images=problem.train_images.astype(np.float32),
-        poses=shifted_poses(problem.train_poses, problem.downsample),
+        poses=problem.team_train_poses,
         spacing_rc=spacing,
-        subject_id="ultranerf_studio_synthetic",
+        subject_id="bench_problem",
         pose_source="simulated",
         metadata={"synthetic": True},
     )
@@ -80,8 +81,7 @@ def fit_predict(problem, seed: int = 0, kernel: str = "gaussian", kernel_radius_
         grid_spacing_xyz=(grid_spacing_mm,) * 3, method=kernel, kernel_radius_mm=kernel_radius_mm,
     )
     result = recon.fit(sweep)
-    test_poses = shifted_poses(problem.test_poses, problem.downsample)
-    pred = np.stack([result.render_plane(p, problem.shape_hw, spacing) for p in test_poses])
+    pred = np.stack([result.render_plane(p, problem.shape_hw, spacing) for p in problem.team_test_poses])
     return pred, {
         "fit_seconds": result.fit_seconds,
         "kernel": kernel, "kernel_radius_mm": kernel_radius_mm, "grid_spacing_mm": grid_spacing_mm,

@@ -79,8 +79,16 @@ def ints(s: str) -> list[int]:
     return [int(v) for v in s.split(",") if v]
 
 
+def code_version() -> dict:
+    """Which code produced this result (written by scripts/dgx.sh push)."""
+    path = Path(__file__).resolve().parents[1] / "GIT_VERSION.txt"
+    if not path.exists():
+        return {"commit": "unknown"}
+    return dict(line.split(": ", 1) for line in path.read_text().splitlines() if ": " in line)
+
+
 def environment() -> dict:
-    env = {"python": platform.python_version(), "numpy": np.__version__}
+    env = {"python": platform.python_version(), "numpy": np.__version__, "code": code_version()}
     try:
         import torch
 
@@ -107,8 +115,41 @@ def evidence(problem: Problem) -> dict:
             "per_frame_nearest_mm": per_frame.round(3).tolist()}
 
 
-def run_methods(problem, truth, base, methods, seeds, rows, out, tag, save_predictions, with_oracle):
+def label_evidence(problem: Problem, test_masks: np.ndarray) -> dict:
+    """O2 at withheld planes: copy each test pixel's label from the nearest training pixel,
+    then Dice per class against the expert test mask. Uses expert labels on the training
+    frames, so this is the best case for the 3D step (no segmentation errors)."""
+    from scipy.spatial import cKDTree
+
+    _, ix = cKDTree(problem.train_xyz).query(problem.query_xyz, k=1, workers=4)
+    pred = problem.train_masks.ravel()[ix].reshape(test_masks.shape)
+    per = {}
+    for c in np.unique(np.concatenate([np.unique(test_masks), np.unique(pred)])):
+        if c == 0:
+            continue
+        a, b = pred == c, test_masks == c
+        per[int(c)] = float(2 * (a & b).sum() / (a.sum() + b.sum()))
+    return {"label_transfer_dice": per, "label_transfer_mean_dice": float(np.mean(list(per.values()))) if per else None}
+
+
+def fov_psnr(pred: np.ndarray, truth: np.ndarray) -> float:
+    """PSNR only inside the scanned field of view (truth > 0). Black background outside the
+    scan is easy to predict and inflates plain PSNR on SegThy."""
+    vals = []
+    for p, t in zip(pred, truth):
+        m = t > 1e-6
+        if m.any():
+            vals.append(-10 * np.log10(max(float(((p[m] - t[m]) ** 2).mean()), 1e-12)))
+    return float(np.mean(vals)) if vals else float("nan")
+
+
+def run_methods(problem, truth, base, methods, seeds, rows, out, tag, save_predictions, with_oracle,
+                test_masks=None):
     ev = evidence(problem)
+    if test_masks is not None and problem.train_masks is not None:
+        ev.update(label_evidence(problem, test_masks))
+        # Some test blocks contain no labelled tissue at all, so there is no Dice to report.
+        print(f"{tag} label transfer Dice: {ev['label_transfer_mean_dice']}", flush=True)
     for name in methods:
         fn, uses_seed = METHODS[name]
         for seed in (seeds if uses_seed else [None]):
@@ -120,7 +161,8 @@ def run_methods(problem, truth, base, methods, seeds, rows, out, tag, save_predi
                 print(f"{tag} {name} seed {seed}: FAILED {exc!r}", flush=True)
                 continue
             pred = np.asarray(pred, dtype=np.float32)
-            row = {**base, "method": name, "seed": seed, **ev, **image_metrics(pred, truth), **extra}
+            row = {**base, "method": name, "seed": seed, **ev, **image_metrics(pred, truth),
+                   "fov_psnr_db": fov_psnr(pred, truth), **extra}
             if with_oracle:
                 row.update(oracle_gain(pred, truth))
             rows.write(json.dumps(row) + "\n")
@@ -134,7 +176,10 @@ def run_methods(problem, truth, base, methods, seeds, rows, out, tag, save_predi
 # ----------------------------------------------------------------------------- main
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["within", "cross"])
+    ap.add_argument("mode", choices=["within", "cross", "segthy"])
+    ap.add_argument("--cases", default="spread:8", help="segthy: 'spread:N' or comma list of case names")
+    ap.add_argument("--test-fracs", default="0.35,0.65", help="segthy: test block start as fraction of the sweep")
+    ap.add_argument("--label-source", default="expert", choices=["expert", "network"], help="segthy labels")
     ap.add_argument("--data-root", required=True, help="UltraNeRF-Studio checkout")
     ap.add_argument("--sweep", default="l2", help="within mode")
     ap.add_argument("--train-sweep", default="l2", help="cross mode")
@@ -169,6 +214,43 @@ def main() -> None:
                         "train_indices": split.train.tolist(), "test_indices": split.test.tolist()}
                 run_methods(problem, sweep.images[split.test], base, methods, args.seeds, rows, out,
                             split.tag, args.save_predictions, with_oracle=False)
+    elif args.mode == "segthy":
+        # Real thyroid ultrasound (SegThy). One sweep direction only (sagittal), so that the
+        # withheld block is a genuine gap: the perpendicular sweep would cover it.
+        from bench.problem import make_team_problem
+        from bench.segthy import list_cases, load_case
+
+        cases = list_cases(args.label_source)
+        if args.cases == "all":
+            pass
+        elif args.cases.startswith("spread:"):
+            k = int(args.cases.split(":")[1])
+            cases = cases[:: max(1, len(cases) // k)][:k]
+        else:
+            cases = args.cases.split(",")
+        sweeps = {}
+        for case in cases:
+            full, _ = load_case(case, source=args.label_source)
+            sag = np.flatnonzero(np.array(full.sweep_ids) == "sagittal")
+            sweep = full.subset(sag)
+            sweeps[case] = sweep
+            n = len(sweep)
+            for frac in [float(f) for f in args.test_fracs.split(",")]:
+                start = int(round(frac * (n - args.test_len)))
+                for buffer in args.buffers:
+                    try:
+                        split = make_split(n, start, buffer, args.test_len, args.n_train)
+                    except ValueError as exc:
+                        print(f"{case} skip start {start} buffer {buffer}: {exc}", flush=True)
+                        continue
+                    problem = make_team_problem(sweep, split.train, split.test)
+                    base = {"mode": "segthy", "case": case, "label_source": args.label_source,
+                            "test_start": start, "test_frac": frac,
+                            "buffer": buffer, "frame_step_mm": float(np.linalg.norm(sweep.poses[1, :3, 3] - sweep.poses[0, :3, 3])),
+                            "train_indices": split.train.tolist(), "test_indices": split.test.tolist()}
+                    run_methods(problem, sweep.images[split.test], base, methods, args.seeds, rows, out,
+                                f"{case}_{split.tag}", args.save_predictions, with_oracle=False,
+                                test_masks=sweep.masks[split.test])
     else:
         train = load_sweep(args.data_root, args.train_sweep, args.downsample)
         test = load_sweep(args.data_root, args.test_sweep, args.downsample)
@@ -180,8 +262,8 @@ def main() -> None:
 
     (out / "run_config.json").write_text(json.dumps({
         "args": vars(args), "methods": methods, "environment": environment(),
-        "sweeps": {n: {"hashes": s.hashes, "pose_audit": pose_audit(s.poses), "working_shape": list(s.images.shape)}
-                   for n, s in sweeps.items()},
+        "sweeps": {n: {"hashes": getattr(s, "hashes", None), "pose_audit": pose_audit(s.poses),
+                       "working_shape": list(s.images.shape)} for n, s in sweeps.items()},
     }, indent=2))
     rows.close()
     print("DONE", flush=True)
