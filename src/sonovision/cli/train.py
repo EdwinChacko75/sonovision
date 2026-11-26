@@ -45,9 +45,10 @@ def main(cfg: DictConfig) -> None:
         num_workers=int(cfg.training.num_workers),
         seed=int(cfg.seed),
     )
+    # Validate model hyperparameters before the (slow) data preparation so bad configs fail fast.
+    module = SegmentationModule(**model)
     data.setup("fit")
     write_json(output / "training_data.json", data.manifest)
-    module = SegmentationModule(**model)
     callbacks = []
     if cfg.diagnostics.enabled:
         from sonovision.training.diagnostics import ValidationDiagnostics
