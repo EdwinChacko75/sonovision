@@ -89,6 +89,29 @@ The Hydra evaluation switches control image similarity, geometry, tissue Dice, s
 and slice consistency. Disabled families are omitted. The implemented surface percentile is fixed
 to the documented HD95 convention; requesting another percentile fails before model fitting.
 
+## Fixed protocol for TRUSTED kidney experiments (locked 2026-11-26)
+
+Every number reported on TRUSTED uses these settings unless a table says otherwise. Changing
+any of them creates a new protocol version; results across versions are not comparable.
+
+| item | value | why |
+|---|---|---|
+| data | `data=trusted`, `annotator=GT_estimated_masksUS`, `downsample=2` (0.6 mm voxels) | STAPLE estimate is the paper's reference; 0.6 mm keeps a kidney at ~150 MB |
+| inputs | the three `configs/data/trusted.yaml` sweeps: two orthogonal linear sweeps (96 frames, 130 mm) and one fan sweep at 45° azimuth (48 frames, 60°) | crossing trajectories so held-out planes are not parallel to all inputs |
+| frames | 160 × 128 px at 0.6 mm | covers 96 mm depth × 77 mm width |
+| withheld planes | `withheld_fraction=0.1`, deterministic, stratified per sweep (`seed=0`) | the fan sweep's planes are oblique to both linear sweeps |
+| split | `split_seed=0`, fractions 0.7 / 0.15 / 0.15, **grouped by patient** (`dataset.groups`) | both kidneys of a patient stay together |
+| reconstruction grid | from fitting frames only, 1.0 mm (`recon.grid_spacing_xyz`) | never from the reference |
+| segmentation metrics | whole-kidney Dice, MSSD mm (mean symmetric surface distance), HD95 mm on the reference grid | surface distances in mm, not voxels |
+| reconstruction metrics | withheld-plane PSNR/SSIM, 3D SSIM/PSNR to the source volume over its support | the source volume generated the frames, so 3D similarity is well defined |
+| prompts (MedSAM2 only) | `reference_oracle`, `margin_vox=3` | recorded in every report as a user-interaction stand-in |
+| reporting | `sonovision-results` on the **test** split, common subjects, mean ± std, undefined counted | paired comparison |
+
+Known caveats attached to every TRUSTED result: frames are resliced from one real volume
+(artefacts frozen to the original probe direction; frames never disagree), so reconstruction
+scores measure geometry and interpolation, not acoustic fusion; MedSAM2 is zero-shot on renal
+ultrasound; the dataset's DUA requires citation and forbids redistribution.
+
 ## Visual error reports
 
 With `[viz]` installed and `diagnostics.enabled=true`, evaluation/reconstruction/checkpoint
