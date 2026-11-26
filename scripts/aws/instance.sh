@@ -10,6 +10,7 @@
 #   scripts/aws/instance.sh upload-data   # local data/raw -> s3://$BUCKET/data/raw (run once per dataset)
 #   scripts/aws/instance.sh pull-outputs  # s3://$BUCKET/outputs -> local outputs/aws
 #   scripts/aws/instance.sh allow-ip      # allow SSH from your current public IP
+#   scripts/aws/instance.sh image         # snapshot the stopped instance into an AMI (launch anywhere: AMI=ami-... launch)
 #
 # Everything is driven by tags, so teammates with SSO access share the same instance.
 set -euo pipefail
@@ -80,7 +81,7 @@ case "${1:-}" in
     [ -f "$PEM" ] || die "missing $PEM (create key pair $KEY first)"
     existing=$(instance_id)
     [ -z "$existing" ] || [ "$existing" = "None" ] || die "instance $existing already exists; use start"
-    ami=$(aws ssm get-parameter --name "$AMI_PARAM" --query Parameter.Value --output text)
+    ami=${AMI:-$(aws ssm get-parameter --name "$AMI_PARAM" --query Parameter.Value --output text)}
     sg=$(security_group); allow_ip
     vpc=$(aws ec2 describe-vpcs --filters Name=is-default,Values=true --query 'Vpcs[0].VpcId' --output text)
     subnets=$(aws ec2 describe-subnets --filters "Name=vpc-id,Values=$vpc" --query 'Subnets[].SubnetId' --output text)
@@ -152,5 +153,16 @@ case "${1:-}" in
     mkdir -p "$HERE/outputs/aws"; aws s3 sync "s3://$BUCKET/outputs" "$HERE/outputs/aws"
     ;;
   allow-ip) allow_ip ;;
+  image)
+    require_instance
+    state=$(aws ec2 describe-instances --instance-ids "$ID" --query 'Reservations[0].Instances[0].State.Name' --output text)
+    [ "$state" = "stopped" ] || die "stop the instance first so the image is consistent"
+    image=$(aws ec2 create-image --instance-id "$ID" --name "$NAME-$(date +%Y%m%d-%H%M)" \
+      --description "SonoVision bootstrapped environment and data" \
+      --tag-specifications "ResourceType=image,Tags=[{Key=Project,Value=sonovision}]" "ResourceType=snapshot,Tags=[{Key=Project,Value=sonovision}]" \
+      --query ImageId --output text)
+    echo "creating $image (takes a few minutes). Launch it in whichever zone has capacity with:"
+    echo "  AMI=$image NAME=$NAME-2 $0 launch"
+    ;;
   *) sed -n '2,14p' "$0"; exit 1 ;;
 esac

@@ -1,0 +1,19 @@
+# Adapted MONAI DynUNet (not official nnU-Net) sized for real kidney volumes at ~1 mm voxels.
+# Train with: sonovision-train data=trusted seg=dynunet_kidney trainer=gpu device=cuda
+_target_: sonovision.seg.dynunet.DynUNetSegmenter
+checkpoint_path: null
+device: ${device}
+model:
+  num_classes: 2
+  filters: [16, 32, 64, 128]
+  patch_size_zyx: [64, 64, 64]
+  loss: dice_ce
+  optimizer: adamw
+  learning_rate: 0.0005
+  weight_decay: 0.00001
+  dice_weight: 1.0
+  ce_weight: 1.0
+  sw_batch_size: 4
+  overlap: 0.5
+  class_names:
+    1: whole_organ

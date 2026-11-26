@@ -18,6 +18,18 @@ which fits exactly one `g5.2xlarge`, A10G 24 GB).
 Costs while running are about 1.2 USD/hour for the g5.2xlarge. Leaving it running overnight
 by mistake costs ~15 USD, so `make aws-stop` is part of finishing a session.
 
+## When `start` reports InsufficientInstanceCapacity
+
+A stopped instance is pinned to its availability zone, and the G-family zones in us-east-2 run
+out of capacity at times (seen on 2026-11-26 for g6.2xlarge in us-east-2a). Options, cheapest first:
+
+1. Retry `make aws-start` later; capacity usually returns within hours.
+2. Run on the university GPUs meanwhile; the repo and data are identical.
+3. Snapshot the stopped instance once with `scripts/aws/instance.sh image`, then launch the
+   resulting AMI in any zone with `AMI=ami-... NAME=sonovision-gpu-2 scripts/aws/instance.sh launch`
+   (the launcher tries every zone and falls back g5 -> g6 -> g4dn). Snapshot storage costs a
+   few USD/month; terminate the old instance afterwards to stop paying for its volume.
+
 ## Data
 
 `s3://sonovision-capstone-216241083409/data/raw/` holds the canonical copies of raw datasets
