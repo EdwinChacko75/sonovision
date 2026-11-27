@@ -126,22 +126,25 @@ Withheld-plane PSNR / SSIM are the protocol scores (`withheld_psnr`, `withheld_s
 is the fit time on one RTX 2070 with the GPU otherwise idle. The other reconstructors' 206L
 numbers are listed for scale (same protocol, same kidney).
 
-| method | budget | withheld PSNR | SSIM | note |
-|---|---|---|---|---|
-| compounding | 45 s | 34.36 dB | 0.869 | reference |
-| Ultra-NeRF (Studio, published size) | 200k steps, 30 min | 26.08 dB | 0.494 | plateau from 100k steps |
-| ImplicitVol (published size) | 200k steps, 37 min | 33.94 dB | 0.868 | still rising at 100k |
-| UltraGauss r1, 3DGS opacity reset on | stopped at 30 min | n/a | n/a | internal validation collapsed to 11-19 dB at every reset (every 3,000 steps); 100k run recovered to 25, 22, 19 dB |
-| UltraGauss r1, reset off, N 100k to 400k | t = 5 min | 28.66 dB | 0.833 | 3DGS size prune deleting background Gaussians every event |
-| | t = 20 min | 31.90 dB | 0.841 | |
-| | 1 h (24.8k steps) | 34.18 dB | 0.870 | densification stops at 15k steps; the fit then recovers |
-| UltraGauss r1, densification off, N = 100k | 1 h (5.1k steps) | 33.40 dB | 0.888 | uncapped Gaussians grew to whole-frame size: up to 135 M pixel pairs per frame, 0.7 s per step |
-| UltraGauss r2 (extent cap), N = 100k | t = 5 min | 34.02 dB | 0.879 | current default; N grows to 248k |
-| | t = 20 min | 35.42 dB | 0.898 | |
-| | 1 h (28.4k steps) | 36.12 dB | 0.902 | 1.0 GB peak |
-| UltraGauss r2 (extent cap), N = 300k | t = 5 min | 33.07 dB | 0.883 | N grows to 415k |
-| | t = 20 min | 35.26 dB | 0.906 | |
-| | 1 h (19.6k steps) | 36.21 dB | 0.917 | 1.3 GB peak; best of every method on this kidney |
+| method | budget | withheld PSNR | SSIM | 3D vs source PSNR / SSIM | note |
+|---|---|---|---|---|---|
+| compounding | 45 s | 34.36 dB | 0.869 | 17.71 / 0.826 | reference |
+| Ultra-NeRF (Studio, published size) | 200k steps, 30 min | 26.08 dB | 0.494 | 12.17 / 0.246 | plateau from 100k steps |
+| ImplicitVol (published size) | 200k steps, 37 min | 33.94 dB | 0.868 | 27.69 / 0.830 | still rising at 100k |
+| UltraGauss r1, 3DGS opacity reset on | stopped at 30 min | n/a | n/a | n/a | internal validation collapsed to 11-19 dB at every reset (every 3,000 steps); 100k run recovered to 25, 22, 19 dB |
+| UltraGauss r1, reset off, N 100k to 400k | t = 5 min | 28.66 dB | 0.833 | n/a | 3DGS size prune deleting background Gaussians every event |
+| | t = 20 min | 31.90 dB | 0.841 | n/a | |
+| | 1 h (24.8k steps) | 34.18 dB | 0.870 | n/a | densification stops at 15k steps; the fit then recovers |
+| UltraGauss r1, densification off, N = 100k | 1 h (5.1k steps) | 33.40 dB | 0.888 | n/a | uncapped Gaussians grew to whole-frame size: up to 135 M pixel pairs per frame, 0.7 s per step |
+| UltraGauss r2 (extent cap), N = 100k | t = 5 min (3.6k steps) | 34.02 dB | 0.879 | 19.24 / 0.788 | current default; N grows to 248k |
+| | t = 20 min (12.1k steps) | 35.42 dB | 0.898 | 19.24 / 0.812 | |
+| | 1 h (28.4k steps) | 36.12 dB | 0.902 | 19.26 / 0.816 | 1.0 GB peak |
+| UltraGauss r2 (extent cap), N = 300k | t = 5 min | 33.07 dB | 0.883 | 17.89 / 0.761 | N grows to 415k |
+| | t = 20 min | 35.26 dB | 0.906 | 17.98 / 0.806 | |
+| | 1 h (19.6k steps) | 36.21 dB | 0.917 | 17.97 / 0.809 | 1.3 GB peak; best withheld score of every method on this kidney |
+| UltraGauss r2, shadow term removed (ablation), N = 100k | t = 5 min | 32.24 dB | 0.838 | 22.07 / 0.764 | `recon.model.shadow=false`; N grows to 244k |
+| | t = 20 min | 34.15 dB | 0.888 | 22.29 / 0.813 | |
+| | 1 h (15.0k steps) | 35.69 dB | 0.900 | 22.32 / 0.823 | the plain colour volume is this model's full render |
 
 What the sweeps changed in the UltraGauss defaults, with the evidence in `docs/research_methods.md`:
 the 3DGS opacity reset is off (r1), and the Gaussian extent is capped through the paper's
@@ -149,10 +152,19 @@ the 3DGS opacity reset is off (r1), and the Gaussian extent is capped through th
 minutes come from the same one-hour fit, scored with `recon.checkpoint_path`. With r2 the
 ordering the paper reports holds here too: 100k is ahead at t = 5 min, 300k at convergence, and
 both pass compounding (34.4 dB) by t = 20 min. The one-hour budget is close to converged for
-both (internal validation moves < 0.3 dB over the last 20 minutes). These are withheld-plane
-scores and do not depend on the volume export; the 3D-vs-source column for UltraGauss uses the
-shadowed export of 2026-11-27 (`volume_shadow: auto`, `docs/research_methods.md`) and appears
-with the test-split rows.
+both (internal validation moves < 0.3 dB over the last 20 minutes).
+
+The 3D-vs-source column scores the exported volume against the source volume over the whole grid,
+so the 40-45 % of voxels that no frame touches count. UltraGauss's column uses the shadowed export
+of 2026-11-27 (`volume_shadow: auto`; the plain colour volume scored 10.2 dB / 0.54 here, see
+`docs/research_methods.md`) and lands next to compounding (19.3 vs 17.7 dB, 0.816 vs 0.826 SSIM).
+Its lead on the voxels the frames observe (33.7 dB on 263L against 23.0 dB over the whole grid)
+does not reach the untouched region, where its Gaussians keep their initial values, whereas
+ImplicitVol's smooth field extrapolates into it and takes this column by 8 dB. Removing the
+shadow term (ablation row) costs 0.4 dB on withheld planes and gains 3 dB on the volume: resliced
+frames carry no attenuation, so what the model learns as attenuation has to be undone at export.
+The default stays the paper's model (shadow on); the ablation is the setting to prefer if the
+3D volume is the product rather than the planes.
 
 ### What to take from this
 

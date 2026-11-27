@@ -542,7 +542,8 @@ ImplicitVol 200,000 (`trusted_implicitvol`, `paper_protocol_implicitvol`).
 | Ultra-NeRF loss ablation | 0.9 SSIM plus 0.1 L2 as in the paper | | not started |
 | Ultra-NeRF encoding ablation | 14 to 16 bands | | not started |
 | compounding default | larger hole fill or an IDW fallback for unobserved voxels | | decision pending |
-| UltraGauss 206L convergence sweeps | N = 100k and 300k, 1 h, snapshots at 5 and 20 min | 100k: 34.0 / 35.4 / 36.1 dB at 5 / 20 / 60 min; 300k: 33.1 / 35.3 / 36.2 dB, 0.917 SSIM at 1 h | done, `docs/results_trusted.md` |
+| UltraGauss 206L convergence sweeps | N = 100k and 300k, 1 h, snapshots at 5 and 20 min | 100k: 34.0 / 35.4 / 36.1 dB at 5 / 20 / 60 min; 300k: 33.1 / 35.3 / 36.2 dB, 0.917 SSIM at 1 h; 3D vs source 19.3 dB / 0.816 (shadowed export) against compounding 17.7 / 0.826 | done, `docs/results_trusted.md` |
+| UltraGauss 206L, shadow term removed | N = 100k, 1 h | 32.2 / 34.2 / 35.7 dB at 5 / 20 / 60 min; volume 22.3 dB / 0.823 vs source | done; ablation only, default keeps the paper's model |
 | UltraGauss, test split | N = 100k, 1 h per kidney, scored at t = 5, t = 20 and 1 h | | running, 1 of 8 kidneys |
 | SegThy under our protocol | port Tanish's adapter to `reslice_sweep` | | not started |
 | one SSIM definition across both repos | | | decision pending |

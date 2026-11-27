@@ -127,7 +127,12 @@ whenever that lies within `beam_axis_tolerance_deg` (5) of a grid axis; on the T
 every sweep's mean beam is exactly the grid `+y` axis. This lifts 263L to 23.0 dB / 0.85 against
 the source and 33.7 dB / 0.98 on the voxels the frames observed; `off` restores the plain colour
 volume. The choice and axis are recorded in `membership.json` and the volume metadata. Checkpoints
-and snapshots are unaffected (export only), so earlier fits are re-scored, not re-fitted.
+and snapshots are unaffected (export only), so earlier fits are re-scored, not re-fitted. A model
+fitted without the shadow term (`recon.model.shadow=false`) exports its plain render, whatever
+`volume_shadow` says. That ablation on 206L scores 35.7 dB / 0.900 on withheld planes at one hour
+against 36.1 dB / 0.902 for the paper's model, and its volume scores 22.3 dB / 0.82 against the
+source where the shadowed export of the default model scores 19.3 dB / 0.82: resliced frames carry
+no attenuation to model. The default remains the paper's model.
 
 Deviations from the paper's system: the paper renders with custom CUDA forward and backward
 kernels; SonoVision expands each accepted Gaussian's box into (pixel, Gaussian) pairs and lets
