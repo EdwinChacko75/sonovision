@@ -427,3 +427,33 @@ def test_fp32_guard_refuses_mixed_precision(tmp_path):
     }
     with pytest.raises(RuntimeError, match="float32 only"):
         adapter.fit(_sweep())
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA unavailable")
+def test_gpu_pair_rasteriser_speed_and_memory_at_paper_scale():
+    """Paper scale on one frame: N = 100k with the U[4,5] init, 160x128 frame; forward+backward in < 1 s, < 4 GB."""
+    device = torch.device("cuda")
+    generator = torch.Generator().manual_seed(0)
+    store = init_gaussians(100_000, torch.full((3,), -1.0), torch.full((3,), 1.0), generator=generator).to(device)
+    pose = torch.eye(4, device=device)
+    pose[:3, 3] = torch.tensor([-0.5, -0.6, 0.05], device=device)
+    plane = PlaneFrame.from_pose(pose, (160, 128), (0.0075, 0.0075))
+    bg_alpha, bg_colour = torch.tensor(0.01, device=device), torch.tensor(0.0, device=device)
+    target = torch.rand(160, 128, device=device)
+    torch.cuda.synchronize()
+    torch.cuda.reset_peak_memory_stats(device)
+    import time
+
+    start = time.perf_counter()
+    for _ in range(3):
+        output = render_plane_image(store, plane, bg_alpha, bg_colour, pair_budget=4_000_000)
+        l1_dssim(output.image, target).backward()
+        store.zero_grad()
+    torch.cuda.synchronize()
+    seconds = (time.perf_counter() - start) / 3
+    peak_gb = torch.cuda.max_memory_allocated(device) / 1e9
+    assert output.bounds.n_accepted > 0 and output.n_pairs > 0
+    assert seconds < 1.0, f"{seconds:.3f} s per forward+backward"
+    assert peak_gb < 4.0, f"{peak_gb:.2f} GB peak"
