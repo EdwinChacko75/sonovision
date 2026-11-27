@@ -41,6 +41,9 @@ PAPER_UNSPECIFIED = [
     "end point and length of the exponential mu learning-rate decay (3DGS 1.6e-6 over 30k steps used)",
     "background term initialisation and constraint (alpha_BG = exp(raw) init 0.01, c_BG = sigmoid(raw) init 0)",
     "colour constraint (sigmoid, init 0.5)",
+    "epsilon of Lambda = L L^T + epsilon I (Sec 4.6): set so the largest marginal sigma is sigma_max_fraction = 0.1 "
+    "of the acquisition extent, which keeps Gaussians from growing to whole-frame size and makes the 3DGS size prune "
+    "a no-op",
     "iteration semantics (one frame per step, drawn with replacement; wall-clock recorded as the paper reports)",
 ]
 

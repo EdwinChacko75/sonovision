@@ -20,7 +20,9 @@ Choices the paper does not specify (ours, all configurable, recorded per run in 
   normalised mixture rendering; see docs/research_methods.md); the gradient
   statistic used for densification under plane intersection (in-plane projection of dLoss/dmu);
   the end point and length of the mu learning-rate decay (1.6e-6 over 30k steps); background term
-  initialisation and constraints; the colour constraint (sigmoid); iteration semantics.
+  initialisation and constraints; the colour constraint (sigmoid); iteration semantics; the value
+  of epsilon in Lambda = L L^T + epsilon I (Sec 4.6), set to cap each Gaussian's extent at 10 % of
+  the acquisition box (see docs/research_methods.md).
 
 Deviations from the paper's system: pure PyTorch (pixel, Gaussian)-pair rasterisation with
 autograd instead of custom CUDA kernels (same model, slower); linear-probe frames only, so the

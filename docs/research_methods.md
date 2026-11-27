@@ -76,7 +76,7 @@ features `unimplemented`. A successful import, tensor shape or fast microbenchma
 Reconstruction of 3D Ultrasound Volumes* (ICLR 2026) from the paper alone; provenance and the list
 of open choices are in `src/sonovision/recon/licenses/ultragauss.txt`. What the paper states is
 implemented as stated: a set of anisotropic 3D Gaussians whose precision is parametrised as
-`L L^T` with a lower-triangular `L` (diagonal `raw^2 + beta`, Eq 11); rendering by evaluating each
+`L L^T + epsilon I` with a lower-triangular `L` (diagonal `raw^2 + beta`, Eq 11 and Sec 4.6); rendering by evaluating each
 Gaussian where it intersects the probe plane and taking the opacity-weighted mean of colours
 plus a uniform background term (Eq 6-9, no depth sorting, no transmittance compositing);
 rasterisation only inside each Gaussian's 95 % chi-square ellipsoid box, with Gaussians whose
@@ -101,6 +101,18 @@ gradient statistic under plane intersection (in-plane projection of `dLoss/dmu`)
 length of the `mu` decay (1.6e-6 over 30 000 steps), the background term's initialisation and
 constraints, the colour constraint (sigmoid) and the iteration semantics (one frame per step,
 drawn with replacement, wall-clock recorded as the paper reports).
+
+The value of `epsilon` in `Lambda = L L^T + epsilon I` (Sec 4.6) is also unspecified. It bounds every
+marginal standard deviation by `1 / sqrt(epsilon)`, and the config sets it so that bound is 10 % of
+the acquisition extent (`sigma_max_fraction: 0.1`, the 3DGS size-prune threshold). This matters:
+with a negligible `epsilon` about a thousand Gaussians per 206L run grew to whole-frame size within
+one hundred steps (the normalised mixture lets a few giant Gaussians carry the mean intensity),
+which raised the pair count from 2 M to 13 M per frame (0.07 to 0.33 s per step) and, while
+densification ran, the 3DGS size prune deleted that background every event, costing 10 dB of
+withheld PSNR per event (measured by rendering before and after each prune rule on the saved
+checkpoints). Under the cap the prune never fires. With `epsilon > 0` the rasteriser, bounds and
+split sampling use the Cholesky factor `C` of `Lambda` in place of `L`, which keeps every formula
+in the paper's triangular form; `epsilon = 0` reproduces Eq 11 exactly.
 
 Deviations from the paper's system: the paper renders with custom CUDA forward and backward
 kernels; SonoVision expands each accepted Gaussian's box into (pixel, Gaussian) pairs and lets

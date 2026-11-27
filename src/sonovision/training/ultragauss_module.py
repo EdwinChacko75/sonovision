@@ -57,8 +57,9 @@ class UltraGaussModule(pl.LightningModule):
         beta: float = 1e-4,
         l_init: tuple[float, float] = (4.0, 5.0),
         chi2_p: float = 0.95,
+        sigma_max_fraction: float = 0.1,
         alpha_bg: float = 0.01,
-        c_bg: float = 0.0,
+        c_bg: float = 0.5,
         shadow: bool = True,
         loss: str = "l1_dssim",
         lambda_dssim: float = 0.2,
@@ -81,8 +82,8 @@ class UltraGaussModule(pl.LightningModule):
             raise ValueError("n_gaussians, pair_budget and learning rates must be positive")
         if loss not in LOSSES or not 0 <= lambda_dssim <= 1 or ssim_window < 3 or ssim_window % 2 == 0:
             raise ValueError(f"loss must be one of {sorted(LOSSES)} with lambda_dssim in [0,1] and an odd ssim_window")
-        if not (alpha_bg > 0) or not (0 <= c_bg <= 1) or not (0 < chi2_p < 1):
-            raise ValueError("alpha_bg must be positive, c_bg in [0,1], chi2_p in (0,1)")
+        if not (alpha_bg > 0) or not (0 <= c_bg <= 1) or not (0 < chi2_p < 1) or sigma_max_fraction < 0:
+            raise ValueError("alpha_bg must be positive, c_bg in [0,1], chi2_p in (0,1), sigma_max_fraction >= 0")
         if source_revision != SOURCE_REVISION:
             raise ValueError("Checkpoint was written by a different UltraGauss revision")
         # Plain containers only: Hydra passes OmegaConf objects, which weights-only checkpoint loading rejects.
@@ -94,6 +95,10 @@ class UltraGaussModule(pl.LightningModule):
         if self.densify_config.max_gaussians <= 0:
             self.densify_config.max_gaussians = 4 * n_gaussians
         generator = torch.Generator().manual_seed(init_seed)
+        # Lambda = L L^T + eps I (Sec 4.6): eps caps every marginal sigma at sigma_max_fraction of the
+        # acquisition extent, so no Gaussian can grow to cover whole frames (0 disables the cap).
+        self.extent = float(max(u - lo for u, lo in zip(box_upper, box_lower, strict=True)))
+        epsilon = 0.0 if sigma_max_fraction == 0 else 1.0 / (sigma_max_fraction * self.extent) ** 2
         self.store = init_gaussians(
             n_gaussians,
             torch.tensor(box_lower),
@@ -101,6 +106,7 @@ class UltraGaussModule(pl.LightningModule):
             generator=generator,
             l_init=(float(l_init[0]), float(l_init[1])),
             beta=beta,
+            epsilon=epsilon,
         )
         # Background term (Eq 6-7): alpha_BG > 0 via exp, c_BG in [0,1] via sigmoid.
         self.bg_alpha_raw = nn.Parameter(torch.tensor(math.log(alpha_bg)))
@@ -286,7 +292,9 @@ class UltraGaussModule(pl.LightningModule):
         n = int(checkpoint["state_dict"]["store.mu"].shape[0])
         if n != self.store.n:  # density control changed the count; rebuild before the state dict loads
             zeros = {name: torch.zeros((n, *getattr(self.store, name).shape[1:])) for name in PARAM_NAMES}
-            self.store = GaussianStore(zeros["mu"], zeros["l_raw"], zeros["c_raw"], zeros["a_raw"], self.store.beta)
+            self.store = GaussianStore(
+                zeros["mu"], zeros["l_raw"], zeros["c_raw"], zeros["a_raw"], self.store.beta, self.store.epsilon
+            )
 
 
 class WallClockSnapshot(pl.Callback):

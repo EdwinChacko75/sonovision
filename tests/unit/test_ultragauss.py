@@ -31,7 +31,7 @@ from sonovision.recon.ultragauss_core import (
 )
 
 
-def _store(n: int = 40, seed: int = 0, dtype=torch.float64, l_init=(1.0, 2.0)) -> GaussianStore:
+def _store(n: int = 40, seed: int = 0, dtype=torch.float64, l_init=(1.0, 2.0), epsilon: float = 0.0) -> GaussianStore:
     generator = torch.Generator().manual_seed(seed)
     store = init_gaussians(
         n,
@@ -39,6 +39,7 @@ def _store(n: int = 40, seed: int = 0, dtype=torch.float64, l_init=(1.0, 2.0)) -
         torch.tensor([1.0, 1.0, 1.0]),
         generator=generator,
         l_init=l_init,
+        epsilon=epsilon,
         dtype=dtype,
     )
     with torch.no_grad():
@@ -67,6 +68,37 @@ def test_lower_triangular_precision_is_positive_definite_and_inverse_is_exact():
     rotation = _plane().rotation
     rotated = rotation.T @ covariance @ rotation
     torch.testing.assert_close(store.marginal_sigma(rotation) ** 2, torch.diagonal(rotated, dim1=1, dim2=2))
+
+
+def test_epsilon_caps_the_extent_and_keeps_the_triangular_identities():
+    store = _store(30, epsilon=3.0)
+    with torch.no_grad():  # degenerate L: zero diagonals and huge shears would otherwise give near-infinite sigma
+        store.l_raw[:10, :3] = 0.0
+        store.l_raw[10:20, 3:] = 50.0
+    lower = store.lower()
+    precision = store.precision()
+    torch.testing.assert_close(precision, lower @ lower.transpose(1, 2) + 3.0 * torch.eye(3, dtype=lower.dtype))
+    assert torch.all(torch.linalg.eigvalsh(precision) >= 3.0 - 1e-9)
+    factor = store.factor()
+    assert torch.all(torch.triu(factor, diagonal=1) == 0)
+    torch.testing.assert_close(factor @ factor.transpose(1, 2), precision)
+    torch.testing.assert_close(store.inverse_lower(), torch.linalg.inv(factor))
+    covariance = torch.linalg.inv(precision)
+    torch.testing.assert_close(store.marginal_sigma() ** 2, torch.diagonal(covariance, dim1=1, dim2=2))
+    assert torch.all(store.marginal_sigma() <= 1 / math.sqrt(3.0) + 1e-9)
+    z = torch.randn(30, 3, generator=torch.Generator().manual_seed(3), dtype=torch.float64)
+    torch.testing.assert_close(store.sample_offsets(z), torch.einsum("nji,nj->ni", torch.linalg.inv(factor), z))
+    # Rendering uses the same factor: sparse pairs equal the box-masked dense reference and gradients flow.
+    plane = _plane()
+    bounds = plane_bounds(store, plane, 1e9)
+    sparse = rasterise_pairs(store, plane, bounds, use_checkpoint=False)
+    dense = rasterise_dense(store, plane, bounds)
+    torch.testing.assert_close(sparse[0], dense[0])
+    torch.testing.assert_close(sparse[1], dense[1])
+    sparse[1].sum().backward()
+    assert store.l_raw.grad is not None and torch.isfinite(store.l_raw.grad).all()
+    epsilon_free = _store(30)
+    torch.testing.assert_close(epsilon_free.factor(), epsilon_free.lower())
 
 
 def test_paper_initialisation_and_chi2_constants():
@@ -349,8 +381,14 @@ def test_module_validates_hyperparameters_and_normalises_geometry():
     plane = module.plane(pose, (8, 10), (1.0, 2.0))
     torch.testing.assert_close(plane.origin, torch.tensor([0.0, 0.0, 0.5]))
     assert plane.spacing_rc == (0.05, 0.1) and plane.shape_hw == (8, 10)
-    assert module.alpha_bg().item() == pytest.approx(0.01) and module.c_bg().item() == pytest.approx(1e-3, rel=1e-3)
+    assert module.alpha_bg().item() == pytest.approx(0.01) and module.c_bg().item() == pytest.approx(0.5)
     assert module.densify_config.max_gaussians == 200
+    # sigma_max_fraction sets epsilon = 1 / (fraction * extent)^2; 0 disables the cap (exact Eq 11).
+    assert module.store.epsilon == pytest.approx(1.0 / (0.1 * module.extent) ** 2)
+    assert torch.all(module.store.marginal_sigma() <= 0.1 * module.extent + 1e-6)
+    assert _module(sigma_max_fraction=0.0).store.epsilon == 0.0
+    with pytest.raises(ValueError):
+        _module(sigma_max_fraction=-1.0)
 
 
 def test_grid_evaluation_equals_rendering_voxel_centres_without_shadow():

@@ -9,8 +9,13 @@ model:
   beta: 0.0001               # paper: small positive diagonal offset (Eq 11); value unspecified
   l_init: [4.0, 5.0]         # paper: L_ij ~ U[4, 5] in normalised coordinates
   chi2_p: 0.95               # paper: 95% ellipsoid, chi2 = 7.815 (Eq 13)
+  sigma_max_fraction: 0.1    # paper-unspecified: epsilon of Lambda = L L^T + eps I (Sec 4.6) chosen so no marginal sigma
+                             # exceeds this fraction of the acquisition extent. Without it ~1,000 Gaussians per run
+                             # grew to whole-frame size (206L: 13M pixel pairs per frame, 0.33 s/step) and the 3DGS
+                             # size prune then deleted the background every event (-10 dB sawtooth); 0 disables
   alpha_bg: 0.01             # paper-unspecified: background opacity init (Eq 6)
-  c_bg: 0.0                  # paper-unspecified: background colour init (Eq 7)
+  c_bg: 0.5                  # paper-unspecified: background colour init (Eq 7); sigmoid-constrained, so 0 would
+                             # saturate the logit and freeze it (206L: stayed at 0.000 for 25k steps)
   shadow: true               # paper: Beer-Lambert shadowing (Eq 15); set false for the ablation
   loss: l1_dssim             # paper-unspecified: 3DGS default L1 + lambda * D-SSIM
   lambda_dssim: 0.2
@@ -31,7 +36,7 @@ model:
     percent_dense: 0.01
     split_factor: 1.6
     min_opacity: 0.005
-    max_sigma_fraction: 0.1
+    max_sigma_fraction: 0.1  # 3DGS size prune; a no-op guard under the sigma_max_fraction cap above
     opacity_reset_interval: 0  # 0 = never. 3DGS resets every opacity to 0.01 each 3 000 steps; under the normalised
                                # mixture (Eq 7) that collapsed withheld PSNR from 27-28 dB to 11-19 dB at every reset on
                                # 206L and the 100k run recovered less each time (25, 22, 19 dB) as it grew
