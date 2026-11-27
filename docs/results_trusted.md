@@ -106,13 +106,13 @@ orthogonal 0.685 / 26.8 dB (sagittal); UltraGauss-2M 0.995-1.000 / 46-54 dB; Rap
 |---|---|---|---|---|
 | compounding (n=3) | 35.9 / 0.905 | 35.9 / 0.907 | 35.6 / 0.904 | 0.938 |
 | Ultra-NeRF (n=3; off-lattice n=1) | 28.6 / 0.659 | 28.4 / 0.651 | 27.7 / 0.630 | 0.573 |
-| ImplicitVol (n=2, third running) | 36.8 / 0.941 | 36.7 / 0.932 | 23.1 / 0.509 | 0.360 |
+| ImplicitVol (n=3) | 36.9 / 0.944 | 36.9 / 0.934 | 23.7 / 0.528 | 0.383 |
 
 **Memorisation, not interpolation.** With 0.6 mm slices in every family, the orthogonal test
 planes sample exactly the fitted lattice. ImplicitVol scores 35.7 dB on a fitted plane and
 25.0 dB on a plane 0.3 mm away (263L); shifting the whole test sweep by half a slice
-(`data=trusted_paper_protocol_offlattice`) drops it from 0.93 to 0.51 SSIM on both kidneys, and
-its 1 mm volume reaches only 0.36 SSIM against the source. Compounding and Ultra-NeRF are
+(`data=trusted_paper_protocol_offlattice`) drops it from 0.93 to 0.53 SSIM on all three kidneys,
+and its 1 mm volume reaches only 0.38 SSIM against the source. Compounding and Ultra-NeRF are
 indifferent to the shift. So our on-lattice ImplicitVol (0.93) is at or above the published
 0.685/0.960, but the published protocol cannot tell storage from reconstruction; the
 off-lattice column and the 3D SSIM are the honest numbers, and they put ImplicitVol below
@@ -132,7 +132,7 @@ and the absent coronal family.
 
 ## Not yet in this table
 
-- ImplicitVol test split (6 of 8 kidneys) and paper-protocol kidney 711L: running.
+- ImplicitVol test split (6 of 8 kidneys): running.
 - UltraGauss rows (from-paper implementation) at t = 5 min, t = 20 min and budget end.
 - Ultra-NeRF with the paper's 0.9 SSIM + 0.1 L2 loss (ablation; adaptation uses MSE).
 - Tanish's coverage benchmark on the resliced sweeps.
