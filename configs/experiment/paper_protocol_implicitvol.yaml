@@ -16,6 +16,6 @@ device: cuda
 recon:
   steps_per_epoch: 1000
 trainer:
-  max_epochs: 100
+  max_epochs: 200              # 206L ImplicitVol sweep only reached its plateau (33 dB, 0.87 SSIM) after ~170k steps
   max_steps: -1
   precision: 32-true
