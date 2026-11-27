@@ -42,6 +42,7 @@ evaluation. It rejects real datasets; real evaluation references cannot be reuse
 | `geometry/` | NumPy/PyTorch transforms, plane sampling, evaluation-only reference resampling |
 | `recon/base.py`, `recon/compounding.py` | Shared reconstruction contract and known-pose compounding |
 | `recon/studio.py`, `studio_core.py`, `training/recon_module.py` | Adapted per-case neural ultrasound optimization and native model rendering; labelled display-volume surrogate |
+| `recon/implicitvol.py`, `implicitvol_core.py`, `training/implicitvol_module.py`, `training/percase.py` | Adapted ImplicitVol implicit volume on known poses (optional delta pose refinement); shared per-case Lightning fit helper |
 | `seg/base.py`, `seg/threshold.py` | Shared label contract and binary threshold baseline |
 | `training/`, `seg/dynunet.py` | Verified adapted Lightning/MONAI training, checkpoints and sliding-window inference |
 | `eval/` | Metric definitions, withheld-frame protocol and strict JSON reports |

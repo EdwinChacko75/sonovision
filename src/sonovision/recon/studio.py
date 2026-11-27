@@ -11,9 +11,6 @@ from typing import Any
 import lightning.pytorch as pl
 import numpy as np
 import torch
-from hydra.utils import instantiate
-from lightning.pytorch.callbacks import ModelCheckpoint
-from lightning.pytorch.loggers import TensorBoardLogger
 
 from sonovision.data.io import write_json
 from sonovision.data.types import Sweep, VolumeGrid
@@ -21,6 +18,7 @@ from sonovision.eval.protocols import split_withheld
 from sonovision.recon.base import IntegrationStatus, MethodInfo, ReconstructionResult, Reconstructor
 from sonovision.recon.compounding import CompoundingReconstructor
 from sonovision.recon.studio_core import SOURCE_HASHES, SOURCE_REVISION, SOURCE_URL
+from sonovision.training.percase import fit_per_case
 from sonovision.training.recon_module import ReconstructionDataModule, StudioModule
 
 
@@ -140,61 +138,7 @@ class StudioReconstructor(Reconstructor):
             if self.diagnostics:
                 module.diagnostics_dir = destination / "diagnostics"
             data = ReconstructionDataModule(training, validation, self.steps_per_epoch, self.seed)
-            options = dict(
-                self.trainer_options
-                or {
-                    "_target_": "lightning.pytorch.Trainer",
-                    "accelerator": "cpu",
-                    "max_epochs": 1,
-                    "max_steps": -1,
-                    "devices": 1,
-                    "enable_progress_bar": False,
-                    "log_every_n_steps": 1,
-                }
-            )
-            for key in ("logger", "callbacks", "default_root_dir", "enable_checkpointing"):
-                options.pop(key, None)
-            if self.resume_from is not None and options.get("max_steps", -1) != -1:
-                raise ValueError("Resume supports epoch-bounded runs only; set trainer.max_steps=-1")
-            # Saving one unmonitored epoch checkpoint forces an actual epoch-boundary
-            # save. save_top_k=0 defers last until train-end in current Lightning,
-            # after current_epoch advances, which skips an epoch when resuming.
-            checkpoint = ModelCheckpoint(
-                dirpath=destination, save_last=True, save_top_k=1, save_on_train_epoch_end=True
-            )
-            trainer: pl.Trainer = instantiate(
-                options,
-                logger=TensorBoardLogger(str(destination), name="tb"),
-                callbacks=[checkpoint],
-                default_root_dir=str(destination),
-                enable_checkpointing=True,
-                num_sanity_val_steps=0,
-            )
-            training_device = trainer.strategy.root_device
-            if training_device.type == "cuda":
-                torch.cuda.reset_peak_memory_stats(training_device)
-            trainer.fit(module, datamodule=data, ckpt_path=self.resume_from)
-            if trainer.global_step < 1:
-                raise RuntimeError("Reconstruction fit completed without any optimizer steps")
-            # Use the epoch-boundary checkpoint. Saving again after fit has advanced
-            # current_epoch would cause Lightning resume to skip the next epoch.
-            path = Path(checkpoint.last_model_path)
-            if not path.is_file():
-                raise RuntimeError("Lightning did not save the required last checkpoint")
-            write_json(
-                destination / "training.json",
-                {
-                    "global_step": trainer.global_step,
-                    "sampled_training_frame_ids": module.sampled_training_frame_ids,
-                    "metrics": {k: float(v.detach().cpu()) for k, v in trainer.callback_metrics.items()},
-                    "training_device": str(training_device),
-                    "gpu_name": torch.cuda.get_device_name(training_device) if training_device.type == "cuda" else None,
-                    "checkpoint": str(path),
-                    "peak_cuda_allocated_bytes": torch.cuda.max_memory_allocated(training_device)
-                    if training_device.type == "cuda"
-                    else None,
-                },
-            )
+            path = fit_per_case(module, data, self.trainer_options, destination, resume_from=self.resume_from)
         device = ("cuda" if torch.cuda.is_available() else "cpu") if self.device == "auto" else self.device
         module.to(torch.device(device)).eval()
 

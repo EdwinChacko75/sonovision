@@ -1,0 +1,26 @@
+ImplicitVol: Sensorless 3D Ultrasound Reconstruction with Deep Implicit Representation
+Pak-Hei Yeung, Linde Hesse, Moska Aliasi, Monique Haak, Weidi Xie, Ana I. L. Namburete et al.
+arXiv:2109.12108 (2021); Medical Image Analysis 2024, doi:10.1016/j.media.2024.103147
+
+Official code: https://github.com/pakheiyeung/ImplicitVol
+Pinned revision: 996f6ea5a4c818b150333890c2db9feb6346e2f6 ("Upload codes", 2023-10-06)
+SHA-256 of the adapted source files at that revision:
+  model.py    43e77e38ba6a4f3c25924851a2efb1deb7ea583ad145fccb765c396b34d6cedc
+  ssim.py     d8a804edfd3a1af4436359ce69144f2d264ad014828ea5685eebd7a7173de5ea
+  train.py    76c57af8d020c5c8d644e2cd7e820328a3919566e0e6b4c726f101b6f257648d
+  dataset.py  16c1d6d21d885989a4f9395276565cb67f0feed5e265f9b35138b0f28d9ae2eb
+
+Permission
+----------
+The upstream repository carries no licence file. On 2026-11-26 the authors granted the
+SonoVision capstone team (via Edwin Chacko, private correspondence) permission to use, adapt
+and copy their code into this repository for the project's educational, non-commercial
+research use. That permission covers the adapted components in
+src/sonovision/recon/implicitvol_core.py (positional encoding, SIREN layers and field, pose
+parametrisation, SSIM loss) and the training recipe mirrored in
+src/sonovision/training/implicitvol_module.py. It does not make the code open source: do not
+redistribute these files outside the project without the authors' consent, and cite the paper.
+
+ssim.py upstream derives from Po-Hsun Su's pytorch-ssim (https://github.com/Po-Hsun-Su/pytorch-ssim, MIT).
+model.py upstream derives encode_position/LearnPose/OfficialNerf from nerfmm
+(https://github.com/ActiveVisionLab/nerfmm, MIT) and the SIREN layers from Sitzmann et al. (2020).

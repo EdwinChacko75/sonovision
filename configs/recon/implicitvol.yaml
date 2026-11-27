@@ -1,0 +1,28 @@
+# Adapted ImplicitVol (996f6ea, with the authors' permission): per-case SIREN implicit volume on
+# known poses. NOT the sensorless pipeline (no PlaneInVol pose prediction); optional delta refinement.
+_target_: sonovision.recon.implicitvol.ImplicitVolReconstructor
+_recursive_: false
+output_dir: ${hydra:runtime.output_dir}/reconstruction_training
+model:
+  levels: 10                 # positional-encoding bands (upstream 10 -> 63 input channels)
+  width: 128                 # SIREN hidden width (upstream D=128)
+  learning_rate: 0.001       # upstream Adam 1e-3
+  loss: ssim                 # upstream: negative SSIM, window 5 (mse available for ablation)
+  ssim_window: 5
+  decay_gamma: 0.9954        # upstream MultiStepLR every 10 epochs of 128 frames
+  decay_every_steps: 1280
+  refine_poses: false        # true: per-frame delta pose refinement (upstream LearnPose, trainable)
+  pose_learning_rate: 0.001
+  pose_decay_gamma: 0.9      # upstream every 100 epochs of 128 frames
+  pose_decay_every_steps: 12800
+  point_chunk: 65536
+trainer: ${trainer}
+steps_per_epoch: 8
+validation_fraction: 0.125
+validation_seed: 1
+seed: ${seed}
+checkpoint_path: null
+resume_from: null
+device: ${device}
+grid_spacing_xyz: [1.0, 1.0, 1.0]
+grid_margin_mm: 2.0

@@ -31,6 +31,7 @@ class FrameDataset(Dataset):
             rng = np.random.default_rng(np.random.SeedSequence([self.seed, self.epoch, index]))
             selected = int(rng.integers(len(self.sweep)))
         return {
+            "index": torch.tensor(selected),
             "image": torch.from_numpy(self.sweep.images[selected].copy()),
             "pose": torch.tensor(self.sweep.poses[selected], dtype=torch.float32),
             "frame_id": self.sweep.frame_ids[selected] if self.sweep.frame_ids is not None else str(selected),

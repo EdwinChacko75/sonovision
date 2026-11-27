@@ -14,7 +14,7 @@ medical imaging libraries and PyVista/VTK.
 | --- | --- |
 | **Implemented and software-verified** | Known-pose compounding; adapted UltraNeRF-Studio neural-field training/inference; coverage; generated phantoms and pinned simulated liver adapter; physical I/O; threshold segmentation; metrics; Lightning DynUNet training; viewer, error galleries and exports. |
 | **Implemented, scientifically unvalidated** | Reconstruction/segmentation accuracy and viewer anatomy. Execution is tested on generated phantoms and one external simulated liver case; useful learned segmentation and real anatomical validity have not been established. |
-| **Unimplemented research methods** | UltraGauss, ImplicitVol, faithful original Ultra-NeRF, MedSAM2 and official 3D nnU-Net. The Studio adaptation is a separate supported method. |
+| **Unimplemented research methods** | UltraGauss, faithful original Ultra-NeRF and official 3D nnU-Net. The Studio (Ultra-NeRF) and ImplicitVol adaptations and the faithful MedSAM2 integration are separate supported methods. |
 | **Blocked real-data integrations** | Source-specific adapters need permitted, complete data and verified poses, spacing/calibration, subject identities and reference registration. Real-data training additionally needs a separate authorized supervision protocol. |
 
 Compounding is a conventional fixed-kernel splatting baseline: choosing Gaussian weights does
@@ -201,7 +201,11 @@ see [compute](docs/compute.md).
 `sonovision-reconstruct +experiment=ultranerf_studio_smoke`. It uses images/poses, not organ masks.
 The smoke performs eight full-frame draws; model-rendered evaluation and a labelled display
 surrogate are exported separately. See [reconstruction training](docs/reconstruction_training.md)
-for CPU/GPU commands, resume, source parity and important renderer limitations.
+for CPU/GPU commands, resume, source parity and important renderer limitations. The adapted
+ImplicitVol implicit volume (known poses, optional delta pose refinement) runs the same way with
+`sonovision-evaluate +experiment=implicitvol_smoke split=test`; on TRUSTED use
+`+experiment=trusted_implicitvol` (published model, locked protocol). Both neural reconstructors
+fit one model per subject, so their fit time is the method's inference cost.
 
 **Segmentation:** `sonovision-train` trains the adapted DynUNet on labelled generated phantoms:
 

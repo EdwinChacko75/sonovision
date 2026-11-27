@@ -1,0 +1,18 @@
+# @package _global_
+# CPU smoke for the adapted ImplicitVol reconstructor on the tiny synthetic dataset.
+defaults:
+  - override /data: synthetic_tiny
+  - override /recon: implicitvol
+  - override /trainer: cpu
+experiment_name: implicitvol_smoke
+device: cpu
+recon:
+  model:
+    levels: 4
+    width: 16
+  steps_per_epoch: 8
+  grid_spacing_xyz: [3.2, 3.2, 3.2]
+trainer:
+  max_epochs: 1
+  max_steps: -1
+withheld_fraction: 0.2

@@ -1,0 +1,18 @@
+# @package _global_
+# Adapted ImplicitVol on TRUSTED kidneys under the locked protocol (docs/evaluation.md): same resliced
+# sweeps, 10% withheld frames, 1 mm grid. Published model (10 bands, width 128, SSIM-5 loss, Adam 1e-3
+# with the upstream decays) on KNOWN poses. Per-subject optimisation: fit time is the O4 cost.
+# Budget (steps_per_epoch x max_epochs) comes from the one-kidney convergence sweep, as for Ultra-NeRF.
+defaults:
+  - override /data: trusted
+  - override /recon: implicitvol
+  - override /trainer: gpu
+experiment_name: trusted_implicitvol
+device: cuda
+recon:
+  steps_per_epoch: 1000
+trainer:
+  max_epochs: 50
+  max_steps: -1
+  precision: 32-true
+withheld_fraction: 0.1
