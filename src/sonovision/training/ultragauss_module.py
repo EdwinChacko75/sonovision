@@ -169,16 +169,41 @@ class UltraGaussModule(pl.LightningModule):
         return self.render_plane(pose_mm, tuple(self.hparams["shape_hw"]), tuple(self.hparams["spacing_rc"]))
 
     @torch.no_grad()
-    def evaluate_grid(self, grid: VolumeGrid) -> np.ndarray:
-        """Mixture colour at every voxel centre, slice by slice, without shadow (no probe direction exists)."""
-        depth, height, width = grid.shape_zyx
-        sx, sy, _ = grid.spacing_xyz
-        slices = []
-        for k in range(depth):
-            origin = grid.index_to_world(np.array([0.0, 0.0, float(k)]))
-            pose = torch.as_tensor(make_pose(grid.direction, origin), dtype=torch.float32)
-            slices.append(self.render_plane(pose, (height, width), (sy, sx), shadow=False).cpu().numpy())
-        return np.stack(slices).astype(np.float32)
+    def evaluate_grid(self, grid: VolumeGrid, beam_axis: tuple[int, int] | None = None) -> np.ndarray:
+        """Mixture colour (Eq 7) at every voxel centre, rendered one grid plane at a time.
+
+        ``beam_axis = (axis, sign)`` names the grid axis (0 = x, 1 = y, 2 = z in index order) and
+        direction along which the Beer-Lambert shadow (Eq 15) integrates, with ``delta`` = 1 / (voxels
+        along that axis) exactly as a frame uses 1 / H. ``None`` renders without shadow. The paper only
+        ever renders planes, and the colour/attenuation split it learns is identifiable only through
+        the shadowed render, so a volume meant to be compared with the frames needs the shadow.
+        """
+        shape = tuple(int(n) for n in grid.shape_zyx[::-1])  # (nx, ny, nz)
+        spacing = tuple(float(s) for s in grid.spacing_xyz)
+        direction = np.asarray(grid.direction, dtype=np.float64)
+        if beam_axis is None:
+            axis, sign = 1, 1  # rows along +y: the plain z-slices, shadow off
+        else:
+            axis, sign = int(beam_axis[0]), int(np.sign(beam_axis[1]))
+            if axis not in (0, 1, 2) or sign == 0:
+                raise ValueError("beam_axis must be (axis in {0, 1, 2}, nonzero sign)")
+        col_axis, normal_axis = (a for a in (0, 1, 2) if a != axis)
+        u, v = direction[:, col_axis], sign * direction[:, axis]
+        rotation = np.stack([u, v, np.cross(u, v)], axis=1)
+        out = np.empty(shape, dtype=np.float32)
+        for k in range(shape[normal_axis]):
+            ijk = np.zeros(3)
+            ijk[normal_axis], ijk[axis] = k, 0 if sign > 0 else shape[axis] - 1
+            pose = torch.as_tensor(make_pose(rotation, grid.index_to_world(ijk)), dtype=torch.float32)
+            image = self.render_plane(
+                pose, (shape[axis], shape[col_axis]), (spacing[axis], spacing[col_axis]), shadow=beam_axis is not None
+            )
+            if sign < 0:
+                image = image.flip(0)
+            index: list[int | slice] = [slice(None)] * 3
+            index[normal_axis] = k
+            out[tuple(index)] = (image if axis < col_axis else image.T).cpu().numpy()
+        return out.transpose(2, 1, 0)
 
     # ------------------------------------------------------------------ training
 

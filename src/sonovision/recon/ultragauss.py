@@ -33,6 +33,27 @@ def _plain(value: Any) -> Any:
     return value
 
 
+def dominant_beam_axis(
+    poses: np.ndarray, grid: VolumeGrid, tolerance_deg: float
+) -> tuple[tuple[int, int], float] | None:
+    """Grid axis ``(index, sign)`` nearest the frames' mean beam direction, with the angle between them.
+
+    ``None`` when the beams cancel (no dominant direction) or the nearest grid axis is further than
+    ``tolerance_deg`` away: the volume export then renders without shadow.
+    """
+    beams = np.asarray(poses, dtype=np.float64)[:, :3, 1]  # column 1 of a pose is the row (beam) axis
+    mean = beams.mean(axis=0)
+    norm = float(np.linalg.norm(mean))
+    if norm < 0.5:
+        return None
+    cosines = (mean / norm) @ np.asarray(grid.direction, dtype=np.float64)
+    axis = int(np.argmax(np.abs(cosines)))
+    angle = float(np.degrees(np.arccos(min(1.0, abs(float(cosines[axis]))))))
+    if angle > tolerance_deg:
+        return None
+    return (axis, 1 if cosines[axis] >= 0 else -1), angle
+
+
 PAPER_UNSPECIFIED = [
     "loss function (3DGS default L1 + 0.2 D-SSIM used)",
     "densification thresholds and schedule (3DGS defaults except a recalibrated gradient threshold and no periodic "
@@ -45,6 +66,11 @@ PAPER_UNSPECIFIED = [
     "of the acquisition extent, which keeps Gaussians from growing to whole-frame size and makes the 3DGS size prune "
     "a no-op",
     "iteration semantics (one frame per step, drawn with replacement; wall-clock recorded as the paper reports)",
+    "3D volume export (the paper only renders planes): mixture colour at voxel centres with the Beer-Lambert shadow "
+    "integrated along the fitting frames' mean beam direction when that lies along a grid axis (volume_shadow: "
+    "auto). The learned colour/attenuation split is identifiable only through the shadowed render: on TRUSTED 263L "
+    "the fitted frames score 37.8 dB with the shadow and 11.5 dB without, and the unshadowed colour volume scores "
+    "8.5 dB / 0.44 SSIM against the source volume versus 23.0 dB / 0.85 shadowed",
 ]
 
 
@@ -74,10 +100,15 @@ class UltraGaussReconstructor(Reconstructor):
         device: str = "auto",
         grid_spacing_xyz: tuple[float, float, float] = (1, 1, 1),
         grid_margin_mm: float = 2,
+        volume_shadow: str = "auto",
+        beam_axis_tolerance_deg: float = 5.0,
     ) -> None:
         super().__init__(grid_spacing_xyz, grid_margin_mm)
         if steps_per_epoch < 1 or not 0 < validation_fraction < 1:
             raise ValueError("positive steps_per_epoch and validation fraction in (0,1) required")
+        if volume_shadow not in {"auto", "off"} or not 0 <= beam_axis_tolerance_deg <= 90:
+            raise ValueError("volume_shadow must be 'auto' or 'off' and the beam-axis tolerance within [0, 90] degrees")
+        self.volume_shadow, self.beam_axis_tolerance_deg = volume_shadow, float(beam_axis_tolerance_deg)
         if checkpoint_path is not None and resume_from is not None:
             raise ValueError("Choose checkpoint inference or training resume, not both")
         self.output_dir, self.model, self.trainer_options = Path(output_dir), dict(model or {}), trainer
@@ -122,6 +153,23 @@ class UltraGaussReconstructor(Reconstructor):
         box_upper = [float(v) for v in (high - np.asarray(centre_mm)) / scale_mm]
         destination = self.output_dir / sweep.subject_id
         destination.mkdir(parents=True, exist_ok=True)
+        beam = (
+            dominant_beam_axis(training.poses, grid, self.beam_axis_tolerance_deg)
+            if self.volume_shadow == "auto"
+            else None
+        )
+        if beam is None:
+            volume_semantics = (
+                "mixture colour (Eq 7) at voxel centres without shadow (volume_shadow off or no dominant beam "
+                "direction along a grid axis); the Gaussian set is the reconstruction"
+            )
+        else:
+            (axis, sign), angle = beam
+            volume_semantics = (
+                f"mixture colour (Eq 7) at voxel centres with the Beer-Lambert shadow (Eq 15) integrated along the "
+                f"grid {'-' if sign < 0 else '+'}{'xyz'[axis]} axis, the fitting frames' mean beam direction "
+                f"({angle:.1f} deg away); the Gaussian set is the reconstruction"
+            )
         membership = {
             "subject_id": sweep.subject_id,
             "synthetic": sweep.metadata.get("synthetic", False),
@@ -140,9 +188,10 @@ class UltraGaussReconstructor(Reconstructor):
             "sampling": "full-frame draws WITH replacement; epoch length is configured draws, not a full dataset pass",
             "steps_per_epoch": self.steps_per_epoch,
             "snapshot_minutes": self.snapshot_minutes,
-            "volume_semantics": (
-                "mixture colour (Eq 7) at voxel centres without shadow; the Gaussian set is the reconstruction"
-            ),
+            "volume_semantics": volume_semantics,
+            "volume_shadow": self.volume_shadow,
+            "volume_beam_axis": None if beam is None else list(beam[0]),
+            "volume_beam_angle_deg": None if beam is None else beam[1],
             "paper_unspecified": PAPER_UNSPECIFIED,
             "deviations": [
                 "pure PyTorch (pixel, Gaussian)-pair rasterisation with autograd instead of custom CUDA kernels",
@@ -196,7 +245,7 @@ class UltraGaussReconstructor(Reconstructor):
             pose_tensor = torch.as_tensor(pose, dtype=torch.float32, device=module.device)
             return module.render_plane(pose_tensor, shape_hw, spacing_rc).cpu().numpy().astype(np.float32)
 
-        values = module.evaluate_grid(grid)
+        values = module.evaluate_grid(grid, beam_axis=None if beam is None else beam[0])
         clipped = int(((values < 0) | (values > 1)).sum())
         with Path(path).open("rb") as stream:
             checkpoint_hash = hashlib.file_digest(stream, "sha256").hexdigest()

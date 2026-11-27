@@ -376,7 +376,7 @@ from dataclasses import replace  # noqa: E402
 from sonovision.data.types import Sweep  # noqa: E402
 from sonovision.geometry.transforms import grid_from_sweep, make_pose, rotation_matrix  # noqa: E402
 from sonovision.recon.base import IntegrationStatus  # noqa: E402
-from sonovision.recon.ultragauss import UltraGaussReconstructor  # noqa: E402
+from sonovision.recon.ultragauss import UltraGaussReconstructor, dominant_beam_axis  # noqa: E402
 from sonovision.training.ultragauss_module import UltraGaussModule, WallClockSnapshot  # noqa: E402
 
 
@@ -452,6 +452,62 @@ def test_grid_evaluation_equals_rendering_voxel_centres_without_shadow():
     np.testing.assert_allclose(plane.all_points().numpy() * 10.0, centres.numpy(), atol=1e-4)
 
 
+def test_grid_evaluation_with_a_beam_axis_applies_the_shadow_along_that_axis():
+    # A near-unit chi-square cutoff makes every box cover the plane, so the mixture at a voxel centre no longer
+    # depends on which plane orientation rendered it and the shadow is the only difference.
+    module = _module(chi2_p=0.9999999)
+    grid = grid_from_sweep(_sweep(), (2, 2, 2), margin_mm=2)
+    unshadowed = module.evaluate_grid(grid)
+    depth, height, width = grid.shape_zyx
+    alpha = np.stack(
+        [
+            module.render(
+                torch.as_tensor(
+                    make_pose(grid.direction, grid.index_to_world(np.array([0.0, 0.0, float(k)]))), dtype=torch.float32
+                ),
+                (height, width),
+                (grid.spacing_xyz[1], grid.spacing_xyz[0]),
+                shadow=False,
+            )
+            .alpha_hat.detach()
+            .numpy()
+            for k in range(depth)
+        ]
+    )
+    for axis in (0, 1, 2):
+        for sign in (1, -1):
+            shadowed = module.evaluate_grid(grid, beam_axis=(axis, sign))
+            array_axis = 2 - axis  # grid axes are x, y, z; the array is z, y, x
+            ordered = np.flip(alpha, array_axis) if sign < 0 else alpha
+            transmittance = np.exp(-np.cumsum(ordered / alpha.shape[array_axis], axis=array_axis))
+            if sign < 0:
+                transmittance = np.flip(transmittance, array_axis)
+            assert shadowed.shape == unshadowed.shape
+            np.testing.assert_allclose(shadowed, unshadowed * transmittance, atol=1e-5)
+            assert not np.allclose(shadowed, unshadowed)
+    with pytest.raises(ValueError):
+        module.evaluate_grid(grid, beam_axis=(3, 1))
+
+
+def test_dominant_beam_axis_snaps_to_the_nearest_grid_axis_within_tolerance():
+    grid = grid_from_sweep(_sweep(), (2, 2, 2), margin_mm=2)
+
+    def poses(rotation):
+        return np.stack([make_pose(rotation, [0.0, 0.0, 2.0 * i]) for i in range(4)])
+
+    assert dominant_beam_axis(_sweep().poses, grid, 5.0) == ((1, 1), 0.0)  # beams along +y
+    (axis, sign), angle = dominant_beam_axis(poses(rotation_matrix("z", math.radians(3))), grid, 5.0)
+    assert (axis, sign) == (1, 1) and angle == pytest.approx(3.0, abs=1e-6)
+    assert dominant_beam_axis(poses(rotation_matrix("z", math.radians(10))), grid, 5.0) is None
+    assert dominant_beam_axis(poses(rotation_matrix("z", math.radians(90))), grid, 5.0)[0] == (0, -1)
+    assert dominant_beam_axis(poses(rotation_matrix("x", math.radians(90))), grid, 5.0)[0] == (2, 1)
+    opposing = np.concatenate([poses(np.eye(3)), poses(rotation_matrix("z", math.pi))])
+    assert dominant_beam_axis(opposing, grid, 5.0) is None
+    for bad in ({"volume_shadow": "on"}, {"beam_axis_tolerance_deg": -1.0}):
+        with pytest.raises(ValueError):
+            UltraGaussReconstructor("unused", **bad)
+
+
 def test_fit_densifies_renders_natively_reloads_with_new_count_and_guards_inputs(tmp_path):
     sweep = _sweep()
     adapter = _adapter(tmp_path / "fit")
@@ -468,6 +524,21 @@ def test_fit_densifies_renders_natively_reloads_with_new_count_and_guards_inputs
     assert rendered.shape == sweep.frame_shape_hw and np.isfinite(rendered).all()
     membership = json.loads((tmp_path / "fit" / "fixture" / "membership.json").read_text())
     assert membership["fitting_frame_ids"] == training.frame_ids and membership["paper_unspecified"]
+    # The fixture's beams run along +y, so the exported volume carries the shadow along the grid y axis.
+    assert membership["volume_beam_axis"] == [1, 1] and membership["volume_beam_angle_deg"] == 0.0
+    assert "shadow (Eq 15) integrated along the grid +y axis" in result.volume.metadata["volume_semantics"]
+    plain = UltraGaussReconstructor(
+        tmp_path / "plain",
+        model=adapter.model,
+        trainer=adapter.trainer_options,
+        validation_fraction=0.25,
+        device="cpu",
+        grid_spacing_xyz=(2, 2, 2),
+        checkpoint_path=result.extras["checkpoint_path"],
+        volume_shadow="off",
+    ).fit(sweep)
+    assert plain.extras["volume_beam_axis"] is None and "without shadow" in plain.volume.metadata["volume_semantics"]
+    assert not np.allclose(plain.volume.array, result.volume.array)
     assert "reference_should_not_flow" not in json.dumps(membership)
     events = json.loads((tmp_path / "fit" / "fixture" / "density_events.json").read_text())
     assert events["n_gaussians"] == result.extras["n_gaussians"]

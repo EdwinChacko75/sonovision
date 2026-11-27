@@ -57,3 +57,9 @@ snapshot_minutes: []         # e.g. [5, 20]: save checkpoints at the paper's rep
 device: ${device}
 grid_spacing_xyz: [1.0, 1.0, 1.0]
 grid_margin_mm: 2.0
+volume_shadow: auto          # paper-unspecified (the paper renders planes only). auto: the exported volume applies the
+                             # Beer-Lambert shadow along the fitting frames' mean beam direction when it lies along a
+                             # grid axis; off: plain mixture colour. The learned colour/attenuation split is only
+                             # identifiable through the shadowed render (263L fitted frames: 37.8 dB with shadow,
+                             # 11.5 dB without; volume vs source 23.0 dB / 0.85 shadowed, 8.5 dB / 0.44 unshadowed)
+beam_axis_tolerance_deg: 5.0 # auto falls back to off when the mean beam is further than this from every grid axis
