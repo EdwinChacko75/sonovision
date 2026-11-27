@@ -197,7 +197,8 @@ sonovision-results threshold=outputs/run-a medsam2=outputs/run-b \
 ```
 
 Larger runs use one shared GPU instance on AWS, started and stopped per session:
-see [compute](docs/compute.md).
+see [compute](docs/compute.md) for the reference card and the
+[AWS walkthrough](docs/aws_walkthrough.md) for a from-zero setup guide.
 
 ## Training smoke and checkpoint inference
 
