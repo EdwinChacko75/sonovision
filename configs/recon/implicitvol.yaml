@@ -1,4 +1,4 @@
-# Adapted ImplicitVol (996f6ea, with the authors' permission): per-case SIREN implicit volume on
+# Adapted ImplicitVol (996f6ea): per-case SIREN implicit volume on
 # known poses. NOT the sensorless pipeline (no PlaneInVol pose prediction); optional delta refinement.
 _target_: sonovision.recon.implicitvol.ImplicitVolReconstructor
 _recursive_: false

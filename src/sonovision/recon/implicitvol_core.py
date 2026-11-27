@@ -1,8 +1,8 @@
 """Adapted components from ImplicitVol (pakheiyeung/ImplicitVol, revision 996f6ea).
 
 Derived from model.py (encode_position, Sine, SirenLayer, OfficialNerf_siren, LearnPose,
-eulerAnglesToRotationMatrix_torch) and ssim.py (Gaussian-window SSIM) with the authors'
-permission; see recon/licenses/implicitvol.txt for provenance and terms. The upstream code is
+eulerAnglesToRotationMatrix_torch) and ssim.py (Gaussian-window SSIM); see
+recon/licenses/implicitvol.txt for provenance. The upstream code is
 kept as written where it defines the method (encoding, network, loss); SonoVision adds the
 physical-coordinate normalisation and a *delta* pose parametrisation on top of known poses.
 """

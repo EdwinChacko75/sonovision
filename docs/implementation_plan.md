@@ -27,7 +27,7 @@ its original audit sections intentionally preserve the earlier repository state.
   Lightning optimization, separate frame validation, checkpoint inference/epoch resume, small-input
   upstream map/gradient parity and explicit display-surrogate volume semantics. This does not
   fulfill faithful original Ultra-NeRF reproduction.
-- Adapted ImplicitVol per-case implicit volume (authors' permission, pinned `996f6ea`): upstream
+- Adapted ImplicitVol per-case implicit volume (pinned `996f6ea`): upstream
   SIREN/encoding/SSIM loss/schedule on known poses, optional per-frame delta pose refinement,
   native plane rendering, checkpoint inference/resume; not the sensorless PlaneInVol pipeline.
 

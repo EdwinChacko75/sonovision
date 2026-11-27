@@ -43,7 +43,7 @@ class ImplicitVolReconstructor(Reconstructor):
         IntegrationStatus.ADAPTED,
         "ImplicitVol (Yeung et al. 2021/2024), revision 996f6ea, known-pose adaptation",
         SOURCE_URL,
-        "Upstream SIREN field, encoding, SSIM loss and schedule with the authors' permission; "
+        "Upstream SIREN field, encoding, SSIM loss and schedule; "
         "coordinates are physical mm normalised by the fitting bounding box; poses are known "
         "(optional per-frame delta refinement) instead of PlaneInVol predictions. Not sensorless.",
     )
