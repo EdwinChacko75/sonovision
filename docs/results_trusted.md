@@ -133,6 +133,11 @@ other agent's run (`outputs/trusted-implicitvol-test`); the UltraGauss runs are 
 table above is `sonovision-results` over the four run directories with `--split <run>/splits.json:test`
 (UltraGauss stages collected as `<subject>` symlinks under `outputs/tables/ultragauss-100k-<stage>`);
 its `reconstruction_fit_seconds` for the snapshot stages is checkpoint-load time, not the budget.
+`scripts/plot_reconstruction_accuracy.py` draws this table as a figure (per-kidney dots and means for
+PSNR and SSIM, the UltraGauss wall-clock curve against the compounding mean, and one withheld plane
+of 263L as measured and as each method rendered it, with error maps); every run now writes the
+renders it was scored on to `withheld_rendered.npz`. The PNG stays under `outputs/figures/` (TRUSTED
+frames are not redistributable), the script and numbers are in Git.
 
 ### Paper-style protocol (UltraGauss "Dataset A" geometry; 3 kidneys: 263L, 443R, 711L)
 
