@@ -101,6 +101,35 @@ def test_epsilon_caps_the_extent_and_keeps_the_triangular_identities():
     torch.testing.assert_close(epsilon_free.factor(), epsilon_free.lower())
 
 
+def test_rank_one_updates_match_a_float64_cholesky():
+    from sonovision.recon.ultragauss_core import add_scaled_identity_to_factor
+
+    for dtype, tol in ((torch.float64, 1e-9), (torch.float32, 1e-4)):
+        store = _store(60, seed=5, dtype=dtype, l_init=(0.5, 6.0))
+        lower = store.lower()
+        factor = add_scaled_identity_to_factor(lower, 2.5)
+        wide = lower.double()
+        reference = torch.linalg.cholesky(wide @ wide.transpose(1, 2) + 2.5 * torch.eye(3, dtype=torch.float64))
+        assert torch.all(torch.triu(factor, diagonal=1) == 0)
+        torch.testing.assert_close(factor.double(), reference, rtol=tol, atol=tol)
+        torch.testing.assert_close(add_scaled_identity_to_factor(lower, 0.0), lower)
+    # Thin Gaussians in float32: a float32 Cholesky of L L^T + eps I fails here; the updates must not.
+    store = _store(8, dtype=torch.float32, epsilon=25.0)
+    with torch.no_grad():
+        store.l_raw[:, :3] = 0.0
+        store.l_raw[:, 3:] = 1.0e4
+    lower = store.lower()
+    factor = add_scaled_identity_to_factor(lower, 25.0)
+    wide = lower.double()
+    reference = torch.linalg.cholesky(wide @ wide.transpose(1, 2) + 25.0 * torch.eye(3, dtype=torch.float64))
+    assert torch.isfinite(factor).all()
+    torch.testing.assert_close(factor.double(), reference, rtol=2e-3, atol=1e-2)
+    # Caching inside a render returns the same tensor and clears afterwards.
+    with store.cached_factor() as cached:
+        assert store.factor() is cached
+    assert store.factor() is not cached
+
+
 def test_epsilon_factor_survives_thin_gaussians_in_float32():
     # Entries of L near 1e4 make L L^T + eps I numerically singular in float32 (1e8 + 25 rounds to 1e8),
     # which is what a fit hit after 11k steps; the factor must still exist and respect the cap.

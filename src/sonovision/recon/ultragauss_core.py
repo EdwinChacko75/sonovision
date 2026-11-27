@@ -20,7 +20,8 @@ unit cube), which is the frame in which the paper's initialisation ``L_ij ~ U[4,
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import torch
@@ -95,6 +96,34 @@ class PlaneFrame:
 # ----------------------------------------------------------------------------- Gaussians
 
 
+def add_scaled_identity_to_factor(lower: torch.Tensor, epsilon: float) -> torch.Tensor:
+    """Lower-triangular ``C`` with ``C C^T = L L^T + epsilon I`` for ``L [N,3,3]`` lower-triangular.
+
+    Three rank-one Cholesky updates by ``sqrt(epsilon) e_k`` (Gill, Golub, Murray and Saunders, 1974)
+    in elementwise float arithmetic: never forms ``L L^T``, so the ``epsilon`` term is not lost when
+    entries of ``L`` reach 1e4 (a float32 Cholesky of ``L L^T + epsilon I`` fails there), and autograd
+    sees only elementwise operations.
+    """
+    if epsilon < 0:
+        raise ValueError("epsilon must be non-negative")
+    root = math.sqrt(epsilon)
+    l = [[lower[:, i, j] for j in range(3)] for i in range(3)]
+    zero = torch.zeros_like(l[0][0])
+    for k in range(3):
+        x = [zero, zero, zero]
+        x[k] = torch.full_like(zero, root)
+        for j in range(3):
+            r = torch.sqrt(l[j][j] ** 2 + x[j] ** 2)
+            c, s = r / l[j][j], x[j] / l[j][j]
+            l[j][j] = r
+            for i in range(j + 1, 3):
+                old_lij = l[i][j]
+                l[i][j] = (old_lij + s * x[i]) / c
+                x[i] = (x[i] - s * old_lij) / c
+    rows = [torch.stack([l[i][j] if j <= i else zero for j in range(3)], dim=-1) for i in range(3)]
+    return torch.stack(rows, dim=-2)
+
+
 class GaussianStore(nn.Module):
     """Learnable Gaussian set (Eq 10-11): ``mu [N,3]``, ``l_raw [N,6]``, ``c_raw [N]``, ``a_raw [N]``.
 
@@ -122,6 +151,7 @@ class GaussianStore(nn.Module):
             raise ValueError("beta must be positive (Eq 11) and epsilon non-negative (Sec 4.6)")
         self.beta = float(beta)
         self.epsilon = float(epsilon)
+        self._factor_cache: torch.Tensor | None = None
         self.mu = nn.Parameter(mu.clone())
         self.l_raw = nn.Parameter(l_raw.clone())
         self.c_raw = nn.Parameter(c_raw.clone())
@@ -152,14 +182,22 @@ class GaussianStore(nn.Module):
         factorisation, differentiable), so every downstream formula keeps the paper's triangular form:
         ``d^T Lambda d = ||C^T d||^2``, ``Sigma_kk = ||C^-1 n_k||^2`` and ``y = mu + C^-T z``.
         """
+        if self._factor_cache is not None:
+            return self._factor_cache
         lower = self.lower()
         if self.epsilon == 0:
             return lower
-        # Factorise in float64: entries of L reach 1e3-1e4 for thin Gaussians, and in float32 the
-        # epsilon I term is lost against L L^T (1e8 + 25), which made the fp32 Cholesky fail mid-fit.
-        wide = lower.double()
-        precision = wide @ wide.transpose(1, 2) + self.epsilon * torch.eye(3, dtype=wide.dtype, device=wide.device)
-        return torch.linalg.cholesky(precision).to(lower.dtype)
+        return add_scaled_identity_to_factor(lower, self.epsilon)
+
+    @contextmanager
+    def cached_factor(self) -> Iterator[torch.Tensor]:
+        """Compute the factor once for a whole render (bounds, rasterisation) instead of per call."""
+        factor = self.factor()
+        self._factor_cache = factor
+        try:
+            yield factor
+        finally:
+            self._factor_cache = None
 
     def inverse_lower(self) -> torch.Tensor:
         """``C^-1`` by forward substitution (Appendix A), never a general inverse."""
@@ -451,13 +489,14 @@ def render_plane_image(
     """Full forward model: bounds (Eq 13-14) -> accumulation (Eq 8) -> composition (Eq 6-7) -> shadow (Eq 15)."""
     if rasteriser not in RASTERISERS:
         raise ValueError(f"rasteriser must be one of {sorted(RASTERISERS)}")
-    bounds = plane_bounds(store, plane, chi2)
-    if rasteriser == "pairs":
-        acc_alpha, acc_colour, n_pairs = rasterise_pairs(
-            store, plane, bounds, pair_budget=pair_budget, use_checkpoint=use_checkpoint
-        )
-    else:
-        acc_alpha, acc_colour, n_pairs = rasterise_dense(store, plane, bounds)
+    with store.cached_factor():
+        bounds = plane_bounds(store, plane, chi2)
+        if rasteriser == "pairs":
+            acc_alpha, acc_colour, n_pairs = rasterise_pairs(
+                store, plane, bounds, pair_budget=pair_budget, use_checkpoint=use_checkpoint
+            )
+        else:
+            acc_alpha, acc_colour, n_pairs = rasterise_dense(store, plane, bounds)
     image, alpha_hat = compose_image(acc_alpha, acc_colour, alpha_bg, c_bg)
     transmittance = None
     if shadow:
