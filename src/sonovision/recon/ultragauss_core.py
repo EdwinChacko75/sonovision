@@ -155,7 +155,11 @@ class GaussianStore(nn.Module):
         lower = self.lower()
         if self.epsilon == 0:
             return lower
-        return torch.linalg.cholesky(self.precision())
+        # Factorise in float64: entries of L reach 1e3-1e4 for thin Gaussians, and in float32 the
+        # epsilon I term is lost against L L^T (1e8 + 25), which made the fp32 Cholesky fail mid-fit.
+        wide = lower.double()
+        precision = wide @ wide.transpose(1, 2) + self.epsilon * torch.eye(3, dtype=wide.dtype, device=wide.device)
+        return torch.linalg.cholesky(precision).to(lower.dtype)
 
     def inverse_lower(self) -> torch.Tensor:
         """``C^-1`` by forward substitution (Appendix A), never a general inverse."""

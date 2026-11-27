@@ -101,6 +101,23 @@ def test_epsilon_caps_the_extent_and_keeps_the_triangular_identities():
     torch.testing.assert_close(epsilon_free.factor(), epsilon_free.lower())
 
 
+def test_epsilon_factor_survives_thin_gaussians_in_float32():
+    # Entries of L near 1e4 make L L^T + eps I numerically singular in float32 (1e8 + 25 rounds to 1e8),
+    # which is what a fit hit after 11k steps; the factor must still exist and respect the cap.
+    store = _store(8, dtype=torch.float32, epsilon=25.0)
+    with torch.no_grad():
+        store.l_raw[:, :3] = 0.0
+        store.l_raw[:, 3:] = 1.0e4
+    factor = store.factor()
+    assert factor.dtype == torch.float32 and torch.isfinite(factor).all()
+    assert torch.all(torch.diagonal(factor, dim1=1, dim2=2) >= 5.0 - 1e-3)
+    sigma = store.marginal_sigma()
+    assert torch.isfinite(sigma).all() and torch.all(sigma <= 0.2 + 1e-4)
+    plane = _plane(dtype=torch.float32)
+    bounds = plane_bounds(store, plane, CHI2_3_95)
+    assert bounds.boxes.shape[1] == 4
+
+
 def test_paper_initialisation_and_chi2_constants():
     store = init_gaussians(
         500, torch.tensor([0.0, 0.0, 0.0]), torch.tensor([2.0, 2.0, 2.0]), generator=torch.Generator().manual_seed(1)
