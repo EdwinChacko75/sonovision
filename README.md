@@ -305,5 +305,6 @@ and GPU checks documented in the handoff;
 these establish software contracts, not scientific validity. See [architecture](docs/architecture.md),
 [coordinate/tensor conventions](docs/conventions.md), [datasets](docs/datasets.md),
 [evaluation](docs/evaluation.md), [training](docs/training.md), [assumptions](docs/assumptions.md),
-[method provenance](docs/research_methods.md) and [continuation priorities](docs/implementation_plan.md).
+[method provenance](docs/research_methods.md), [continuation priorities](docs/implementation_plan.md)
+and the [reconstruction onboarding briefing](docs/onboarding_reconstruction.md) for new team members.
 [HANDOFF.md](HANDOFF.md) contains dated implementation evidence and historical context.

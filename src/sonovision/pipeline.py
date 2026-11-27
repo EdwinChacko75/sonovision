@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -41,6 +41,7 @@ def run_case(
     output_dir: Path | str,
     *,
     withheld_fraction: float = 0.1,
+    withheld_sweep_ids: Sequence[str] | None = None,
     seed: int = 0,
     ssim_window: int = 7,
     evaluation: Mapping[str, Any] | None = None,
@@ -65,7 +66,20 @@ def run_case(
     if reconstruction_options.get("surface_distance_percentile", 95) != 95:
         raise ValueError("The documented surface convention supports HD95 only (percentile=95)")
     start = time.perf_counter()
-    fitting, withheld = split_withheld(case.sweep, withheld_fraction, seed)
+    if withheld_sweep_ids:
+        # Whole-sweep withholding (orthogonal-view / cross-sweep protocols): the listed acquisition
+        # sweeps are never seen by the model; the fraction is ignored.
+        wanted = set(withheld_sweep_ids)
+        present = list(case.sweep.sweep_ids or [])
+        missing = sorted(wanted - set(present))
+        if missing:
+            raise ValueError(f"withheld_sweep_ids {missing} not present in sweep ids {sorted(set(present))}")
+        indices = [i for i, sweep_id in enumerate(present) if sweep_id in wanted]
+        fitting, withheld = split_withheld(case.sweep, 0.0, seed, indices=indices, allow_empty_sweeps=True)
+        withheld_policy: dict[str, Any] = {"mode": "sweeps", "sweep_ids": sorted(wanted)}
+    else:
+        fitting, withheld = split_withheld(case.sweep, withheld_fraction, seed)
+        withheld_policy = {"mode": "fraction", "fraction": withheld_fraction, "seed": seed}
     model_sweep = replace(
         fitting,
         masks=None,
@@ -96,6 +110,7 @@ def run_case(
             "segmentation_prompts": None if not prompts else describe_prompts(prompt_options, prompts),
             "fitting_frame_ids": fitting.frame_ids,
             "withheld_frame_ids": [] if withheld is None else withheld.frame_ids,
+            "withheld_policy": withheld_policy,
             "grid_source": "fitting frames only",
             "organ_semantics": "union of all foreground labels (>0)",
             "surface_convention": "6-connected boundary voxel centres; mean directed means; max directed HD95",
@@ -121,6 +136,13 @@ def run_case(
             mask_metrics=consistency_enabled,
         )
     )
+    if images_enabled and bool(reconstruction_options.get("fitting_planes", False)):
+        # "Training" similarity of the reconstruction papers: the planes the model was fitted on.
+        report.extend(
+            evaluate_withheld(
+                reconstruction, fitting, None, window_size=ssim_window, mask_metrics=False, role="fitting"
+            )
+        )
     # A 3D intensity reference is comparable only when it generated the frames: synthetic phantoms
     # and real volumes resliced into sweeps. Independently acquired references are not.
     frames_from_reference = bool(report.metadata["synthetic"]) or (

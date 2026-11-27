@@ -19,7 +19,7 @@ recon:
   steps_per_epoch: 1000       # frame draws per epoch; validation (withheld-from-fit frames) runs every epoch
   grid_spacing_xyz: [1.0, 1.0, 1.0]
 trainer:
-  max_epochs: 50
+  max_epochs: 100              # 100k frame-steps: 206L sweep plateaued at ~26 dB from 100k (26.25 best at 175k of 200k)
   max_steps: -1
   precision: 32-true   # fp16-mixed overflowed in the acoustic renderer (NaN loss at 41k steps, 206L)
 diagnostics:

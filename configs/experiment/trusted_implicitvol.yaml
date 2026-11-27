@@ -12,7 +12,7 @@ device: cuda
 recon:
   steps_per_epoch: 1000
 trainer:
-  max_epochs: 50
+  max_epochs: 200              # 200k frame-steps: 206L sweep still rising at 100k (SSIM 0.75), converged ~0.87 after 150k as the lr decayed
   max_steps: -1
   precision: 32-true
 withheld_fraction: 0.1

@@ -23,6 +23,8 @@ split_fractions: [0.7, 0.15, 0.15]
 split_seed: 0
 # Frames withheld from reconstruction for consistency evaluation (fraction of frames per sweep).
 withheld_fraction: 0.1
+# Or withhold whole acquisition sweeps by ID (e.g. [linear1]); the fraction is then ignored.
+withheld_sweep_ids: null
 device: auto  # auto | cpu | cuda | cuda:N
 
 training:

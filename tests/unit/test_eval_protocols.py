@@ -101,3 +101,24 @@ def test_withheld_renderer_receives_only_selected_poses_and_reports_metrics():
     assert next(m for m in metrics if m.name == "withheld_ssim").value == pytest.approx(1)
     assert next(m for m in metrics if m.name == "withheld_dice").value == 1
     assert next(m for m in metrics if m.name == "withheld_psnr_undefined_count").value == 2
+
+
+def test_whole_sweep_withholding_requires_explicit_permission_and_names_role():
+    sweep = _sweep()
+    whole_b = [3, 4, 5]
+    with pytest.raises(ValueError, match="at least one fitting frame per acquisition sweep"):
+        split_withheld(sweep, 0.0, indices=whole_b)
+    fit, held = split_withheld(sweep, 0.0, indices=whole_b, allow_empty_sweeps=True)
+    assert held is not None and held.sweep_ids == ["b"] * 3 and "b" not in fit.sweep_ids
+    with pytest.raises(ValueError, match="at least one fitting frame"):
+        split_withheld(sweep, 0.0, indices=list(range(7)), allow_empty_sweeps=True)
+    result = ReconstructionResult(
+        Volume(np.zeros((4, 8, 8), np.float32), VolumeGrid((4, 8, 8), (1, 1, 1))),
+        MethodInfo("m", IntegrationStatus.SIMPLIFIED, "ref"),
+        0.0,
+        sweep.poses,
+        "simulated",
+    )
+    names = {m.name for m in evaluate_withheld(result, held, None, mask_metrics=False, role="fitting")}
+    assert {"fitting_psnr", "fitting_ssim", "fitting_psnr_defined_count"} <= names
+    assert not any(n.startswith("withheld") for n in names)
