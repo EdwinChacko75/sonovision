@@ -105,7 +105,7 @@ orthogonal 0.685 / 26.8 dB (sagittal); UltraGauss-2M 0.995-1.000 / 46-54 dB; Rap
 | method | fitted planes PSNR / SSIM | orthogonal planes, on-lattice PSNR / SSIM | orthogonal, 0.3 mm off-lattice PSNR / SSIM | 3D SSIM |
 |---|---|---|---|---|
 | compounding (n=3) | 35.9 / 0.905 | 35.9 / 0.907 | 35.6 / 0.904 | 0.938 |
-| Ultra-NeRF (n=3; off-lattice n=1) | 28.6 / 0.659 | 28.4 / 0.651 | 27.7 / 0.630 | 0.573 |
+| Ultra-NeRF (n=3) | 28.6 / 0.659 | 28.4 / 0.651 | 28.3 / 0.648 | 0.573 |
 | ImplicitVol (n=3) | 36.9 / 0.944 | 36.9 / 0.934 | 23.7 / 0.528 | 0.383 |
 
 **Memorisation, not interpolation.** With 0.6 mm slices in every family, the orthogonal test
