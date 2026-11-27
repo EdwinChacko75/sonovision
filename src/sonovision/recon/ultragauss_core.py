@@ -455,7 +455,10 @@ def l1_dssim(
 
 @dataclass
 class DensifyConfig:
-    """Adaptive density control. The paper says it follows 3DGS/gsplat; every number here is a 3DGS default."""
+    """Adaptive density control. The paper says it follows 3DGS/gsplat; the numbers are 3DGS defaults except
+    the gradient threshold (recalibrated per frame size) and the periodic opacity reset, which is off: under the
+    normalised mixture (Eq 7) a reset of every opacity to 0.01 collapses the rendering and the fit never fully
+    recovers (measured on TRUSTED 206L; see docs/research_methods.md)."""
 
     enabled: bool = True
     start: int = 500
@@ -467,7 +470,7 @@ class DensifyConfig:
     split_factor: float = 1.6  # children have Sigma / split_factor^2, i.e. L * split_factor
     min_opacity: float = 0.005
     max_sigma_fraction: float = 0.1  # prune Gaussians with max sigma > fraction * extent
-    opacity_reset_interval: int = 3000
+    opacity_reset_interval: int = 0  # 0 = never (3DGS: 3000)
     opacity_reset_value: float = 0.01
     max_gaussians: int = 0  # 0 = 4x the initial count (set by the trainer)
     margin: float = 0.1  # prune centres further than margin * extent outside the fitting box

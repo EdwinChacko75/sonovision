@@ -90,9 +90,13 @@ the fitting frames' bounding box, which is the frame the paper's initialisation 
 Choices the paper leaves open, all configurable and recorded as `paper_unspecified` in every
 run's `membership.json`: the loss (3DGS L1 + 0.2 D-SSIM), densification thresholds and schedule
 (3DGS defaults: start 500, stop 15 000, every 100, split large / clone small, prune opacity <
-0.005, opacity reset to 0.01 every 3 000, cap 4N; the gradient threshold is calibrated to 2.5e-3
+0.005, cap 4N, with two departures measured on 206L: the gradient threshold is calibrated to 2.5e-3
 because 3DGS's 2e-4 lies below the median of the in-plane statistic on 160x128 TRUSTED frames and
-would densify every Gaussian at every event, see `density_events.json` percentiles), the densification
+would densify every Gaussian at every event, see `density_events.json` percentiles; and the periodic
+opacity reset is off, because resetting every opacity to 0.01 every 3 000 steps collapsed withheld
+PSNR from 27-28 dB to 11-19 dB at each reset under the normalised mixture of Eq 7, and the 100k run
+recovered less each time, 25, 22 and 19 dB, as it grew; 3DGS needs the reset to clear floaters that
+alpha compositing accumulates near the camera, which a normalised mixture does not have), the densification
 gradient statistic under plane intersection (in-plane projection of `dLoss/dmu`), the end point and
 length of the `mu` decay (1.6e-6 over 30 000 steps), the background term's initialisation and
 constraints, the colour constraint (sigmoid) and the iteration semantics (one frame per step,

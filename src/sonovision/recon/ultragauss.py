@@ -35,7 +35,8 @@ def _plain(value: Any) -> Any:
 
 PAPER_UNSPECIFIED = [
     "loss function (3DGS default L1 + 0.2 D-SSIM used)",
-    "densification thresholds and schedule (3DGS defaults used)",
+    "densification thresholds and schedule (3DGS defaults except a recalibrated gradient threshold and no periodic "
+    "opacity reset, which collapsed the normalised mixture rendering)",
     "densification gradient statistic for plane intersection (in-plane projection of dLoss/dmu used)",
     "end point and length of the exponential mu learning-rate decay (3DGS 1.6e-6 over 30k steps used)",
     "background term initialisation and constraint (alpha_BG = exp(raw) init 0.01, c_BG = sigmoid(raw) init 0)",
