@@ -6,7 +6,7 @@
 #   scripts/aws/instance.sh status        # state, IP, uptime, and every other instance in the account
 #   scripts/aws/instance.sh ssh [cmd]     # SSH in (agent forwarding on, so git over SSH works)
 #   scripts/aws/instance.sh push-creds    # copy your temporary SSO credentials to the instance
-#   scripts/aws/instance.sh bootstrap     # first-time setup on the instance: repo, venv, data from S3
+#   scripts/aws/instance.sh bootstrap     # first-time setup on the instance: repo, venv, data from S3 (BRANCH=feat/x for a branch)
 #   scripts/aws/instance.sh upload-data   # local data/raw -> s3://$BUCKET/data/raw (run once per dataset)
 #   scripts/aws/instance.sh upload-cache  # local data/cache -> s3://$BUCKET/data/cache (preprocessed NPZ volumes)
 #   scripts/aws/instance.sh pull-data     # s3://$BUCKET/data/{raw,cache} -> local data/ (new teammate or machine)
@@ -146,7 +146,7 @@ case "${1:-}" in
   bootstrap)
     require_instance; ip=$(public_ip)
     scp -i "$PEM" "$HERE/scripts/aws/remote_setup.sh" "ubuntu@$ip:/tmp/remote_setup.sh"
-    ssh -A -i "$PEM" "ubuntu@$ip" "BUCKET=$BUCKET bash /tmp/remote_setup.sh"
+    ssh -A -i "$PEM" "ubuntu@$ip" "BUCKET=$BUCKET BRANCH=${BRANCH:-main} bash /tmp/remote_setup.sh"
     ;;
   upload-data)
     aws s3 sync "$HERE/../data/raw" "s3://$BUCKET/data/raw" --exclude "*/part_*" --exclude "*.log"

@@ -30,6 +30,9 @@ its original audit sections intentionally preserve the earlier repository state.
 - Adapted ImplicitVol per-case implicit volume (pinned `996f6ea`): upstream
   SIREN/encoding/SSIM loss/schedule on known poses, optional per-frame delta pose refinement,
   native plane rendering, checkpoint inference/resume; not the sensorless PlaneInVol pipeline.
+- UltraGauss per-case Gaussian splatting written from the ICLR 2026 paper (no official code):
+  plane-intersection rendering, triangular precision, chi-square boxes, Beer-Lambert shadow, paper
+  initialisation and learning rates, 3DGS-style density control, snapshots at wall-clock budgets.
 
 These features establish a reproducible software baseline. They do not establish real anatomical
 accuracy or reproduce the proposal's advanced methods. [README.md](../README.md) contains runnable

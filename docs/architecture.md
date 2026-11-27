@@ -43,6 +43,7 @@ evaluation. It rejects real datasets; real evaluation references cannot be reuse
 | `recon/base.py`, `recon/compounding.py` | Shared reconstruction contract and known-pose compounding |
 | `recon/studio.py`, `studio_core.py`, `training/recon_module.py` | Adapted per-case neural ultrasound optimization and native model rendering; labelled display-volume surrogate |
 | `recon/implicitvol.py`, `implicitvol_core.py`, `training/implicitvol_module.py`, `training/percase.py` | Adapted ImplicitVol implicit volume on known poses (optional delta pose refinement); shared per-case Lightning fit helper |
+| `recon/ultragauss.py`, `ultragauss_core.py`, `training/ultragauss_module.py` | UltraGauss from the paper: Gaussian set, chi-square plane bounds, pair rasteriser, shadow, density control with Adam-state surgery, wall-clock snapshots |
 | `seg/base.py`, `seg/threshold.py` | Shared label contract and binary threshold baseline |
 | `training/`, `seg/dynunet.py` | Verified adapted Lightning/MONAI training, checkpoints and sliding-window inference |
 | `eval/` | Metric definitions, withheld-frame protocol and strict JSON reports |

@@ -59,10 +59,11 @@ def test_smoke_experiment_allows_segmenter_replacement():
     assert "min_component_voxels" not in cfg.seg
 
 
-def test_neural_reconstruction_hydra_fit_and_checkpoint_inference(tmp_path):
+@pytest.mark.parametrize("experiment", ["ultranerf_studio_smoke", "ultragauss_smoke"])
+def test_neural_reconstruction_hydra_fit_and_checkpoint_inference(tmp_path, experiment):
     root = tmp_path / "fit"
     arguments = [
-        "+experiment=ultranerf_studio_smoke",
+        f"+experiment={experiment}",
         "data=synthetic_tiny",
         "recon.steps_per_epoch=2",
         "trainer.max_steps=2",

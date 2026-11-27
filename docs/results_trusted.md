@@ -71,6 +71,7 @@ supervised DynUNet trained on the TRUSTED train split, and (c) comparing annotat
 
 ## Not yet in this table
 
-- Neural reconstruction (adapted UltraNeRF-Studio at the published size, adapted ImplicitVol) on
-  the same inputs: one-kidney convergence sweeps are running to set the per-subject budget.
+- Neural reconstruction (adapted UltraNeRF-Studio at the published size, adapted ImplicitVol,
+  UltraGauss from the paper) on the same inputs: one-kidney convergence sweeps set the per-subject
+  budgets; UltraGauss rows follow the paper's reporting at t = 5 min, t = 20 min and budget end.
 - Tanish's coverage benchmark on the resliced sweeps.

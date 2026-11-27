@@ -1,0 +1,27 @@
+UltraGauss: Ultrafast Gaussian Reconstruction of 3D Ultrasound Volumes
+Mark C. Eid, Ana I. L. Namburete, Joao F. Henriques. ICLR 2026 (arXiv:2505.05643).
+Project page: https://www.robots.ox.ac.uk/~vgg/research/UltraGauss/
+
+Provenance
+----------
+No official implementation was available when this method was written (2026-11-26: the project
+page lists "Code (Coming Soon)" and no repository exists). SonoVision's implementation in
+src/sonovision/recon/ultragauss_core.py, src/sonovision/training/ultragauss_module.py and
+src/sonovision/recon/ultragauss.py is written from the paper alone: the rendering model (Eq 6-9),
+the triangular precision parametrisation (Eq 10-11), the chi-square rasterisation bounds and the
+two-phase accept/box scheme (Eq 13-14, Sec 4.3-4.4), the Beer-Lambert shadow term (Eq 15), the
+initialisation and learning rates (Sec 4.6) and the resampling rule (Eq 12). Nothing was copied
+from any codebase; the density-control heuristics follow the public descriptions of 3D Gaussian
+Splatting (Kerbl et al. 2023) and gsplat (Ye et al. 2024) that the paper cites.
+
+Choices the paper does not specify (ours, all configurable, recorded per run in membership.json):
+  loss (3DGS L1 + 0.2 D-SSIM); densification thresholds and schedule (3DGS defaults); the gradient
+  statistic used for densification under plane intersection (in-plane projection of dLoss/dmu);
+  the end point and length of the mu learning-rate decay (1.6e-6 over 30k steps); background term
+  initialisation and constraints; the colour constraint (sigmoid); iteration semantics.
+
+Deviations from the paper's system: pure PyTorch (pixel, Gaussian)-pair rasterisation with
+autograd instead of custom CUDA kernels (same model, slower); linear-probe frames only, so the
+shadow integral runs straight down image rows; poses are known from the sweep.
+
+Cite the paper when reporting results obtained with this method.

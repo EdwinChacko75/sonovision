@@ -38,13 +38,18 @@ def fit_per_case(
     destination: Path,
     *,
     resume_from: str | Path | None = None,
+    extra_callbacks: list[pl.Callback] | None = None,
 ) -> Path:
-    """Fit ``module`` on ``data`` under ``destination`` and return the epoch-boundary checkpoint path."""
+    """Fit ``module`` on ``data`` under ``destination`` and return the epoch-boundary checkpoint path.
+
+    ``trainer.max_time`` (wall-clock budget) is honoured, but a run stopped by it ends mid-epoch and is
+    not resumable; use epoch bounds when resume matters.
+    """
     options = dict(trainer_options or DEFAULT_TRAINER)
     for key in ("logger", "callbacks", "default_root_dir", "enable_checkpointing"):
         options.pop(key, None)
-    if resume_from is not None and options.get("max_steps", -1) != -1:
-        raise ValueError("Resume supports epoch-bounded runs only; set trainer.max_steps=-1")
+    if resume_from is not None and (options.get("max_steps", -1) != -1 or options.get("max_time")):
+        raise ValueError("Resume supports epoch-bounded runs only; set trainer.max_steps=-1 and no max_time")
     # Saving one unmonitored epoch checkpoint forces an actual epoch-boundary save.
     # save_top_k=0 defers last until train-end in current Lightning, after current_epoch
     # advances, which skips an epoch when resuming.
@@ -52,7 +57,7 @@ def fit_per_case(
     trainer: pl.Trainer = instantiate(
         options,
         logger=TensorBoardLogger(str(destination), name="tb"),
-        callbacks=[checkpoint],
+        callbacks=[checkpoint, *(extra_callbacks or [])],
         default_root_dir=str(destination),
         enable_checkpointing=True,
         num_sanity_val_steps=0,

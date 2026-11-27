@@ -3,12 +3,13 @@
 set -euo pipefail
 BUCKET=${BUCKET:?}
 REPO=${REPO:-git@github.com:EdwinChacko75/sonovision.git}
+BRANCH=${BRANCH:-main}   # feature branches run here too: BRANCH=feat/x scripts/aws/instance.sh bootstrap
 cd ~
 if [ ! -d sonovision ]; then
   ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
   git clone "$REPO" sonovision
 fi
-cd sonovision && git pull --ff-only
+cd sonovision && git fetch --all --prune && git checkout "$BRANCH" && git pull --ff-only
 # The Deep Learning AMI ships Python 3.10; the project needs >=3.11 (deadsnakes PPA, Ubuntu 22.04).
 if ! command -v python3.12 >/dev/null; then
   sudo add-apt-repository -y ppa:deadsnakes/ppa >/dev/null
