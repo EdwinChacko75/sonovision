@@ -136,12 +136,20 @@ numbers are listed for scale (same protocol, same kidney).
 | | t = 20 min | 31.90 dB | 0.841 | |
 | | 1 h (24.8k steps) | 34.18 dB | 0.870 | densification stops at 15k steps; the fit then recovers |
 | UltraGauss r1, densification off, N = 100k | 1 h (5.1k steps) | 33.40 dB | 0.888 | uncapped Gaussians grew to whole-frame size: up to 135 M pixel pairs per frame, 0.7 s per step |
-| UltraGauss r2 (extent cap, `sigma_max_fraction` 0.1) | 3,000 steps, 4.6 min | 33.36 dB | 0.871 | PR #2 default; 1 h rows at N = 100k and 300k pending |
+| UltraGauss r2 (extent cap), N = 100k | t = 5 min | 34.02 dB | 0.879 | current default; N grows to 248k |
+| | t = 20 min | 35.42 dB | 0.898 | |
+| | 1 h (28.4k steps) | 36.12 dB | 0.902 | 1.0 GB peak |
+| UltraGauss r2 (extent cap), N = 300k | t = 5 min | 33.07 dB | 0.883 | N grows to 415k |
+| | t = 20 min | 35.26 dB | 0.906 | |
+| | 1 h (19.6k steps) | 36.21 dB | 0.917 | 1.3 GB peak; best of every method on this kidney |
 
 What the sweeps changed in the UltraGauss defaults, with the evidence in `docs/research_methods.md`:
 the 3DGS opacity reset is off (r1), and the Gaussian extent is capped through the paper's
 `Lambda = L L^T + epsilon I` instead of the 3DGS size prune (r2). Snapshots at t = 5 and t = 20
-minutes come from the same one-hour fit, scored with `recon.checkpoint_path`.
+minutes come from the same one-hour fit, scored with `recon.checkpoint_path`. With r2 the
+ordering the paper reports holds here too: 100k is ahead at t = 5 min, 300k at convergence, and
+both pass compounding (34.4 dB) by t = 20 min. The one-hour budget is close to converged for
+both (internal validation moves < 0.3 dB over the last 20 minutes).
 
 ### What to take from this
 
