@@ -107,7 +107,15 @@ be checked against the published per-view numbers:
 | budget | 100k frame-steps per kidney | "convergence" rows in the papers |
 
 Remaining differences from the papers: organ (kidney vs fetal brain), an organ that may exceed
-the 96 mm cube, and the SSIM implementation. Whole-sweep withholding is implemented by
+the 96 mm cube, and the SSIM implementation.
+
+**Memorisation caveat.** With slices 0.6 mm apart in all three families, every pixel of the
+orthogonal test planes coincides with a fitted sample position, so the protocol measures how well a
+method stores the seen lattice, not how it interpolates. Measured on kidney 263L, the adapted
+ImplicitVol field scores 35.7 dB on a fitted plane and 25.0 dB on a plane 0.3 mm away (halfway to
+the next slice), and its 1 mm-grid volume reaches only 0.36 SSIM against the source. Use
+`data=trusted_paper_protocol_offlattice` (test sweep shifted by 0.3 mm) for an interpolation test,
+and always read the 3D reference SSIM next to the plane scores. Whole-sweep withholding is implemented by
 `split_withheld(..., indices=..., allow_empty_sweeps=True)` and recorded in each report's
 `withheld_policy`.
 
