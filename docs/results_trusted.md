@@ -69,9 +69,32 @@ slice). Failures are therefore a specific mode, lesion-bearing or low-contrast k
 single box, rather than noise. These cases are the obvious targets for (a) a second box, (b) the
 supervised DynUNet trained on the TRUSTED train split, and (c) comparing annotators.
 
+## Neural reconstruction on one kidney (206L, locked protocol, RTX 2070)
+
+One-kidney convergence sweeps set each method's per-subject budget before the test split is run.
+Withheld-plane PSNR / SSIM are the protocol scores (`withheld_psnr`, `withheld_ssim`); wall-clock
+is the fit time on one RTX 2070 with the GPU otherwise idle.
+
+| method | budget | withheld PSNR | SSIM | note |
+|---|---|---|---|---|
+| compounding | 45 s | 34.36 dB | 0.869 | reference |
+| Ultra-NeRF (Studio, published size) | 200k steps, 30 min | 26.08 dB | 0.494 | plateau from 100k steps |
+| ImplicitVol (published size) | 200k steps, 37 min | 33.94 dB | 0.868 | still rising at 100k |
+| UltraGauss r1, 3DGS opacity reset on | stopped at 30 min | n/a | n/a | internal validation collapsed to 11-19 dB at every reset (every 3,000 steps); 100k run recovered to 25, 22, 19 dB |
+| UltraGauss r1, reset off, N 100k to 400k | t = 5 min | 28.66 dB | 0.833 | 3DGS size prune deleting background Gaussians every event |
+| | t = 20 min | 31.90 dB | 0.841 | |
+| | 1 h (24.8k steps) | 34.18 dB | 0.870 | densification stops at 15k steps; the fit then recovers |
+| UltraGauss r1, densification off, N = 100k | 1 h (5.1k steps) | 33.40 dB | 0.888 | uncapped Gaussians grew to whole-frame size: up to 135 M pixel pairs per frame, 0.7 s per step |
+| UltraGauss r2 (extent cap, `sigma_max_fraction` 0.1) | 3,000 steps, 4.6 min | 33.36 dB | 0.871 | PR #2 default; 1 h rows at N = 100k and 300k pending |
+
+What the sweeps changed in the UltraGauss defaults, with the evidence in `docs/research_methods.md`:
+the 3DGS opacity reset is off (r1), and the Gaussian extent is capped through the paper's
+`Lambda = L L^T + epsilon I` instead of the 3DGS size prune (r2). Snapshots at t = 5 and t = 20
+minutes come from the same one-hour fit, scored with `recon.checkpoint_path`.
+
 ## Not yet in this table
 
-- Neural reconstruction (adapted UltraNeRF-Studio at the published size, adapted ImplicitVol,
-  UltraGauss from the paper) on the same inputs: one-kidney convergence sweeps set the per-subject
-  budgets; UltraGauss rows follow the paper's reporting at t = 5 min, t = 20 min and budget end.
+- Neural reconstruction on the test split (adapted UltraNeRF-Studio at the published size, adapted
+  ImplicitVol, UltraGauss from the paper): the 206L sweeps above set the budgets; UltraGauss rows
+  follow the paper's reporting at t = 5 min, t = 20 min and budget end, N = 100k and 300k.
 - Tanish's coverage benchmark on the resliced sweeps.
