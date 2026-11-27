@@ -32,8 +32,10 @@ model:
     split_factor: 1.6
     min_opacity: 0.005
     max_sigma_fraction: 0.1
-    opacity_reset_interval: 3000
-    opacity_reset_value: 0.01
+    opacity_reset_interval: 0  # 0 = never. 3DGS resets every opacity to 0.01 each 3 000 steps; under the normalised
+                               # mixture (Eq 7) that collapsed withheld PSNR from 27-28 dB to 11-19 dB at every reset on
+                               # 206L and the 100k run recovered less each time (25, 22, 19 dB) as it grew
+    opacity_reset_value: 0.01  # used only when the interval is positive
     max_gaussians: 0         # 0 = 4 x n_gaussians
     margin: 0.1
   pair_budget: 4000000       # (pixel, Gaussian) pairs per autograd chunk; lower on small GPUs

@@ -15,7 +15,9 @@ from any codebase; the density-control heuristics follow the public descriptions
 Splatting (Kerbl et al. 2023) and gsplat (Ye et al. 2024) that the paper cites.
 
 Choices the paper does not specify (ours, all configurable, recorded per run in membership.json):
-  loss (3DGS L1 + 0.2 D-SSIM); densification thresholds and schedule (3DGS defaults); the gradient
+  loss (3DGS L1 + 0.2 D-SSIM); densification thresholds and schedule (3DGS defaults, except a gradient
+  threshold recalibrated for our frame size and no periodic opacity reset, which collapsed the
+  normalised mixture rendering; see docs/research_methods.md); the gradient
   statistic used for densification under plane intersection (in-plane projection of dLoss/dmu);
   the end point and length of the mu learning-rate decay (1.6e-6 over 30k steps); background term
   initialisation and constraints; the colour constraint (sigmoid); iteration semantics.
