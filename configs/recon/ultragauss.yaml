@@ -1,0 +1,54 @@
+# UltraGauss (Eid, Namburete, Henriques, ICLR 2026) implemented from the paper: per-case ultrasound Gaussian
+# splatting rendered by probe-plane intersection. No official code exists; values marked "paper" are stated in
+# the paper, values marked "paper-unspecified" are 3DGS defaults or our choices (also listed in membership.json).
+_target_: sonovision.recon.ultragauss.UltraGaussReconstructor
+_recursive_: false
+output_dir: ${hydra:runtime.output_dir}/reconstruction_training
+model:
+  n_gaussians: 100000        # paper: N in {100k, 300k, 2M}
+  beta: 0.0001               # paper: small positive diagonal offset (Eq 11); value unspecified
+  l_init: [4.0, 5.0]         # paper: L_ij ~ U[4, 5] in normalised coordinates
+  chi2_p: 0.95               # paper: 95% ellipsoid, chi2 = 7.815 (Eq 13)
+  alpha_bg: 0.01             # paper-unspecified: background opacity init (Eq 6)
+  c_bg: 0.0                  # paper-unspecified: background colour init (Eq 7)
+  shadow: true               # paper: Beer-Lambert shadowing (Eq 15); set false for the ablation
+  loss: l1_dssim             # paper-unspecified: 3DGS default L1 + lambda * D-SSIM
+  lambda_dssim: 0.2
+  ssim_window: 11
+  learning_rate: 0.05        # paper: all parameters except mu
+  mu_lr_init: 0.00016        # paper: exponential decay from 1.6e-4
+  mu_lr_final: 0.0000016     # paper-unspecified: 3DGS end point
+  mu_lr_decay_steps: 30000   # paper-unspecified: 3DGS length
+  densify:                   # paper: "follow 3DGS/gsplat"; every number below is paper-unspecified (3DGS default)
+    enabled: true
+    start: 500
+    stop: 15000
+    interval: 100
+    grad_threshold: 0.0025   # paper-unspecified; 3DGS's 2e-4 lies below the median of our in-plane statistic on
+                             # 160x128 TRUSTED frames (p50 3.5e-4, p90 1.3e-3, p99 3e-3 on 206L), so it was
+                             # calibrated to select ~2-3% of Gaussians per event (cap reached late in the window)
+    grad_statistic: inplane  # in-plane projection of dLoss/dmu (plane analogue of the screen-space gradient)
+    percent_dense: 0.01
+    split_factor: 1.6
+    min_opacity: 0.005
+    max_sigma_fraction: 0.1
+    opacity_reset_interval: 0  # 0 = never. 3DGS resets every opacity to 0.01 each 3 000 steps; under the normalised
+                               # mixture (Eq 7) that collapsed withheld PSNR from 27-28 dB to 11-19 dB at every reset on
+                               # 206L and the 100k run recovered less each time (25, 22, 19 dB) as it grew
+    opacity_reset_value: 0.01  # used only when the interval is positive
+    max_gaussians: 0         # 0 = 4 x n_gaussians
+    margin: 0.1
+  pair_budget: 4000000       # (pixel, Gaussian) pairs per autograd chunk; lower on small GPUs
+  use_checkpoint: true
+  rasteriser: pairs          # pairs | dense (tests only)
+trainer: ${trainer}
+steps_per_epoch: 8
+validation_fraction: 0.125
+validation_seed: 1
+seed: ${seed}
+checkpoint_path: null
+resume_from: null
+snapshot_minutes: []         # e.g. [5, 20]: save checkpoints at the paper's reporting budgets
+device: ${device}
+grid_spacing_xyz: [1.0, 1.0, 1.0]
+grid_margin_mm: 2.0

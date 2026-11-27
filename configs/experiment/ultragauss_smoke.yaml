@@ -1,0 +1,23 @@
+# @package _global_
+# CPU smoke for UltraGauss on the tiny synthetic dataset (seconds; density control forced on early).
+defaults:
+  - override /data: synthetic_tiny
+  - override /recon: ultragauss
+  - override /trainer: cpu
+experiment_name: ultragauss_smoke
+device: cpu
+recon:
+  model:
+    n_gaussians: 2000
+    pair_budget: 200000
+    densify:
+      start: 2
+      stop: 100
+      interval: 4
+      opacity_reset_interval: 0
+  steps_per_epoch: 8
+  grid_spacing_xyz: [3.2, 3.2, 3.2]
+trainer:
+  max_epochs: 1
+  max_steps: -1
+withheld_fraction: 0.2

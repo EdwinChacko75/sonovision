@@ -1,0 +1,24 @@
+# @package _global_
+# Paper-style protocol (UltraGauss Dataset A geometry, the setting UltraGauss itself reports under): fit on
+# 160 axial slices of a 96 mm cube at 0.6 mm, score the 160 fitted planes ("train") and 160 orthogonal
+# planes ("test"). Compare with the paper's Table 1 (N = 100k at t = 5, t = 20 and convergence; organ,
+# SSIM implementation and the coronal view still differ, see docs/evaluation.md).
+defaults:
+  - override /data: trusted_paper_protocol
+  - override /recon: ultragauss
+  - override /trainer: gpu
+experiment_name: paper_protocol_ultragauss
+withheld_fraction: 0.0
+withheld_sweep_ids: [linear1]
+eval:
+  reconstruction:
+    fitting_planes: true
+device: cuda
+recon:
+  steps_per_epoch: 1000
+  snapshot_minutes: [5, 20]   # score with recon.checkpoint_path=.../snapshot_tXXmin.ckpt
+trainer:
+  max_epochs: 1000
+  max_steps: -1
+  max_time: "00:01:00:00"     # DD:HH:MM:SS; "convergence" budget for N = 100k
+  precision: 32-true

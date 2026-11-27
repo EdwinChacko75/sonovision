@@ -1,0 +1,20 @@
+# @package _global_
+# UltraGauss on TRUSTED kidneys under the locked protocol (docs/evaluation.md): same resliced sweeps, 10%
+# withheld frames, 1 mm grid. Published model (N = 100k, U[4,5] init, lr 0.05 / mu 1.6e-4, 95% boxes, shadow).
+# One run per kidney yields the paper's three reporting points: snapshots at t = 5 and t = 20 minutes
+# (score them with recon.checkpoint_path=.../snapshot_tXXmin.ckpt) and the end of the max_time budget.
+defaults:
+  - override /data: trusted
+  - override /recon: ultragauss
+  - override /trainer: gpu
+experiment_name: trusted_ultragauss
+device: cuda
+recon:
+  steps_per_epoch: 1000
+  snapshot_minutes: [5, 20]
+trainer:
+  max_epochs: 1000
+  max_steps: -1
+  max_time: "00:01:00:00"   # DD:HH:MM:SS; "convergence" budget for N = 100k (3DGS converges near 30k steps)
+  precision: 32-true
+withheld_fraction: 0.1

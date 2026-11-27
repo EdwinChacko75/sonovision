@@ -1,0 +1,9 @@
+# @package _global_
+# UltraGauss-300K variant (paper's best balance); needs ~3x the pair memory of 100K: use the L4 (24 GB) or
+# lower recon.model.pair_budget on an 8 GB GPU.
+defaults:
+  - trusted_ultragauss
+experiment_name: trusted_ultragauss_300k
+recon:
+  model:
+    n_gaussians: 300000

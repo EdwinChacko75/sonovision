@@ -11,6 +11,7 @@ integrations. No published-method benchmark or clinical validation is claimed.
 | `ThresholdSegmenter` | `simplified_baseline` | Gaussian smoothing, Otsu/fixed threshold, optional hole filling and component filtering; one foreground label |
 | `DynUNetSegmenter` | `adapted_reimplementation` | MONAI three-level DynUNet, Lightning training on reconstructed synthetic subjects, checkpoints and sliding windows; not official nnU-Net |
 | `StudioReconstructor` | `adapted_reimplementation` | Pinned UltraNeRF-Studio encoder/MLP/render_method_3; per-case Lightning MSE optimization, fixed-seed native rendering and explicitly labelled compounded display volume. Original Ultra-NeRF parity is not claimed. |
+| `UltraGaussReconstructor` | `adapted_reimplementation` | UltraGauss (ICLR 2026) written from the paper, no official code: probe-plane-intersection Gaussian rendering (Eq 6-9), triangular precision (Eq 10-11), chi-square box rasterisation (Eq 13-14), Beer-Lambert shadow (Eq 15), paper init and learning rates, 3DGS-style density control; pure PyTorch pair rasteriser, fp32 only. |
 | `ImplicitVolReconstructor` | `adapted_reimplementation` | Pinned ImplicitVol SIREN field, positional encoding, SSIM-5 loss and learning-rate schedule; per-case Lightning optimisation on **known** poses with optional per-frame delta refinement; native plane rendering; volume = field sampled on the grid. Not the sensorless pipeline (no PlaneInVol). |
 
 Compounding transforms each pixel centre into world millimetres and then voxel indices. Nearest
@@ -28,9 +29,11 @@ for whole-organ versus individual tissue evaluation and metric definitions.
 
 ## Required research methods: unimplemented
 
-UltraGauss, faithful original Ultra-NeRF and official 3D nnU-Net remain unimplemented. An
-adapted Studio variant is operational; it is not substituted for original Ultra-NeRF fidelity.
-ImplicitVol is now an **adapted reimplementation** on known poses (see below). MedSAM2 is now a
+Faithful original Ultra-NeRF and official 3D nnU-Net remain unimplemented. An adapted Studio
+variant is operational; it is not substituted for original Ultra-NeRF fidelity. ImplicitVol is
+now an **adapted reimplementation** on known poses (see below). UltraGauss is an **adapted
+reimplementation from the paper** (see below); because no official code exists, no claim of
+parity with the authors' implementation is possible. MedSAM2 is now a
 **faithful integration** (see below). See [reconstruction training](reconstruction_training.md) for exact retained
 behavior, deviations, source revision/licensing and component parity evidence.
 The following leads were preserved by the handoff; upstream availability, licences and compatibility
@@ -38,7 +41,7 @@ must be checked again before integration.
 
 | Method | Historical finding from HANDOFF.md | Required validation before a fidelity claim |
 | --- | --- | --- |
-| UltraGauss | Cached page/code availability conflicted; scratch Gaussian-plane experiments had unresolved numerical mismatches | Pin permitted implementation; verify probe-plane intersections, Gaussian aggregation, optimization and analytic kernel parity |
+| UltraGauss | Implemented from the paper 2026-11-26, see "UltraGauss" below; the project page still lists the code as "Coming Soon" | When the authors release code: diff the rendering equations, bounds, densification adaptations and loss against it, and re-run the TRUSTED rows |
 | ImplicitVol | Integrated 2026-11-26, see "ImplicitVol" below | Done for the known-pose setting: upstream field/encoding/loss/schedule pinned at `996f6ea`, physical geometry normalised from the fitting frames. The sensorless initialiser (PlaneInVol) is fetal-brain-specific and remains out of scope. |
 | Ultra-NeRF | Cached official clone `4271e03` used TensorFlow 1.15/Python 3.7; newer Studio renderer differed | Preserve tissue-parameter field and acoustic forward model; test attenuation/reflection/scatter and stochastic behavior; numerically compare a PyTorch adaptation |
 | MedSAM2 | Integrated 2026-11-26, see "MedSAM2" below | Done: pinned fork `332f30d`, official weights, key-slice box + bidirectional propagation, grid/box transforms tested; ultrasound kidney performance is being measured on TRUSTED |
@@ -66,6 +69,47 @@ preprocessing, rendering rule, training or per-subject optimization, hardware an
 `adapted_reimplementation` when changes are material; use `faithful_integration` only after defining
 algorithmic behavior has been checked against a pinned authoritative implementation. Mark unavailable
 features `unimplemented`. A successful import, tensor shape or fast microbenchmark is insufficient.
+
+## UltraGauss: adapted reimplementation from the paper (no official code)
+
+`recon=ultragauss` implements Eid, Namburete and Henriques, *UltraGauss: Ultrafast Gaussian
+Reconstruction of 3D Ultrasound Volumes* (ICLR 2026) from the paper alone; provenance and the list
+of open choices are in `src/sonovision/recon/licenses/ultragauss.txt`. What the paper states is
+implemented as stated: a set of anisotropic 3D Gaussians whose precision is parametrised as
+`L L^T` with a lower-triangular `L` (diagonal `raw^2 + beta`, Eq 11); rendering by evaluating each
+Gaussian where it intersects the probe plane and taking the opacity-weighted mean of colours
+plus a uniform background term (Eq 6-9, no depth sorting, no transmittance compositing);
+rasterisation only inside each Gaussian's 95 % chi-square ellipsoid box, with Gaussians whose
+plane-normal extent misses the plane rejected first (Eq 13-14, Sec 4.4); Beer-Lambert shadowing
+accumulated down image rows with `delta = 1/H` (Eq 15); initialisation `mu` uniform in the
+acquisition box, `c = 0.5`, `alpha = 0.731`, `L_ij ~ U[4, 5]` in normalised coordinates; Adam with
+learning rate 0.05 for all parameters except `mu`, which decays exponentially from 1.6e-4; new
+Gaussians sampled as `mu + L^-T z` (Eq 12). Coordinates are physical millimetres normalised by
+the fitting frames' bounding box, which is the frame the paper's initialisation refers to.
+
+Choices the paper leaves open, all configurable and recorded as `paper_unspecified` in every
+run's `membership.json`: the loss (3DGS L1 + 0.2 D-SSIM), densification thresholds and schedule
+(3DGS defaults: start 500, stop 15 000, every 100, split large / clone small, prune opacity <
+0.005, cap 4N, with two departures measured on 206L: the gradient threshold is calibrated to 2.5e-3
+because 3DGS's 2e-4 lies below the median of the in-plane statistic on 160x128 TRUSTED frames and
+would densify every Gaussian at every event, see `density_events.json` percentiles; and the periodic
+opacity reset is off, because resetting every opacity to 0.01 every 3 000 steps collapsed withheld
+PSNR from 27-28 dB to 11-19 dB at each reset under the normalised mixture of Eq 7, and the 100k run
+recovered less each time, 25, 22 and 19 dB, as it grew; 3DGS needs the reset to clear floaters that
+alpha compositing accumulates near the camera, which a normalised mixture does not have), the densification
+gradient statistic under plane intersection (in-plane projection of `dLoss/dmu`), the end point and
+length of the `mu` decay (1.6e-6 over 30 000 steps), the background term's initialisation and
+constraints, the colour constraint (sigmoid) and the iteration semantics (one frame per step,
+drawn with replacement, wall-clock recorded as the paper reports).
+
+Deviations from the paper's system: the paper renders with custom CUDA forward and backward
+kernels; SonoVision expands each accepted Gaussian's box into (pixel, Gaussian) pairs and lets
+autograd differentiate (same model, slower, `recon.model.pair_budget` bounds memory). Every frame
+is a linear-probe plane, so no curvilinear warp is needed for the shadow integral. Poses are known
+from the sweep. Training is float32 only (the module refuses mixed precision). One fit per
+subject yields the paper's three reporting points: `snapshot_minutes: [5, 20]` saves checkpoints
+at those wall-clock budgets and `trainer.max_time` ends the run; any snapshot is scored with
+`recon.checkpoint_path`.
 
 ## ImplicitVol: adapted reimplementation (known poses)
 
