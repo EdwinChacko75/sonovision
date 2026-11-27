@@ -545,7 +545,7 @@ ImplicitVol 200,000 (`trusted_implicitvol`, `paper_protocol_implicitvol`).
 | UltraGauss 206L convergence sweeps | N = 100k and 300k, 1 h, snapshots at 5 and 20 min | 100k: 34.0 / 35.4 / 36.1 dB at 5 / 20 / 60 min; 300k: 33.1 / 35.3 / 36.2 dB, 0.917 SSIM at 1 h; 3D vs source 19.3 dB / 0.816 (shadowed export) against compounding 17.7 / 0.826 | done, `docs/results_trusted.md` |
 | UltraGauss 206L, shadow term removed | N = 100k, 1 h | 32.2 / 34.2 / 35.7 dB at 5 / 20 / 60 min; volume 22.3 dB / 0.823 vs source | done; ablation only, default keeps the paper's model |
 | UltraGauss, test split | N = 100k, 1 h per kidney, scored at t = 5, t = 20 and 1 h | 32.5 / 34.6 / 35.2 dB, SSIM 0.874 / 0.897 / 0.901 at 5 / 20 / 60 min (compounding 34.1 / 0.873); 3D SSIM 0.832 | done, `docs/results_trusted.md` |
-| UltraGauss, test split | N = 300k, same budget | | running, 4 of 8 kidneys |
+| UltraGauss, test split | N = 300k, same budget | 31.8 / 34.3 / 35.4 dB, SSIM 0.875 / 0.909 / 0.913 at 5 / 20 / 60 min; above compounding on all 8 kidneys at 1 h; 3D SSIM 0.817 | done, `docs/results_trusted.md` |
 | SegThy under our protocol | port Tanish's adapter to `reslice_sweep` | | not started |
 | one SSIM definition across both repos | | | decision pending |
 
