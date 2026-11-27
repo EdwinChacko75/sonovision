@@ -1,0 +1,18 @@
+# TRUSTED kidneys under the UltraGauss/ImplicitVol "Dataset A" geometry: 160 linearly spaced 160x160 px
+# slices at 0.6 mm (a 96 mm cube around the organ) along one axis for fitting, plus the orthogonal
+# family of 160 slices for testing (withhold it with withheld_sweep_ids=[linear1]).
+# Sign the archive's data_use_agreement.txt before use; cite the paper; never redistribute.
+_target_: sonovision.data.datasets.trusted.TrustedKidneyDataset
+root: ${paths.raw_dir}/trusted/extracted/TRUSTED_dataset_for_nsd
+annotator: GT_estimated_masksUS   # or Annotator1 / Annotator2 for inter-observer studies
+mask_value_map: {1: 1}            # masks are float 0/1 volumes (tiny numerical noise is rounded)
+downsample: 2                     # 0.3 mm -> 0.6 mm voxels; 1 = native resolution (~1.2 GB per volume)
+cache_dir: ${paths.cache_dir}/trusted  # downsampled volumes as NPZ: seconds instead of minutes per kidney
+subjects: null
+frame:
+  shape_hw: [160, 160]            # 96 mm x 96 mm at 0.6 mm pixels, like the 160^3 x 0.6 mm fetal volumes
+  spacing_rc: [0.6, 0.6]
+  probe_offset_mm: 2.0
+sweeps:
+  - {kind: linear, n_frames: 160, extent_mm: 95.4, azimuth_deg: 0.0}    # "axial": fitting slices, 0.6 mm apart
+  - {kind: linear, n_frames: 160, extent_mm: 95.4, azimuth_deg: 90.0}   # orthogonal test slices (withheld)

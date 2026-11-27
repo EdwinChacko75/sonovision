@@ -19,8 +19,12 @@ def split_withheld(
     fraction: float = 0.2,
     seed: int = 0,
     indices: Sequence[int] | None = None,
+    allow_empty_sweeps: bool = False,
 ) -> tuple[Sweep, Sweep | None]:
     """Split before fitting, keeping at least one fitting frame per acquisition sweep.
+
+    ``allow_empty_sweeps`` lifts that guard for explicit ``indices`` so a whole acquisition
+    sweep can be withheld (cross-sweep / orthogonal-view protocols).
 
     Automatic selection is deterministic for a given frame order and seed. A positive
     fraction with a multi-frame sweep withholds at least one frame from that sweep.
@@ -49,8 +53,10 @@ def split_withheld(
             raise ValueError("withheld indices must be unique")
         if np.any((withheld_indices < 0) | (withheld_indices >= len(sweep))):
             raise ValueError("withheld index outside the sweep")
-        if any(np.isin(group, withheld_indices).all() for group in groups.values()):
+        if not allow_empty_sweeps and any(np.isin(group, withheld_indices).all() for group in groups.values()):
             raise ValueError("withholding must retain at least one fitting frame per acquisition sweep")
+        if len(withheld_indices) >= len(sweep):
+            raise ValueError("withholding must leave at least one fitting frame")
         withheld_indices = np.sort(withheld_indices)
     fit_indices = np.flatnonzero(~np.isin(np.arange(len(sweep)), withheld_indices))
     fit = sweep.subset(fit_indices)
@@ -82,8 +88,12 @@ def evaluate_withheld(
     window_size: int = 7,
     image_metrics: bool = True,
     mask_metrics: bool = True,
+    role: str = "withheld",
 ) -> list[MetricValue]:
     """Render withheld poses only after fitting; score whole-organ foreground as label > 0.
+
+    ``role`` names the metric family (``withheld`` by default; ``fitting`` scores the planes the
+    model was fitted on, the "training SSIM" of the reconstruction papers).
 
     Image metrics score the complete withheld frame, including reconstruction holes as
     zero. This deliberately penalizes missing reconstruction support. No reference 3D
@@ -99,12 +109,12 @@ def evaluate_withheld(
         families["dice"] = []
     if withheld is None:
         return [
-            MetricValue.undefined(f"withheld_{name}", "no withheld frames", category="consistency") for name in families
+            MetricValue.undefined(f"{role}_{name}", f"no {role} frames", category="consistency") for name in families
         ]
     for index, pose in enumerate(withheld.poses):
         frame_id = withheld.frame_ids[index] if withheld.frame_ids is not None else str(index)
         # Acquisition sources may repeat frame names; the stable positional index disambiguates.
-        prefix = f"withheld/{index:04d}_{frame_id}/"
+        prefix = f"{role}/{index:04d}_{frame_id}/"
         if image_metrics:
             rendered = result.render_plane(pose, withheld.frame_shape_hw, withheld.spacing_rc)
             scores = image_similarity(rendered, withheld.images[index], prefix=prefix, window_size=window_size)
@@ -120,13 +130,13 @@ def evaluate_withheld(
             families["dice"].append(score)
     for key, values in families.items():
         unit = "dB" if key == "psnr" else ""
-        metrics.append(mean_defined(values, f"withheld_{key}", category="consistency", unit=unit))
+        metrics.append(mean_defined(values, f"{role}_{key}", category="consistency", unit=unit))
         metrics.append(
-            MetricValue(f"withheld_{key}_defined_count", float(sum(v.defined for v in values)), category="consistency")
+            MetricValue(f"{role}_{key}_defined_count", float(sum(v.defined for v in values)), category="consistency")
         )
         metrics.append(
             MetricValue(
-                f"withheld_{key}_undefined_count", float(sum(not v.defined for v in values)), category="consistency"
+                f"{role}_{key}_undefined_count", float(sum(not v.defined for v in values)), category="consistency"
             )
         )
     return metrics

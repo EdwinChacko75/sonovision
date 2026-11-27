@@ -1,0 +1,23 @@
+# @package _global_
+# Paper-style protocol (UltraGauss Dataset A, where ImplicitVol was benchmarked): fit on 160 axial
+# slices of a 96 mm cube at 0.6 mm, score the 160 fitted planes ("train") and 160 orthogonal planes
+# ("test"). Compare with the published per-view SSIM/PSNR; organ and SSIM implementation still differ.
+defaults:
+  - override /data: trusted_paper_protocol
+  - override /recon: ultranerf_studio
+  - override /trainer: gpu
+experiment_name: paper_protocol_ultranerf
+withheld_fraction: 0.0
+withheld_sweep_ids: [linear1]
+eval:
+  reconstruction:
+    fitting_planes: true
+device: cuda
+recon:
+  model: {depth: 8, width: 128, multires: 10, learning_rate: 0.001}
+  steps_per_epoch: 1000
+  grid_spacing_xyz: [1.0, 1.0, 1.0]
+trainer:
+  max_epochs: 100
+  max_steps: -1
+  precision: 32-true

@@ -89,6 +89,28 @@ The Hydra evaluation switches control image similarity, geometry, tissue Dice, s
 and slice consistency. Disabled families are omitted. The implemented surface percentile is fixed
 to the documented HD95 convention; requesting another percentile fails before model fitting.
 
+## Paper-style protocol for reconstruction methods (UltraGauss "Dataset A" geometry)
+
+The UltraGauss paper (Eid et al., ICLR 2026) benchmarked ImplicitVol, RapidVol and UltraGauss
+on 160 x 160 x 160 fetal-brain volumes at 0.6 mm by fitting on 160 linearly spaced axial slices
+and scoring 160 linearly spaced axial, coronal and sagittal slices resampled from the same
+volume ("train" and "test" SSIM/PSNR at convergence). `+experiment=paper_protocol_{compounding,
+implicitvol,ultranerf}` reproduces that geometry on TRUSTED kidneys so our adapted methods can
+be checked against the published per-view numbers:
+
+| element | setting | note |
+|---|---|---|
+| data | `data=trusted_paper_protocol`: 160 x 160 px frames at 0.6 mm (96 mm cube around the kidney), two linear sweeps of 160 frames at 0.6 mm spacing | the second sweep is orthogonal (azimuth 90) |
+| fitting planes | sweep `linear0` ("axial") | scored with `eval.reconstruction.fitting_planes=true` as `fitting_psnr` / `fitting_ssim` (the papers' "train" columns) |
+| test planes | sweep `linear1`, withheld whole via `withheld_sweep_ids=[linear1]` | the papers' orthogonal "sagittal" column; coronal (planes normal to depth) is not expressible as a probe-above-organ sweep and is omitted |
+| metrics | PSNR, SSIM (`skimage`, window 7) | the papers do not state their SSIM implementation; UltraGauss reports PSNR divided by 10 |
+| budget | 100k frame-steps per kidney | "convergence" rows in the papers |
+
+Remaining differences from the papers: organ (kidney vs fetal brain), an organ that may exceed
+the 96 mm cube, and the SSIM implementation. Whole-sweep withholding is implemented by
+`split_withheld(..., indices=..., allow_empty_sweeps=True)` and recorded in each report's
+`withheld_policy`.
+
 ## Fixed protocol for TRUSTED kidney experiments (locked 2026-11-26)
 
 Every number reported on TRUSTED uses these settings unless a table says otherwise. Changing
