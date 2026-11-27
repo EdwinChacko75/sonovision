@@ -28,8 +28,9 @@ DATA=/home/tanish/sonovision-progress-20261105/UltraNeRF-Studio
 run_job() {
     name=$1
     command=$2
+    always=${3:-}   # pass "always" to run even if the job is already marked OK
 
-    if grep -q "^| $name | OK" "$STATUS" 2>/dev/null; then
+    if [ "$always" != "always" ] && grep -q "^| $name | OK" "$STATUS" 2>/dev/null; then
         echo "skipping $name (already done)"
         return
     fi
@@ -100,9 +101,10 @@ run_job e1_segthy_all \
 run_job e8_segmentation \
     "python -m bench.segment2d --out results/e8_segmentation"
 
-# Figures: PNG montages and CSV tables for the report (~1 min)
+# Figures: PNG montages and CSV tables for the report (~1 min). They depend on every job above,
+# so they are rebuilt on every queue run.
 run_job figures \
-    "python -m analysis.figures"
+    "python -m analysis.figures" always
 
 echo "" >> "$STATUS"
 echo "Queue finished $(date '+%b %d %H:%M')." >> "$STATUS"
