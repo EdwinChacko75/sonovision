@@ -24,7 +24,9 @@ model:
     start: 500
     stop: 15000
     interval: 100
-    grad_threshold: 0.0002
+    grad_threshold: 0.0025   # paper-unspecified; 3DGS's 2e-4 lies below the median of our in-plane statistic on
+                             # 160x128 TRUSTED frames (p50 3.5e-4, p90 1.3e-3, p99 3e-3 on 206L), so it was
+                             # calibrated to select ~2-3% of Gaussians per event (cap reached late in the window)
     grad_statistic: inplane  # in-plane projection of dLoss/dmu (plane analogue of the screen-space gradient)
     percent_dense: 0.01
     split_factor: 1.6
