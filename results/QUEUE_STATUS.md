@@ -20,3 +20,11 @@ Queue finished Nov 26 17:43.
 | figures | OK (0 min) | finished Nov 26 17:55 |
 
 Queue finished Nov 26 17:55.
+| e6_scale_network | running | started Nov 26 18:23 |
+| e6_scale_network | OK (61 min) | finished Nov 26 19:24 |
+| e8_segmentation | running | started Nov 26 19:24 |
+| e8_segmentation | OK (31 min) | finished Nov 26 19:56 |
+| figures | running | started Nov 26 19:56 |
+| figures | OK (0 min) | finished Nov 26 19:56 |
+
+Queue finished Nov 26 19:56.

@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" width="720" height="420" font-family="Helvetica, Arial, sans-serif">
+<rect width="720" height="420" fill="#fcfcfb"/>
+<text x="64" y="24" font-size="16" font-weight="600" fill="#0b0b0b">Simulated sweep: image quality at withheld frames</text>
+<text x="64" y="42" font-size="12" fill="#52514e">E1, UltraNeRF-Studio l2, mean of 5 test blocks x 3 seeds. Higher is better.</text>
+<line x1="64" x2="550" y1="323.1" y2="323.1" stroke="#e4e3df"/>
+<text x="56" y="327.1" font-size="11" fill="#52514e" text-anchor="end">15</text>
+<line x1="64" x2="550" y1="254.9" y2="254.9" stroke="#e4e3df"/>
+<text x="56" y="258.9" font-size="11" fill="#52514e" text-anchor="end">20</text>
+<line x1="64" x2="550" y1="186.7" y2="186.7" stroke="#e4e3df"/>
+<text x="56" y="190.7" font-size="11" fill="#52514e" text-anchor="end">25</text>
+<line x1="64" x2="550" y1="118.5" y2="118.5" stroke="#e4e3df"/>
+<text x="56" y="122.5" font-size="11" fill="#52514e" text-anchor="end">30</text>
+<text x="64.0" y="382" font-size="11" fill="#52514e" text-anchor="middle">0</text>
+<text x="145.0" y="382" font-size="11" fill="#52514e" text-anchor="middle">2</text>
+<text x="226.0" y="382" font-size="11" fill="#52514e" text-anchor="middle">4</text>
+<text x="307.0" y="382" font-size="11" fill="#52514e" text-anchor="middle">6</text>
+<text x="388.0" y="382" font-size="11" fill="#52514e" text-anchor="middle">8</text>
+<text x="469.0" y="382" font-size="11" fill="#52514e" text-anchor="middle">10</text>
+<text x="550.0" y="382" font-size="11" fill="#52514e" text-anchor="middle">12</text>
+<line x1="64" x2="550" y1="364" y2="364" stroke="#52514e"/>
+<text x="307.0" y="406" font-size="12" fill="#52514e" text-anchor="middle">Mean distance from a withheld pixel to the nearest training pixel (mm)</text>
+<text transform="translate(16 214.0) rotate(-90)" font-size="12" fill="#52514e" text-anchor="middle">PSNR (dB)</text>
+<polyline points="131.7,98.0 185.9,123.9 242.2,145.1 376.1,176.9 489.5,192.5" fill="none" stroke="#2a78d6" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray=""/>
+<circle cx="131.7" cy="98.0" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"><title>IDW (spatial baseline): 31.51 dB at 1.7 mm</title></circle>
+<circle cx="185.9" cy="123.9" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"><title>IDW (spatial baseline): 29.61 dB at 3.0 mm</title></circle>
+<circle cx="242.2" cy="145.1" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"><title>IDW (spatial baseline): 28.05 dB at 4.4 mm</title></circle>
+<circle cx="376.1" cy="176.9" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"><title>IDW (spatial baseline): 25.72 dB at 7.7 mm</title></circle>
+<circle cx="489.5" cy="192.5" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"><title>IDW (spatial baseline): 24.58 dB at 10.5 mm</title></circle>
+<polyline points="131.7,94.5 185.9,203.4 242.2,309.9 376.1,336.4 489.5,336.4" fill="none" stroke="#eb6834" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray=""/>
+<circle cx="131.7" cy="94.5" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"><title>Team compounding: 31.76 dB at 1.7 mm</title></circle>
+<circle cx="185.9" cy="203.4" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"><title>Team compounding: 23.78 dB at 3.0 mm</title></circle>
+<circle cx="242.2" cy="309.9" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"><title>Team compounding: 15.97 dB at 4.4 mm</title></circle>
+<circle cx="376.1" cy="336.4" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"><title>Team compounding: 14.03 dB at 7.7 mm</title></circle>
+<circle cx="489.5" cy="336.4" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"><title>Team compounding: 14.03 dB at 10.5 mm</title></circle>
+<polyline points="131.7,109.5 185.9,131.8 242.2,151.5 376.1,201.7 489.5,220.6" fill="none" stroke="#1baf7a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray=""/>
+<circle cx="131.7" cy="109.5" r="4.5" fill="#1baf7a" stroke="#fcfcfb" stroke-width="2"><title>Fourier MLP: 30.66 dB at 1.7 mm</title></circle>
+<circle cx="185.9" cy="131.8" r="4.5" fill="#1baf7a" stroke="#fcfcfb" stroke-width="2"><title>Fourier MLP: 29.03 dB at 3.0 mm</title></circle>
+<circle cx="242.2" cy="151.5" r="4.5" fill="#1baf7a" stroke="#fcfcfb" stroke-width="2"><title>Fourier MLP: 27.58 dB at 4.4 mm</title></circle>
+<circle cx="376.1" cy="201.7" r="4.5" fill="#1baf7a" stroke="#fcfcfb" stroke-width="2"><title>Fourier MLP: 23.90 dB at 7.7 mm</title></circle>
+<circle cx="489.5" cy="220.6" r="4.5" fill="#1baf7a" stroke="#fcfcfb" stroke-width="2"><title>Fourier MLP: 22.51 dB at 10.5 mm</title></circle>
+<polyline points="131.7,155.1 185.9,192.3 242.2,226.2 376.1,269.0 489.5,276.9" fill="none" stroke="#eda100" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray=""/>
+<circle cx="131.7" cy="155.1" r="4.5" fill="#eda100" stroke="#fcfcfb" stroke-width="2"><title>Hash-grid: 27.32 dB at 1.7 mm</title></circle>
+<circle cx="185.9" cy="192.3" r="4.5" fill="#eda100" stroke="#fcfcfb" stroke-width="2"><title>Hash-grid: 24.59 dB at 3.0 mm</title></circle>
+<circle cx="242.2" cy="226.2" r="4.5" fill="#eda100" stroke="#fcfcfb" stroke-width="2"><title>Hash-grid: 22.10 dB at 4.4 mm</title></circle>
+<circle cx="376.1" cy="269.0" r="4.5" fill="#eda100" stroke="#fcfcfb" stroke-width="2"><title>Hash-grid: 18.97 dB at 7.7 mm</title></circle>
+<circle cx="489.5" cy="276.9" r="4.5" fill="#eda100" stroke="#fcfcfb" stroke-width="2"><title>Hash-grid: 18.39 dB at 10.5 mm</title></circle>
+<polyline points="131.7,104.1 185.9,132.6 242.2,192.3 376.1,283.7 489.5,299.2" fill="none" stroke="#e87ba4" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray=""/>
+<circle cx="131.7" cy="104.1" r="4.5" fill="#e87ba4" stroke="#fcfcfb" stroke-width="2"><title>Gaussian field: 31.06 dB at 1.7 mm</title></circle>
+<circle cx="185.9" cy="132.6" r="4.5" fill="#e87ba4" stroke="#fcfcfb" stroke-width="2"><title>Gaussian field: 28.97 dB at 3.0 mm</title></circle>
+<circle cx="242.2" cy="192.3" r="4.5" fill="#e87ba4" stroke="#fcfcfb" stroke-width="2"><title>Gaussian field: 24.59 dB at 4.4 mm</title></circle>
+<circle cx="376.1" cy="283.7" r="4.5" fill="#e87ba4" stroke="#fcfcfb" stroke-width="2"><title>Gaussian field: 17.89 dB at 7.7 mm</title></circle>
+<circle cx="489.5" cy="299.2" r="4.5" fill="#e87ba4" stroke="#fcfcfb" stroke-width="2"><title>Gaussian field: 16.75 dB at 10.5 mm</title></circle>
+<rect x="558" y="187.5" width="10" height="10" rx="2" fill="#2a78d6"/>
+<text x="574" y="196.5" font-size="12" fill="#0b0b0b">IDW (spatial baseline)</text>
+<rect x="558" y="215.6" width="10" height="10" rx="2" fill="#1baf7a"/>
+<text x="574" y="224.6" font-size="12" fill="#0b0b0b">Fourier MLP</text>
+<rect x="558" y="271.9" width="10" height="10" rx="2" fill="#eda100"/>
+<text x="574" y="280.9" font-size="12" fill="#0b0b0b">Hash-grid</text>
+<rect x="558" y="294.2" width="10" height="10" rx="2" fill="#e87ba4"/>
+<text x="574" y="303.2" font-size="12" fill="#0b0b0b">Gaussian field</text>
+<rect x="558" y="331.4" width="10" height="10" rx="2" fill="#eb6834"/>
+<text x="574" y="340.4" font-size="12" fill="#0b0b0b">Team compounding</text>
+</svg>

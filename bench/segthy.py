@@ -27,6 +27,13 @@ ROOTS = {
     "network": BASE / "network_results",  # ~505 scans, thyroid labels predicted by the authors' QuickNAT
 }
 ROOT = ROOTS["expert"]
+# Three label files in network_results have typos in their names, so they do not match their
+# ultrasound file. Key = correct case name (from the US file), value = label file name as released.
+LABEL_TYPOS = {
+    "005_P2_3_left": "005_P2_3_lett",
+    "010_P2_1_right": "010_P2_1_rigtt",
+    "026_P2_3_left": "026_P2_left",
+}
 DTYPES = {2: np.uint8, 4: np.int16, 8: np.int32, 16: np.float32, 64: np.float64, 512: np.uint16}
 
 
@@ -57,7 +64,7 @@ def read_nifti(path: Path):
 
 def _files(source: str, case: str) -> tuple[Path, Path]:
     root = ROOTS[source]
-    label = next((root / "US_thyroid_label").glob(f"{case}.nii*"))
+    label = next((root / "US_thyroid_label").glob(f"{LABEL_TYPOS.get(case, case)}.nii*"))
     us = next((root / "US").glob(f"{case}_US.nii*"), None) or next((root / "US").glob(f"{case}*.nii*"))
     return us, label
 
@@ -91,8 +98,9 @@ def labels_on_image_grid(lab, lab_affine, us_affine, small_shape, f: int) -> np.
 
 def list_cases(source: str = "expert") -> list[str]:
     """Case names that have a label file, e.g. '002_P1_3_right' (volunteer_physician_repeat_lobe)."""
+    fixed = {v: k for k, v in LABEL_TYPOS.items()}
     names = (p.name.split(".nii")[0] for p in (ROOTS[source] / "US_thyroid_label").glob("*.nii*"))
-    return sorted(n for n in names if not n.startswith("."))
+    return sorted(fixed.get(n, n) for n in names if not n.startswith("."))
 
 
 def load_volumes(case: str, source: str = "expert", downsample: int = 4):
