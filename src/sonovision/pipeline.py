@@ -213,6 +213,11 @@ def run_case(
     save_sweep(model_sweep, destination / "fitting.npz")
     if withheld is not None:
         save_sweep(withheld, destination / "withheld.npz")
+        # The renders the withheld metrics scored (model renderer, or the volume resampled), for figures.
+        rendered = np.stack(
+            [reconstruction.render_plane(pose, withheld.frame_shape_hw, withheld.spacing_rc) for pose in withheld.poses]
+        )
+        np.savez_compressed(destination / "withheld_rendered.npz", images=rendered.astype(np.float32))
     for key in ("weights", "coverage_mask", "filled_mask", "filled_coverage_mask"):
         array = reconstruction.extras.get(key)
         if array is not None:

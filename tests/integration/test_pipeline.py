@@ -121,6 +121,8 @@ def test_pipeline_artifacts_roundtrip_physical_geometry_masks_and_finite_reports
     assert np.array_equal(segmentation.array, result.segmentation.labels.array)
     assert segmentation.kind == "label" and segmentation.labels == {1: "organ"}
     fit, held = load_sweep(tmp_path / "fitting.npz"), load_sweep(tmp_path / "withheld.npz")
+    rendered = np.load(tmp_path / "withheld_rendered.npz")["images"]
+    assert rendered.shape == held.images.shape and rendered.dtype == np.float32 and np.isfinite(rendered).all()
     assert not set(fit.frame_ids) & set(held.frame_ids)
     assert fit.masks is None and held.masks is not None
     assert len(fit) + len(held) == len(case.sweep)

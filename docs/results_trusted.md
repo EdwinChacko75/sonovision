@@ -89,7 +89,9 @@ noisy at 100k (SSIM 0.75) and settles at ~0.87 only after 150k as its learning r
 | UltraGauss-100k (from paper), t = 5 min | 32.45 ± 1.05 | 0.874 ± 0.013 | 0.799 ± 0.021 | 5 min (2.3k-5.0k steps) |
 | UltraGauss-100k, t = 20 min | 34.60 ± 0.71 | 0.897 ± 0.009 | 0.825 ± 0.026 | 20 min (7.4k-14.8k steps) |
 | UltraGauss-100k, 1 h budget | 35.15 ± 0.63 | 0.901 ± 0.010 | 0.832 ± 0.026 | 60 min (17.8k-35.6k steps) |
-| UltraGauss-300k | running (4 of 8 kidneys fitted) | | | |
+| UltraGauss-300k, t = 5 min | 31.82 ± 1.08 | 0.875 ± 0.015 | 0.771 ± 0.018 | 5 min (1.4k-2.7k steps) |
+| UltraGauss-300k, t = 20 min | 34.35 ± 0.63 | 0.909 ± 0.007 | 0.810 ± 0.041 | 20 min (5.2k-9.6k steps) |
+| UltraGauss-300k, 1 h budget | 35.44 ± 0.54 | 0.913 ± 0.008 | 0.817 ± 0.037 | 60 min (13.5k-21.8k steps) |
 
 Ultra-NeRF's fitted-plane and withheld-plane scores are within 0.5 dB on every kidney, so it is
 capacity-limited (the stochastic speckle renderer and the ~12 mm shortest encoded wavelength),
@@ -107,16 +109,16 @@ on every kidney (+0.3 to +2.9 dB). At t = 5 min it is behind compounding on 7 of
 done 2.3k-5.0k steps and densification (start 500, every 100) has barely begun. Per kidney,
 withheld PSNR / SSIM:
 
-| kidney | compounding | Ultra-NeRF | ImplicitVol | UltraGauss-100k t = 5 | t = 20 | 1 h | steps at 5 / 20 / 60 min |
-|---|---|---|---|---|---|---|---|
-| 263L | 34.21 / 0.864 | 27.30 / 0.572 | 33.38 / 0.857 | 31.45 / 0.853 | 34.28 / 0.889 | 34.42 / 0.891 | 2.6k / 8.5k / 19.8k |
-| 263R | 34.97 / 0.876 | 26.75 / 0.527 | 33.43 / 0.851 | 33.49 / 0.889 | 36.03 / 0.901 | 36.36 / 0.902 | 5.0k / 14.8k / 35.6k |
-| 443R | 34.34 / 0.872 | 29.25 / 0.686 | 32.87 / 0.846 | 33.57 / 0.884 | 34.82 / 0.894 | 34.99 / 0.894 | 3.8k / 12.5k / 28.8k |
-| 711L | 34.59 / 0.879 | 25.57 / 0.499 | 34.17 / 0.885 | 33.11 / 0.880 | 35.27 / 0.899 | 35.49 / 0.905 | 3.8k / 11.0k / 23.4k |
-| 738R | 34.72 / 0.867 | 28.89 / 0.656 | 34.18 / 0.860 | 32.75 / 0.867 | 34.24 / 0.883 | 34.67 / 0.885 | 3.5k / 11.7k / 27.8k |
-| 466L | 32.76 / 0.877 | 26.31 / 0.603 | 34.04 / 0.901 | 30.49 / 0.875 | 34.08 / 0.914 | 35.19 / 0.921 | 2.3k / 7.4k / 18.4k |
-| 466R | 33.78 / 0.882 | 25.76 / 0.550 | 33.84 / 0.889 | 33.15 / 0.885 | 34.43 / 0.901 | 35.63 / 0.908 | 3.5k / 10.7k / 25.5k |
-| 721L | 33.12 / 0.865 | 26.89 / 0.582 | 34.18 / 0.882 | 31.62 / 0.856 | 33.66 / 0.892 | 34.43 / 0.902 | 2.4k / 7.6k / 17.8k |
+| kidney | compounding | Ultra-NeRF | ImplicitVol | UltraGauss-100k t = 5 | t = 20 | 1 h | steps at 5 / 20 / 60 min | UltraGauss-300k 1 h | steps (300k) |
+|---|---|---|---|---|---|---|---|---|---|
+| 263L | 34.21 / 0.864 | 27.30 / 0.572 | 33.38 / 0.857 | 31.45 / 0.853 | 34.28 / 0.889 | 34.42 / 0.891 | 2.6k / 8.5k / 19.8k | 34.66 / 0.905 | 1.6k / 5.9k / 15.5k |
+| 263R | 34.97 / 0.876 | 26.75 / 0.527 | 33.43 / 0.851 | 33.49 / 0.889 | 36.03 / 0.901 | 36.36 / 0.902 | 5.0k / 14.8k / 35.6k | 36.16 / 0.916 | 2.7k / 9.6k / 21.4k |
+| 443R | 34.34 / 0.872 | 29.25 / 0.686 | 32.87 / 0.846 | 33.57 / 0.884 | 34.82 / 0.894 | 34.99 / 0.894 | 3.8k / 12.5k / 28.8k | 35.62 / 0.909 | 2.1k / 8.3k / 21.8k |
+| 711L | 34.59 / 0.879 | 25.57 / 0.499 | 34.17 / 0.885 | 33.11 / 0.880 | 35.27 / 0.899 | 35.49 / 0.905 | 3.8k / 11.0k / 23.4k | 35.44 / 0.910 | 2.1k / 8.3k / 19.6k |
+| 738R | 34.72 / 0.867 | 28.89 / 0.656 | 34.18 / 0.860 | 32.75 / 0.867 | 34.24 / 0.883 | 34.67 / 0.885 | 3.5k / 11.7k / 27.8k | 35.34 / 0.901 | 2.1k / 7.7k / 19.8k |
+| 466L | 32.76 / 0.877 | 26.31 / 0.603 | 34.04 / 0.901 | 30.49 / 0.875 | 34.08 / 0.914 | 35.19 / 0.921 | 2.3k / 7.4k / 18.4k | 34.91 / 0.929 | 1.4k / 5.2k / 13.5k |
+| 466R | 33.78 / 0.882 | 25.76 / 0.550 | 33.84 / 0.889 | 33.15 / 0.885 | 34.43 / 0.901 | 35.63 / 0.908 | 3.5k / 10.7k / 25.5k | 36.31 / 0.922 | 2.0k / 7.4k / 17.1k |
+| 721L | 33.12 / 0.865 | 26.89 / 0.582 | 34.18 / 0.882 | 31.62 / 0.856 | 33.66 / 0.892 | 34.43 / 0.902 | 2.4k / 7.6k / 17.8k | 35.06 / 0.915 | 1.4k / 5.3k / 14.0k |
 
 Where it is weak, and why the t = 5 row has the widest spread: the rows are wall-clock on a shared
 machine, and the step count reached in 5 minutes ranged from 2.3k to 5.0k (206L alone on its GPU:
@@ -127,12 +129,26 @@ shadowed export) sits within one standard deviation of compounding (0.842, 20.7 
 ImplicitVol (0.844, 27.8 ± 1.0 dB):
 its lead on observed voxels does not reach the 40-45 % of the grid no frame touches, where its
 untouched Gaussians keep their initial values (see the 206L section and `docs/research_methods.md`).
-The plain colour export would have scored 9.5 ± 0.9 dB / 0.49 here. The ImplicitVol row is the
-other agent's run (`outputs/trusted-implicitvol-test`); the UltraGauss runs are under
-`outputs/trusted_ultragauss/<kidney>{_t05,_t20,_final}` in the `feat/ultragauss` worktree. The
+The plain colour export would have scored 9.5 ± 0.9 dB / 0.49 here.
+
+N = 300k (`trusted_ultragauss_300k`, 1.7 GB peak, N grows to 333k-1.2M with two kidneys at the 4N
+cap) reproduces the ordering the paper reports: behind 100k at t = 5 min (31.8 vs 32.5 dB, half the
+steps per minute), level at t = 20 min, and ahead at the one-hour budget (35.44 ± 0.54 vs 35.15 ±
+0.63 dB, 0.913 vs 0.901 SSIM; ahead on 5 of 8 kidneys, and above compounding on all 8). Its
+3D-vs-source SSIM (0.817) is below 100k's (0.832) for the same reason as above: more Gaussians
+never touched by a frame. The 721L-300k fit was restarted after a session restart killed the
+queue; its scored checkpoint is `last-v1.ckpt` (13,983 steps), and the killed fit's files sit in
+`killed_run_before_restart/` next to it. The ImplicitVol row is the other agent's run
+(`outputs/trusted-implicitvol-test`); the UltraGauss runs are under
+`outputs/trusted_ultragauss{,_300k}/<kidney>{_t05,_t20,_final}` in the `feat/ultragauss` worktree. The
 table above is `sonovision-results` over the four run directories with `--split <run>/splits.json:test`
 (UltraGauss stages collected as `<subject>` symlinks under `outputs/tables/ultragauss-100k-<stage>`);
 its `reconstruction_fit_seconds` for the snapshot stages is checkpoint-load time, not the budget.
+`scripts/plot_reconstruction_accuracy.py` draws this table as a figure (per-kidney dots and means for
+PSNR and SSIM, the UltraGauss wall-clock curve against the compounding mean, and one withheld plane
+of 263L as measured and as each method rendered it, with error maps); every run now writes the
+renders it was scored on to `withheld_rendered.npz`. The PNG stays under `outputs/figures/` (TRUSTED
+frames are not redistributable), the script and numbers are in Git.
 
 ### Paper-style protocol (UltraGauss "Dataset A" geometry; 3 kidneys: 263L, 443R, 711L)
 
@@ -247,6 +263,5 @@ python scripts/recon_figures.py lattice --subject 263L --out outputs/figures/263
 
 ## Not yet in this table
 
-- UltraGauss-300k test split (4 of 8 kidneys fitted; 100k rows are in).
 - Ultra-NeRF with the paper's 0.9 SSIM + 0.1 L2 loss (ablation; adaptation uses MSE).
 - Tanish's coverage benchmark on the resliced sweeps.
