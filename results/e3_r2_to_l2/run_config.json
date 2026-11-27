@@ -1,0 +1,103 @@
+{
+  "args": {
+    "mode": "cross",
+    "data_root": "/data",
+    "sweep": "l2",
+    "train_sweep": "r2",
+    "test_sweep": "l2",
+    "downsample": 4,
+    "methods": "all",
+    "test_starts": [
+      90
+    ],
+    "buffers": [
+      0,
+      10,
+      30
+    ],
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "test_len": 20,
+    "n_train": 120,
+    "out": "results/e3_r2_to_l2",
+    "save_predictions": true
+  },
+  "methods": [
+    "nearest",
+    "idw",
+    "compounding_gaussian",
+    "compounding_idw",
+    "fourier_mlp",
+    "hashgrid",
+    "gaussian_field"
+  ],
+  "environment": {
+    "python": "3.12.3",
+    "numpy": "2.1.0",
+    "torch": "2.15.0a0+875d815502.nv26.10",
+    "gpu": "NVIDIA GB10"
+  },
+  "sweeps": {
+    "r2": {
+      "hashes": {
+        "images.npy": "e1b4eebb00215f57871d5595eae12bd92bc6e6d9e4957a4b1359650d67787a03",
+        "poses.npy": "c7079d6e672f2f94b5632c6a04e33bb3be5d4c3074f2ccc043a1e828da845d66"
+      },
+      "pose_audit": {
+        "finite": true,
+        "max_orthogonality_error": 1.1920928955078125e-07,
+        "determinant_range": [
+          0.9999999403953552,
+          1.0
+        ],
+        "translation_min_mm": [
+          71.37835693359375,
+          -117.47157287597656,
+          21.492826461791992
+        ],
+        "translation_max_mm": [
+          72.10637664794922,
+          -109.20684814453125,
+          76.23157501220703
+        ]
+      },
+      "working_shape": [
+        200,
+        128,
+        64
+      ]
+    },
+    "l2": {
+      "hashes": {
+        "images.npy": "61f4bca1f95333ebbd264d0a738c3f2a551fe8c9de9294885c9aaa2fb34d7355",
+        "poses.npy": "ca6af88a83345e15b7d4dc47f587b1c3d115a48d4445438e52deaaffc2ba0983"
+      },
+      "pose_audit": {
+        "finite": true,
+        "max_orthogonality_error": 0.010034304112195969,
+        "determinant_range": [
+          0.9998993277549744,
+          1.0
+        ],
+        "translation_min_mm": [
+          71.17386627197266,
+          -117.43897247314453,
+          35.58209991455078
+        ],
+        "translation_max_mm": [
+          71.8957748413086,
+          -109.19498443603516,
+          87.11507415771484
+        ]
+      },
+      "working_shape": [
+        200,
+        128,
+        64
+      ]
+    }
+  }
+}

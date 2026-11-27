@@ -5,6 +5,10 @@ A University of Toronto Engineering Science capstone framework for turning calib
 interactive visualization**. Built with PyTorch, PyTorch Lightning, Hydra, NumPy/SciPy,
 medical imaging libraries and PyVista/VTK.
 
+> **Reconstruction benchmark (Tanish Sharma):** `bench/`, `analysis/`, `scripts/`, `experiments/`
+> and `results/` add a coverage and cross-sweep evaluation of reconstruction methods on simulated
+> ultrasound, including this repository's compounding. See [`bench/README.md`](bench/README.md).
+
 > **Educational research prototype only. Not clinically validated. Never for diagnosis or
 > commercial use.** Synthetic examples demonstrate software behavior, not patient anatomy.
 

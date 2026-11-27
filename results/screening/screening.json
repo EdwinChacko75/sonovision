@@ -1,0 +1,669 @@
+{
+  "ultranerf_studio_bundled": {
+    "card": {
+      "organ": "liver (simulated from CT)",
+      "real_or_simulated": "simulated",
+      "intrinsic_motion": "none (simulation)",
+      "healthy_subjects": "n/a (one simulated volume)",
+      "license": "MIT (software); data terms unverified",
+      "access": "already on DGX",
+      "approx_size": "110 MB",
+      "labels_claimed": "none",
+      "source": "https://github.com/mfazampour/UltraNeRF-Studio (commit ec78eac)",
+      "notes": "2 sweeps (l2, r2), 200 frames each, different beam tilt."
+    },
+    "subjects": [
+      {
+        "subject": "ultranerf_studio_liver_sim",
+        "frames": 400,
+        "sweeps": 2,
+        "frame_hw": [
+          128,
+          64
+        ],
+        "spacing_rc_mm": [
+          1.0881,
+          1.25
+        ],
+        "label_classes": {},
+        "has_frame_masks": false,
+        "has_3d_reference": false,
+        "max_rigidity_error": 0.010034305731950244,
+        "median_frame_step_mm": 0.26852202417016074,
+        "beam_directions": 2,
+        "test_frames": [
+          90,
+          91,
+          92,
+          93,
+          94,
+          95,
+          96,
+          97,
+          98,
+          99,
+          100,
+          101,
+          102,
+          103,
+          104,
+          105,
+          106,
+          107,
+          108,
+          109
+        ],
+        "nearest_mm_mean": 0.32419266161029975,
+        "idw_psnr_db": 26.7159423828125,
+        "idw_ssim": 0.6790813118219375,
+        "compounding_seconds": 14.059594459977234,
+        "grid_coverage_fraction": 0.6705339878030641,
+        "compounding_psnr_db": 27.35835838317871,
+        "compounding_ssim": 0.7177102714776993
+      }
+    ],
+    "verdict": {
+      "tier": "SECONDARY",
+      "reasons": [],
+      "loaded": true,
+      "can_measure_O1_anatomy": false,
+      "can_measure_O2_input_consistency": false,
+      "can_measure_O3_labels": false,
+      "can_measure_image_agreement": true,
+      "multi_direction": true,
+      "real_data": false
+    }
+  },
+  "team_phantom": {
+    "card": {
+      "organ": "generic ellipsoid organ + vessels + cyst",
+      "real_or_simulated": "synthetic (team generator)",
+      "intrinsic_motion": "none",
+      "healthy_subjects": "n/a",
+      "license": "team code",
+      "access": "generated on the fly",
+      "approx_size": "generated",
+      "labels_claimed": "frame masks + 3D reference label volume",
+      "source": "EdwinChacko75/sonovision data/synthetic.py",
+      "notes": "Software check only. Never report as anatomy."
+    },
+    "subjects": [
+      {
+        "subject": "synthetic_1000",
+        "frames": 80,
+        "sweeps": 3,
+        "frame_hw": [
+          64,
+          80
+        ],
+        "spacing_rc_mm": [
+          1.0,
+          1.0
+        ],
+        "label_classes": {
+          "1": "organ",
+          "2": "vessel",
+          "3": "cyst"
+        },
+        "has_frame_masks": true,
+        "has_3d_reference": true,
+        "max_rigidity_error": 2.220446049250313e-16,
+        "median_frame_step_mm": 1.612903225806452,
+        "beam_directions": 5,
+        "test_frames": [
+          15,
+          16,
+          17
+        ],
+        "nearest_mm_mean": 0.9378638910239636,
+        "idw_psnr_db": 24.183263778686523,
+        "idw_ssim": 0.5972824494043986,
+        "compounding_seconds": 1.8242548269918188,
+        "grid_coverage_fraction": 0.5500869565217391,
+        "compounding_psnr_db": 25.17167854309082,
+        "compounding_ssim": 0.6380496819814047,
+        "o2_dice_per_class": {
+          "1": 0.9783080260303688,
+          "2": 0.8440366972477065,
+          "3": 0.9411764705882353
+        },
+        "o2_mean_dice": 0.9211737312887701,
+        "o1_dice_per_class_supported": {
+          "1": 0.9863091133144156,
+          "2": 0.9534562211981567,
+          "3": 0.9720234222511386
+        },
+        "o1_mean_dice_supported": 0.9705962522545702,
+        "o1_supported_fraction": 0.7511953125
+      },
+      {
+        "subject": "synthetic_1001",
+        "frames": 80,
+        "sweeps": 3,
+        "frame_hw": [
+          64,
+          80
+        ],
+        "spacing_rc_mm": [
+          1.0,
+          1.0
+        ],
+        "label_classes": {
+          "1": "organ",
+          "2": "vessel",
+          "3": "cyst"
+        },
+        "has_frame_masks": true,
+        "has_3d_reference": true,
+        "max_rigidity_error": 2.220446049250313e-16,
+        "median_frame_step_mm": 1.612903225806452,
+        "beam_directions": 5,
+        "test_frames": [
+          15,
+          16,
+          17
+        ],
+        "nearest_mm_mean": 0.9378638910239636,
+        "idw_psnr_db": 24.273895263671875,
+        "idw_ssim": 0.590934693813324,
+        "compounding_seconds": 1.8265582669992,
+        "grid_coverage_fraction": 0.5500869565217391,
+        "compounding_psnr_db": 25.289514541625977,
+        "compounding_ssim": 0.6315149664878845,
+        "o2_dice_per_class": {
+          "1": 0.980284659989457,
+          "2": 0.916030534351145,
+          "3": 0.9411764705882353
+        },
+        "o2_mean_dice": 0.9458305549762791,
+        "o1_dice_per_class_supported": {
+          "1": 0.9864457999888074,
+          "2": 0.9547668754349339,
+          "3": 0.9720234222511386
+        },
+        "o1_mean_dice_supported": 0.97107869922496,
+        "o1_supported_fraction": 0.7511953125
+      },
+      {
+        "subject": "synthetic_1002",
+        "frames": 80,
+        "sweeps": 3,
+        "frame_hw": [
+          64,
+          80
+        ],
+        "spacing_rc_mm": [
+          1.0,
+          1.0
+        ],
+        "label_classes": {
+          "1": "organ",
+          "2": "vessel",
+          "3": "cyst"
+        },
+        "has_frame_masks": true,
+        "has_3d_reference": true,
+        "max_rigidity_error": 2.220446049250313e-16,
+        "median_frame_step_mm": 1.612903225806452,
+        "beam_directions": 5,
+        "test_frames": [
+          15,
+          16,
+          17
+        ],
+        "nearest_mm_mean": 0.9378638910239636,
+        "idw_psnr_db": 24.21309471130371,
+        "idw_ssim": 0.6319210529327393,
+        "compounding_seconds": 1.8263158559857402,
+        "grid_coverage_fraction": 0.5500869565217391,
+        "compounding_psnr_db": 25.072874069213867,
+        "compounding_ssim": 0.6671018401781718,
+        "o2_dice_per_class": {
+          "1": 0.9785340896452007,
+          "2": 0.902834008097166,
+          "3": 0.9411764705882353
+        },
+        "o2_mean_dice": 0.940848189443534,
+        "o1_dice_per_class_supported": {
+          "1": 0.9851933162580803,
+          "2": 0.9539671524404348,
+          "3": 0.9720234222511386
+        },
+        "o1_mean_dice_supported": 0.9703946303165513,
+        "o1_supported_fraction": 0.7511953125
+      }
+    ],
+    "verdict": {
+      "tier": "SOFTWARE",
+      "reasons": [],
+      "loaded": true,
+      "can_measure_O1_anatomy": true,
+      "can_measure_O2_input_consistency": true,
+      "can_measure_O3_labels": true,
+      "can_measure_image_agreement": true,
+      "multi_direction": true,
+      "real_data": false
+    }
+  },
+  "ultranerf_liver_full": {
+    "card": {
+      "organ": "liver (simulated from CT with ImFusion)",
+      "real_or_simulated": "simulated",
+      "intrinsic_motion": "none (simulation)",
+      "healthy_subjects": "unknown",
+      "license": "unverified",
+      "access": "Google Drive folder linked in the proposal (ref [4])",
+      "approx_size": "unknown until listed",
+      "labels_claimed": "unverified (CT source suggests labels may exist)",
+      "source": "https://drive.google.com/drive/folders/1aDc3wA2gugUKS6IABsH_TNWQ5Ijk7tmi",
+      "notes": "Proposal cites 1,400 frames; UlRe-NeRF describes 7 sweeps x 200 frames."
+    },
+    "subjects": [
+      {
+        "error": "FileNotFoundError: ultranerf_liver_full: not downloaded yet (expected under /datasets/ultranerf_liver_full). Adapter is written after the files are inspected."
+      }
+    ],
+    "verdict": {
+      "tier": "PENDING",
+      "reasons": [],
+      "loaded": false,
+      "can_measure_O1_anatomy": false,
+      "can_measure_O2_input_consistency": false,
+      "can_measure_O3_labels": false,
+      "can_measure_image_agreement": false,
+      "multi_direction": false,
+      "real_data": false
+    }
+  },
+  "segthy_us": {
+    "card": {
+      "organ": "thyroid (+ carotid, jugular)",
+      "real_or_simulated": "real, healthy volunteers",
+      "intrinsic_motion": "minimal (thyroid); vessels pulsate",
+      "healthy_subjects": "yes (sub-dataset 1, 28 volunteers)",
+      "license": "CC BY",
+      "access": "public download (TUM CAMP page / Academic Torrents)",
+      "approx_size": "US_data.zip ~18.6 GB",
+      "labels_claimed": "thyroid, carotid artery, jugular vein",
+      "source": "https://www.cs.cit.tum.de/camp/publications/segthy-dataset/ (Kr\u00f6nke et al., PLOS ONE 2022)",
+      "notes": "Downloaded 2026-11-25 (19.7 GB). Release has compounded 3D volumes only (0.12 mm), 33 expert-labelled scans + 505 network-labelled. We reslice volumes into 2 perpendicular sweeps; frames are cleaner than raw freehand frames. Labels: 1 thyroid, 2/3 vessels."
+    },
+    "subjects": [
+      {
+        "subject": "001_P1_1_left",
+        "frames": 103,
+        "sweeps": 2,
+        "frame_hw": [
+          113,
+          92
+        ],
+        "spacing_rc_mm": [
+          0.48,
+          0.48
+        ],
+        "label_classes": {
+          "1": "thyroid",
+          "2": "carotid_artery",
+          "3": "jugular_vein"
+        },
+        "has_frame_masks": true,
+        "has_3d_reference": true,
+        "max_rigidity_error": 0.0,
+        "median_frame_step_mm": 0.9599999785423279,
+        "beam_directions": 1,
+        "test_frames": [
+          27,
+          28,
+          29,
+          30,
+          31
+        ],
+        "nearest_mm_mean": 0.2692173852868702,
+        "idw_psnr_db": 35.87592315673828,
+        "idw_ssim": 0.973802363872528,
+        "compounding_seconds": 4.576700442994479,
+        "grid_coverage_fraction": 0.8576666666666667,
+        "compounding_psnr_db": 27.031505584716797,
+        "compounding_ssim": 0.8109562397003174,
+        "o2_dice_per_class": {
+          "1": NaN,
+          "2": 0.9860732667272177,
+          "3": 0.9582947173308619
+        },
+        "o2_mean_dice": 0.9721839920290398,
+        "o1_dice_per_class_supported": {
+          "1": 0.9862711584054695,
+          "2": 0.986700658593584,
+          "3": 0.9863371009812446
+        },
+        "o1_mean_dice_supported": 0.9864363059934327,
+        "o1_supported_fraction": 1.0
+      },
+      {
+        "subject": "003_P3_1_right",
+        "frames": 112,
+        "sweeps": 2,
+        "frame_hw": [
+          131,
+          89
+        ],
+        "spacing_rc_mm": [
+          0.48,
+          0.48
+        ],
+        "label_classes": {
+          "1": "thyroid",
+          "2": "carotid_artery",
+          "3": "jugular_vein"
+        },
+        "has_frame_masks": true,
+        "has_3d_reference": true,
+        "max_rigidity_error": 0.0,
+        "median_frame_step_mm": 0.9599999785423279,
+        "beam_directions": 1,
+        "test_frames": [
+          31,
+          32,
+          33,
+          34,
+          35,
+          36
+        ],
+        "nearest_mm_mean": 0.25887639870804346,
+        "idw_psnr_db": 36.116703033447266,
+        "idw_ssim": 0.9751795828342438,
+        "compounding_seconds": 5.515171937004197,
+        "grid_coverage_fraction": 0.8682511737089202,
+        "compounding_psnr_db": 29.5955753326416,
+        "compounding_ssim": 0.8592628637949625,
+        "o2_dice_per_class": {
+          "1": 0.9795013850415513,
+          "2": 0.9644950017235436,
+          "3": 0.8521739130434782
+        },
+        "o2_mean_dice": 0.9320567666028577,
+        "o1_dice_per_class_supported": {
+          "1": 0.9875980257059104,
+          "2": 0.9798971140866138,
+          "3": 0.9618855009334163
+        },
+        "o1_mean_dice_supported": 0.9764602135753134,
+        "o1_supported_fraction": 1.0
+      },
+      {
+        "subject": "007_P3_1_left",
+        "frames": 131,
+        "sweeps": 2,
+        "frame_hw": [
+          107,
+          131
+        ],
+        "spacing_rc_mm": [
+          0.48,
+          0.48
+        ],
+        "label_classes": {
+          "1": "thyroid",
+          "2": "carotid_artery",
+          "3": "jugular_vein"
+        },
+        "has_frame_masks": true,
+        "has_3d_reference": true,
+        "max_rigidity_error": 0.0,
+        "median_frame_step_mm": 0.9599999785423279,
+        "beam_directions": 1,
+        "test_frames": [
+          29,
+          30,
+          31,
+          32,
+          33,
+          34
+        ],
+        "nearest_mm_mean": 0.24183205566333452,
+        "idw_psnr_db": 39.62291717529297,
+        "idw_ssim": 0.9829028050104777,
+        "compounding_seconds": 7.817991530988365,
+        "grid_coverage_fraction": 0.8777164565292174,
+        "compounding_psnr_db": 30.912612915039062,
+        "compounding_ssim": 0.8651456534862518,
+        "o2_dice_per_class": {
+          "1": 0.9843134339454316,
+          "2": NaN,
+          "3": NaN
+        },
+        "o2_mean_dice": 0.9843134339454316,
+        "o1_dice_per_class_supported": {
+          "1": 0.9899171300603674,
+          "2": 0.9859917401495703,
+          "3": 0.9824561403508771
+        },
+        "o1_mean_dice_supported": 0.9861216701869383,
+        "o1_supported_fraction": 1.0
+      },
+      {
+        "subject": "011_P2_3_right",
+        "frames": 116,
+        "sweeps": 2,
+        "frame_hw": [
+          106,
+          118
+        ],
+        "spacing_rc_mm": [
+          0.48,
+          0.48
+        ],
+        "label_classes": {
+          "1": "thyroid",
+          "2": "carotid_artery",
+          "3": "jugular_vein"
+        },
+        "has_frame_masks": true,
+        "has_3d_reference": true,
+        "max_rigidity_error": 0.0,
+        "median_frame_step_mm": 0.9599999785423279,
+        "beam_directions": 1,
+        "test_frames": [
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "nearest_mm_mean": 0.23999999463558197,
+        "idw_psnr_db": 32.295536041259766,
+        "idw_ssim": 0.9677527546882629,
+        "compounding_seconds": 6.203677380981389,
+        "grid_coverage_fraction": 0.871334733164858,
+        "compounding_psnr_db": 25.041492462158203,
+        "compounding_ssim": 0.7896214604377747,
+        "o2_dice_per_class": {
+          "1": 0.9647411852963241,
+          "2": 0.9805363984674329,
+          "3": NaN
+        },
+        "o2_mean_dice": 0.9726387918818785,
+        "o1_dice_per_class_supported": {
+          "1": 0.9880795444983592,
+          "2": 0.9856475412591174,
+          "3": 0.9911511070503273
+        },
+        "o1_mean_dice_supported": 0.9882927309359345,
+        "o1_supported_fraction": 1.0
+      },
+      {
+        "subject": "020_P2_1_left",
+        "frames": 140,
+        "sweeps": 2,
+        "frame_hw": [
+          120,
+          140
+        ],
+        "spacing_rc_mm": [
+          0.48,
+          0.48
+        ],
+        "label_classes": {
+          "1": "thyroid",
+          "2": "carotid_artery",
+          "3": "jugular_vein"
+        },
+        "has_frame_masks": true,
+        "has_3d_reference": true,
+        "max_rigidity_error": 0.0,
+        "median_frame_step_mm": 0.9599999785423279,
+        "beam_directions": 1,
+        "test_frames": [
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39
+        ],
+        "nearest_mm_mean": 0.25959183093236415,
+        "idw_psnr_db": 38.91489791870117,
+        "idw_ssim": 0.9831710883549282,
+        "compounding_seconds": 9.842368596990127,
+        "grid_coverage_fraction": 0.873051133325106,
+        "compounding_psnr_db": 30.207523345947266,
+        "compounding_ssim": 0.8759881172861371,
+        "o2_dice_per_class": {
+          "1": 0.9305135951661632,
+          "2": 0.9811575997680936,
+          "3": NaN
+        },
+        "o2_mean_dice": 0.9558355974671284,
+        "o1_dice_per_class_supported": {
+          "1": 0.9881693070594135,
+          "2": 0.9848350376229983,
+          "3": 0.9809523809523809
+        },
+        "o1_mean_dice_supported": 0.9846522418782643,
+        "o1_supported_fraction": 1.0
+      },
+      {
+        "subject": "024_P3_1_right",
+        "frames": 125,
+        "sweeps": 2,
+        "frame_hw": [
+          125,
+          122
+        ],
+        "spacing_rc_mm": [
+          0.48,
+          0.48
+        ],
+        "label_classes": {
+          "1": "thyroid",
+          "2": "carotid_artery",
+          "3": "jugular_vein"
+        },
+        "has_frame_masks": true,
+        "has_3d_reference": true,
+        "max_rigidity_error": 0.0,
+        "median_frame_step_mm": 0.9599999785423279,
+        "beam_directions": 1,
+        "test_frames": [
+          27,
+          28,
+          29,
+          30,
+          31
+        ],
+        "nearest_mm_mean": 0.23999999463558197,
+        "idw_psnr_db": 33.24920654296875,
+        "idw_ssim": 0.9707968831062317,
+        "compounding_seconds": 8.05966494299355,
+        "grid_coverage_fraction": 0.8819358031674208,
+        "compounding_psnr_db": 27.708393096923828,
+        "compounding_ssim": 0.8417358636856079,
+        "o2_dice_per_class": {
+          "1": 0.9813056083175048,
+          "2": 0.9693420599379952,
+          "3": NaN
+        },
+        "o2_mean_dice": 0.9753238341277499,
+        "o1_dice_per_class_supported": {
+          "1": 0.9869158088313006,
+          "2": 0.9849704527476618,
+          "3": 0.9714048327909715
+        },
+        "o1_mean_dice_supported": 0.9810970314566446,
+        "o1_supported_fraction": 1.0
+      }
+    ],
+    "verdict": {
+      "tier": "PRIMARY",
+      "reasons": [],
+      "loaded": true,
+      "can_measure_O1_anatomy": true,
+      "can_measure_O2_input_consistency": true,
+      "can_measure_O3_labels": true,
+      "can_measure_image_agreement": true,
+      "multi_direction": false,
+      "real_data": true
+    }
+  },
+  "liverusrecon": {
+    "card": {
+      "organ": "liver",
+      "real_or_simulated": "real, healthy",
+      "intrinsic_motion": "respiratory",
+      "healthy_subjects": "yes (134)",
+      "license": "academic, on request",
+      "access": "email the authors",
+      "approx_size": "unknown",
+      "labels_claimed": "CT-derived liver masks (radiologist)",
+      "source": "MICCAI 2024, Sivayogaraj et al.",
+      "notes": "Only 3 partial 2D views per subject; few-view, not dense sweeps."
+    },
+    "subjects": [
+      {
+        "error": "FileNotFoundError: liverusrecon: not downloaded yet (expected under /datasets/liverusrecon). Adapter is written after the files are inspected."
+      }
+    ],
+    "verdict": {
+      "tier": "PENDING",
+      "reasons": [],
+      "loaded": false,
+      "can_measure_O1_anatomy": false,
+      "can_measure_O2_input_consistency": false,
+      "can_measure_O3_labels": false,
+      "can_measure_image_agreement": false,
+      "multi_direction": false,
+      "real_data": true
+    }
+  },
+  "tus_rec_2024": {
+    "card": {
+      "organ": "forearm",
+      "real_or_simulated": "real",
+      "intrinsic_motion": "none",
+      "healthy_subjects": "yes (volunteers)",
+      "license": "challenge research use only, no commercial",
+      "access": "Zenodo",
+      "approx_size": ">45 GB",
+      "labels_claimed": "none",
+      "source": "https://github-pages.ucl.ac.uk/tus-rec-challenge/TUS-REC2024",
+      "notes": "Optical-tracked poses, but not an organ and no labels."
+    },
+    "subjects": [
+      {
+        "error": "FileNotFoundError: tus_rec_2024: not downloaded yet (expected under /datasets/tus_rec_2024). Adapter is written after the files are inspected."
+      }
+    ],
+    "verdict": {
+      "tier": "PENDING",
+      "reasons": [],
+      "loaded": false,
+      "can_measure_O1_anatomy": false,
+      "can_measure_O2_input_consistency": false,
+      "can_measure_O3_labels": false,
+      "can_measure_image_agreement": false,
+      "multi_direction": false,
+      "real_data": true
+    }
+  }
+}
