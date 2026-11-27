@@ -86,6 +86,10 @@ noisy at 100k (SSIM 0.75) and settles at ~0.87 only after 150k as its learning r
 | compounding | 34.06 ± 0.73 | 0.873 ± 0.006 | 0.842 ± 0.019 | 53 s |
 | Ultra-NeRF (adapted, 100k steps) | 27.09 ± 1.27 | 0.584 ± 0.059 | 0.320 ± 0.082 | 19 min |
 | ImplicitVol (adapted, 200k steps) | 33.76 ± 0.46 | 0.871 ± 0.019 | 0.844 ± 0.019 | 39 min |
+| UltraGauss-100k (from paper), t = 5 min | 32.45 ± 1.13 | 0.874 ± 0.014 | 0.799 ± 0.022 | 5 min (2.3k-5.0k steps) |
+| UltraGauss-100k, t = 20 min | 34.60 ± 0.75 | 0.897 ± 0.009 | 0.825 ± 0.028 | 20 min (7.4k-14.8k steps) |
+| UltraGauss-100k, 1 h budget | 35.15 ± 0.67 | 0.901 ± 0.011 | 0.832 ± 0.028 | 60 min (17.8k-35.6k steps) |
+| UltraGauss-300k | running (4 of 8 kidneys fitted) | | | |
 
 Ultra-NeRF's fitted-plane and withheld-plane scores are within 0.5 dB on every kidney, so it is
 capacity-limited (the stochastic speckle renderer and the ~12 mm shortest encoded wavelength),
@@ -94,6 +98,37 @@ not under-trained: more steps do not move it. Its withheld SSIM range (0.50-0.69
 ImplicitVol, a plain intensity field with no acoustic renderer, lands within 1 dB of
 compounding; the 7 dB between the two neural rows is the cost of the renderer on data whose
 frames never disagree.
+
+UltraGauss (from the paper, `trusted_ultragauss`: N = 100k, one-hour budget per kidney on one RTX
+2070, snapshots at 5 and 20 minutes scored from the same fit; 1.2 GB peak; N grows to 226k-400k)
+is the first method to beat compounding on withheld planes: ahead on 7 of 8 kidneys at t = 20 min
+and at 1 h (mean +1.1 dB at 1 h; 738R is the exception, 0.05 dB behind), and ahead of ImplicitVol
+on every kidney (+0.3 to +2.9 dB). At t = 5 min it is behind compounding on 7 of 8: the fit has
+done 2.3k-5.0k steps and densification (start 500, every 100) has barely begun. Per kidney,
+withheld PSNR / SSIM:
+
+| kidney | compounding | Ultra-NeRF | ImplicitVol | UltraGauss-100k t = 5 | t = 20 | 1 h | steps at 5 / 20 / 60 min |
+|---|---|---|---|---|---|---|---|
+| 263L | 34.21 / 0.864 | 27.30 / 0.572 | 33.38 / 0.857 | 31.45 / 0.853 | 34.28 / 0.889 | 34.42 / 0.891 | 2.6k / 8.5k / 19.8k |
+| 263R | 34.97 / 0.876 | 26.75 / 0.527 | 33.43 / 0.851 | 33.49 / 0.889 | 36.03 / 0.901 | 36.36 / 0.902 | 5.0k / 14.8k / 35.6k |
+| 443R | 34.34 / 0.872 | 29.25 / 0.686 | 32.87 / 0.846 | 33.57 / 0.884 | 34.82 / 0.894 | 34.99 / 0.894 | 3.8k / 12.5k / 28.8k |
+| 711L | 34.59 / 0.879 | 25.57 / 0.499 | 34.17 / 0.885 | 33.11 / 0.880 | 35.27 / 0.899 | 35.49 / 0.905 | 3.8k / 11.0k / 23.4k |
+| 738R | 34.72 / 0.867 | 28.89 / 0.656 | 34.18 / 0.860 | 32.75 / 0.867 | 34.24 / 0.883 | 34.67 / 0.885 | 3.5k / 11.7k / 27.8k |
+| 466L | 32.76 / 0.877 | 26.31 / 0.603 | 34.04 / 0.901 | 30.49 / 0.875 | 34.08 / 0.914 | 35.19 / 0.921 | 2.3k / 7.4k / 18.4k |
+| 466R | 33.78 / 0.882 | 25.76 / 0.550 | 33.84 / 0.889 | 33.15 / 0.885 | 34.43 / 0.901 | 35.63 / 0.908 | 3.5k / 10.7k / 25.5k |
+| 721L | 33.12 / 0.865 | 26.89 / 0.582 | 34.18 / 0.882 | 31.62 / 0.856 | 33.66 / 0.892 | 34.43 / 0.902 | 2.4k / 7.6k / 17.8k |
+
+Where it is weak, and why the t = 5 row has the widest spread: the rows are wall-clock on a shared
+machine, and the step count reached in 5 minutes ranged from 2.3k to 5.0k (206L alone on its GPU:
+3.6k). The three kidneys with the fewest steps (263L, 466L, 721L) are the three lowest t = 5 scores,
+so that row is a lower bound for them; by 1 h the spread (0.67 dB) is the second-smallest of any
+method. On the 3D-vs-source column UltraGauss (0.832 ± 0.028 SSIM, 21.8 ± 2.1 dB with the
+shadowed export) sits within one standard deviation of compounding (0.842) and ImplicitVol (0.844):
+its lead on observed voxels does not reach the 40-45 % of the grid no frame touches, where its
+untouched Gaussians keep their initial values (see the 206L section and `docs/research_methods.md`).
+The plain colour export would have scored 9.6 ± 0.8 dB / 0.50 here. The ImplicitVol row is the
+other agent's run (`outputs/trusted-implicitvol-test`); the UltraGauss runs are under
+`outputs/trusted_ultragauss/<kidney>{_t05,_t20,_final}` in the `feat/ultragauss` worktree.
 
 ### Paper-style protocol (UltraGauss "Dataset A" geometry; 3 kidneys: 263L, 443R, 711L)
 
@@ -179,6 +214,6 @@ The default stays the paper's model (shadow on); the ablation is the setting to 
 
 ## Not yet in this table
 
-- UltraGauss rows (from-paper implementation) at t = 5 min, t = 20 min and budget end.
+- UltraGauss-300k test split (4 of 8 kidneys fitted; 100k rows are in).
 - Ultra-NeRF with the paper's 0.9 SSIM + 0.1 L2 loss (ablation; adaptation uses MSE).
 - Tanish's coverage benchmark on the resliced sweeps.
