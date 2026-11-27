@@ -20,7 +20,8 @@ unit cube), which is the frame in which the paper's initialisation ``L_ij ~ U[4,
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import torch
@@ -34,7 +35,7 @@ PAPER_CITATION = (
     "M. C. Eid, A. I. L. Namburete, J. F. Henriques, 'UltraGauss: Ultrafast Gaussian Reconstruction of "
     "3D Ultrasound Volumes', ICLR 2026 (arXiv:2505.05643)"
 )
-SOURCE_REVISION = "paper-iclr2026-no-official-code"
+SOURCE_REVISION = "paper-iclr2026-no-official-code-r2"  # r2: Lambda = L L^T + eps I (Sec 4.6) caps extent
 CHI2_3_95 = 7.815  # chi-square, 3 degrees of freedom, p = 0.95 (paper Sec 4.3)
 PARAM_NAMES = ("mu", "l_raw", "c_raw", "a_raw")
 
@@ -95,25 +96,62 @@ class PlaneFrame:
 # ----------------------------------------------------------------------------- Gaussians
 
 
+def add_scaled_identity_to_factor(lower: torch.Tensor, epsilon: float) -> torch.Tensor:
+    """Lower-triangular ``C`` with ``C C^T = L L^T + epsilon I`` for ``L [N,3,3]`` lower-triangular.
+
+    Three rank-one Cholesky updates by ``sqrt(epsilon) e_k`` (Gill, Golub, Murray and Saunders, 1974)
+    in elementwise float arithmetic: never forms ``L L^T``, so the ``epsilon`` term is not lost when
+    entries of ``L`` reach 1e4 (a float32 Cholesky of ``L L^T + epsilon I`` fails there), and autograd
+    sees only elementwise operations.
+    """
+    if epsilon < 0:
+        raise ValueError("epsilon must be non-negative")
+    root = math.sqrt(epsilon)
+    l = [[lower[:, i, j] for j in range(3)] for i in range(3)]
+    zero = torch.zeros_like(l[0][0])
+    for k in range(3):
+        x = [zero, zero, zero]
+        x[k] = torch.full_like(zero, root)
+        for j in range(3):
+            r = torch.sqrt(l[j][j] ** 2 + x[j] ** 2)
+            c, s = r / l[j][j], x[j] / l[j][j]
+            l[j][j] = r
+            for i in range(j + 1, 3):
+                old_lij = l[i][j]
+                l[i][j] = (old_lij + s * x[i]) / c
+                x[i] = (x[i] - s * old_lij) / c
+    rows = [torch.stack([l[i][j] if j <= i else zero for j in range(3)], dim=-1) for i in range(3)]
+    return torch.stack(rows, dim=-2)
+
+
 class GaussianStore(nn.Module):
     """Learnable Gaussian set (Eq 10-11): ``mu [N,3]``, ``l_raw [N,6]``, ``c_raw [N]``, ``a_raw [N]``.
 
     ``l_raw`` holds ``(d11, d22, d33, l21, l31, l32)``; ``L`` has diagonal ``d**2 + beta`` and the three
-    strictly-lower entries, so ``Lambda = L L^T`` is positive definite with eigenvalues >= beta^2.
-    Colour and opacity are sigmoid-constrained. ``grad_accum``/``grad_count`` hold the densification
-    statistic (Sec 4.6, 3DGS style).
+    strictly-lower entries, so ``Lambda = L L^T + epsilon I`` (Sec 4.6) is positive definite with
+    eigenvalues >= max(beta^2, epsilon). ``epsilon`` bounds every marginal standard deviation by
+    ``1 / sqrt(epsilon)``; with ``epsilon = 0`` the precision is exactly Eq 11. Colour and opacity are
+    sigmoid-constrained. ``grad_accum``/``grad_count`` hold the densification statistic (Sec 4.6, 3DGS style).
     """
 
     def __init__(
-        self, mu: torch.Tensor, l_raw: torch.Tensor, c_raw: torch.Tensor, a_raw: torch.Tensor, beta: float
+        self,
+        mu: torch.Tensor,
+        l_raw: torch.Tensor,
+        c_raw: torch.Tensor,
+        a_raw: torch.Tensor,
+        beta: float,
+        epsilon: float = 0.0,
     ) -> None:
         super().__init__()
         n = mu.shape[0]
         if mu.shape != (n, 3) or l_raw.shape != (n, 6) or c_raw.shape != (n,) or a_raw.shape != (n,):
             raise ValueError("Gaussian tensors must be mu [N,3], l_raw [N,6], c_raw [N], a_raw [N]")
-        if not beta > 0:
-            raise ValueError("beta must be positive (Eq 11)")
+        if not beta > 0 or epsilon < 0:
+            raise ValueError("beta must be positive (Eq 11) and epsilon non-negative (Sec 4.6)")
         self.beta = float(beta)
+        self.epsilon = float(epsilon)
+        self._factor_cache: torch.Tensor | None = None
         self.mu = nn.Parameter(mu.clone())
         self.l_raw = nn.Parameter(l_raw.clone())
         self.c_raw = nn.Parameter(c_raw.clone())
@@ -137,15 +175,43 @@ class GaussianStore(nn.Module):
         lower[:, 1, 0], lower[:, 2, 0], lower[:, 2, 1] = raw[:, 3], raw[:, 4], raw[:, 5]
         return lower
 
-    def inverse_lower(self) -> torch.Tensor:
-        """``L^-1`` by forward substitution (Appendix A), never a general inverse."""
+    def factor(self) -> torch.Tensor:
+        """Lower-triangular ``C [N,3,3]`` with ``C C^T = Lambda``: ``L`` itself when ``epsilon = 0``.
+
+        With ``epsilon > 0`` it is the Cholesky factor of ``L L^T + epsilon I`` (a batched 3x3
+        factorisation, differentiable), so every downstream formula keeps the paper's triangular form:
+        ``d^T Lambda d = ||C^T d||^2``, ``Sigma_kk = ||C^-1 n_k||^2`` and ``y = mu + C^-T z``.
+        """
+        if self._factor_cache is not None:
+            return self._factor_cache
         lower = self.lower()
+        if self.epsilon == 0:
+            return lower
+        return add_scaled_identity_to_factor(lower, self.epsilon)
+
+    @contextmanager
+    def cached_factor(self) -> Iterator[torch.Tensor]:
+        """Compute the factor once for a whole render (bounds, rasterisation) instead of per call."""
+        factor = self.factor()
+        self._factor_cache = factor
+        try:
+            yield factor
+        finally:
+            self._factor_cache = None
+
+    def inverse_lower(self) -> torch.Tensor:
+        """``C^-1`` by forward substitution (Appendix A), never a general inverse."""
+        lower = self.factor()
         eye = torch.eye(3, dtype=lower.dtype, device=lower.device).expand(lower.shape[0], 3, 3)
         return torch.linalg.solve_triangular(lower, eye, upper=False)
 
     def precision(self) -> torch.Tensor:
+        """``Lambda = L L^T + epsilon I`` (Sec 4.6)."""
         lower = self.lower()
-        return lower @ lower.transpose(1, 2)
+        precision = lower @ lower.transpose(1, 2)
+        if self.epsilon:
+            precision = precision + self.epsilon * torch.eye(3, dtype=lower.dtype, device=lower.device)
+        return precision
 
     def colour(self) -> torch.Tensor:
         return torch.sigmoid(self.c_raw)
@@ -156,7 +222,7 @@ class GaussianStore(nn.Module):
     def marginal_sigma(self, rotation: torch.Tensor | None = None) -> torch.Tensor:
         """Per-axis standard deviations ``[N,3]`` in the frame whose axes are ``rotation``'s columns.
 
-        ``n^T Sigma n = ||L^-1 n||^2`` because ``Sigma = L^-T L^-1`` (Appendix A), so no covariance
+        ``n^T Sigma n = ||C^-1 n||^2`` because ``Sigma = C^-T C^-1`` (Appendix A), so no covariance
         matrix is ever formed.
         """
         inverse = self.inverse_lower()
@@ -165,7 +231,7 @@ class GaussianStore(nn.Module):
         return torch.sqrt((inverse**2).sum(dim=1))
 
     def sample_offsets(self, z: torch.Tensor) -> torch.Tensor:
-        """``L^-T z`` (Eq 12): offsets distributed as the Gaussians, for ``z [N,3]`` standard normal."""
+        """``C^-T z`` (Eq 12): offsets distributed as the Gaussians, for ``z [N,3]`` standard normal."""
         return torch.einsum("nji,nj->ni", self.inverse_lower(), z)
 
     def tensors(self) -> dict[str, torch.Tensor]:
@@ -195,6 +261,7 @@ def init_gaussians(
     generator: torch.Generator | None = None,
     l_init: tuple[float, float] = (4.0, 5.0),
     beta: float = 1e-4,
+    epsilon: float = 0.0,
     colour: float = 0.5,
     opacity: float = 0.731,
     dtype: torch.dtype = torch.float32,
@@ -213,7 +280,7 @@ def init_gaussians(
     l_raw = l_init[0] + torch.rand(n, 6, generator=generator, dtype=dtype) * (l_init[1] - l_init[0])
     c_raw = torch.full((n,), logit(colour), dtype=dtype)
     a_raw = torch.full((n,), logit(opacity), dtype=dtype)
-    return GaussianStore(mu, l_raw, c_raw, a_raw, beta)
+    return GaussianStore(mu, l_raw, c_raw, a_raw, beta, epsilon)
 
 
 # ----------------------------------------------------------------------------- rasterisation
@@ -278,7 +345,7 @@ def _pairs_chunk(
     u, v = rotation[:, 0], rotation[:, 1]
     points = origin + cols[:, None] * spacing[1] * u + rows[:, None] * spacing[0] * v
     delta = points - mu[gaussian_of_pair]
-    transformed = torch.einsum("pji,pj->pi", lower[gaussian_of_pair], delta)  # L^T delta
+    transformed = torch.einsum("pji,pj->pi", lower[gaussian_of_pair], delta)  # C^T delta
     mahalanobis = (transformed**2).sum(dim=1)
     weight = alpha[gaussian_of_pair] * torch.exp(-0.5 * mahalanobis)
     pixel = rows.to(torch.long) * width + cols.to(torch.long)
@@ -308,7 +375,7 @@ def rasterise_pairs(
     acc = torch.zeros(2, n_pixels, dtype=dtype, device=device)
     if bounds.n_accepted == 0:
         return acc[0].reshape(h, w), acc[1].reshape(h, w), 0
-    lower = store.lower()
+    lower = store.factor()
     alpha, colour = store.opacity(), store.colour()
     boxes = bounds.boxes
     heights = boxes[:, 1] - boxes[:, 0] + 1
@@ -356,7 +423,7 @@ def rasterise_dense(
     """
     h, w = plane.shape_hw
     points = plane.all_points().reshape(-1, 3)  # [P, 3]
-    lower = store.lower()
+    lower = store.factor()
     delta = points[:, None, :] - store.mu[None, :, :]  # [P, N, 3]
     transformed = torch.einsum("nji,pnj->pni", lower, delta)
     weight = store.opacity()[None, :] * torch.exp(-0.5 * (transformed**2).sum(dim=-1))  # [P, N]
@@ -422,13 +489,14 @@ def render_plane_image(
     """Full forward model: bounds (Eq 13-14) -> accumulation (Eq 8) -> composition (Eq 6-7) -> shadow (Eq 15)."""
     if rasteriser not in RASTERISERS:
         raise ValueError(f"rasteriser must be one of {sorted(RASTERISERS)}")
-    bounds = plane_bounds(store, plane, chi2)
-    if rasteriser == "pairs":
-        acc_alpha, acc_colour, n_pairs = rasterise_pairs(
-            store, plane, bounds, pair_budget=pair_budget, use_checkpoint=use_checkpoint
-        )
-    else:
-        acc_alpha, acc_colour, n_pairs = rasterise_dense(store, plane, bounds)
+    with store.cached_factor():
+        bounds = plane_bounds(store, plane, chi2)
+        if rasteriser == "pairs":
+            acc_alpha, acc_colour, n_pairs = rasterise_pairs(
+                store, plane, bounds, pair_budget=pair_budget, use_checkpoint=use_checkpoint
+            )
+        else:
+            acc_alpha, acc_colour, n_pairs = rasterise_dense(store, plane, bounds)
     image, alpha_hat = compose_image(acc_alpha, acc_colour, alpha_bg, c_bg)
     transmittance = None
     if shadow:
@@ -546,7 +614,8 @@ def replace_parameter(optimizer: torch.optim.Optimizer, store: GaussianStore, na
 
 @torch.no_grad()
 def split_raw(l_raw: torch.Tensor, beta: float, factor: float) -> torch.Tensor:
-    """Raw parameters of ``L' = factor * L`` (children of a split are ``factor`` times tighter)."""
+    """Raw parameters of ``L' = factor * L`` (children of a split are ``factor`` times tighter; with
+    ``epsilon > 0`` the capped directions tighten slightly less)."""
     diag = torch.sqrt(torch.clamp(factor * (l_raw[:, :3] ** 2 + beta) - beta, min=0.0))
     return torch.cat([diag, factor * l_raw[:, 3:]], dim=1)
 
@@ -599,7 +668,7 @@ def densify_and_prune(
         if n_split:
             z = torch.randn(2 * n_split, 3, generator=generator, dtype=store.mu.dtype).to(store.mu.device)
             parent = split_index.repeat(2)
-            offsets = torch.einsum("nji,nj->ni", store.inverse_lower()[parent], z)
+            offsets = torch.einsum("nji,nj->ni", store.inverse_lower()[parent], z)  # C^-T z, Eq 12
             appended["mu"].append(store.mu.data[parent] + offsets)
             appended["l_raw"].append(split_raw(store.l_raw.data[parent], store.beta, config.split_factor))
             appended["c_raw"].append(store.c_raw.data[parent])
@@ -611,11 +680,12 @@ def densify_and_prune(
     # Stage 2: prune on the new set.
     sigma_max = store.marginal_sigma().max(dim=1).values
     margin = config.margin * extent
-    survive = store.opacity() >= config.min_opacity
-    survive &= sigma_max <= config.max_sigma_fraction * extent
-    survive &= (
+    transparent = store.opacity() < config.min_opacity
+    oversized = sigma_max > config.max_sigma_fraction * extent
+    outside = ~(
         (store.mu.data >= box_lower.to(store.mu) - margin) & (store.mu.data <= box_upper.to(store.mu) + margin)
     ).all(dim=1)
+    survive = ~(transparent | oversized | outside)
     n_pruned = int((~survive).sum())
     if n_pruned:
         adam_surgery(optimizer, store, survive, None)
@@ -627,6 +697,9 @@ def densify_and_prune(
         "n_cloned": n_clone,
         "n_split": n_split,
         "n_pruned": n_pruned,
+        "n_pruned_transparent": int(transparent.sum()),
+        "n_pruned_oversized": int(oversized.sum()),
+        "n_pruned_outside": int(outside.sum()),
         **gradient_stats,
     }
 

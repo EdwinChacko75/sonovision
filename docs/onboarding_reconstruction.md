@@ -289,6 +289,10 @@ choice the paper leaves open (loss, densification thresholds, background term) i
 minutes and a one-hour budget, so one fit yields the paper's three reporting points;
 `paper_protocol_ultragauss` runs the Dataset A geometry of section 5.3. The 3DGS
 densification threshold had to be recalibrated for 20k-pixel frames (`docs/research_methods.md`).
+The exported 3D volume applies the Beer-Lambert shadow along the sweep's mean beam direction
+(`volume_shadow: auto`): the learned colours are meaningful only through the shadowed render, and
+the plain colour volume scored 8.5 dB against the source on 263L where the shadowed one scores
+23.0 dB (`docs/research_methods.md`). Withheld-plane scores do not depend on this choice.
 
 ### 3.6 Tanish's reference methods (`bench/methods/` in his fork)
 
@@ -538,8 +542,10 @@ ImplicitVol 200,000 (`trusted_implicitvol`, `paper_protocol_implicitvol`).
 | Ultra-NeRF loss ablation | 0.9 SSIM plus 0.1 L2 as in the paper | | not started |
 | Ultra-NeRF encoding ablation | 14 to 16 bands | | not started |
 | compounding default | larger hole fill or an IDW fallback for unobserved voxels | | decision pending |
-| UltraGauss 206L convergence sweeps | N = 100k and 300k, 1 h, snapshots at 5 and 20 min | 29.9 dB, 0.81 SSIM after 1,500 steps (4 min) without densification | running on GPUs 5 and 6 |
-| UltraGauss, test split | N = 100k, 1 h per kidney, scored at t = 5, t = 20 and 1 h | | running, 1 of 8 kidneys |
+| UltraGauss 206L convergence sweeps | N = 100k and 300k, 1 h, snapshots at 5 and 20 min | 100k: 34.0 / 35.4 / 36.1 dB at 5 / 20 / 60 min; 300k: 33.1 / 35.3 / 36.2 dB, 0.917 SSIM at 1 h; 3D vs source 19.3 dB / 0.816 (shadowed export) against compounding 17.7 / 0.826 | done, `docs/results_trusted.md` |
+| UltraGauss 206L, shadow term removed | N = 100k, 1 h | 32.2 / 34.2 / 35.7 dB at 5 / 20 / 60 min; volume 22.3 dB / 0.823 vs source | done; ablation only, default keeps the paper's model |
+| UltraGauss, test split | N = 100k, 1 h per kidney, scored at t = 5, t = 20 and 1 h | 32.5 / 34.6 / 35.2 dB, SSIM 0.874 / 0.897 / 0.901 at 5 / 20 / 60 min (compounding 34.1 / 0.873); 3D SSIM 0.832 | done, `docs/results_trusted.md` |
+| UltraGauss, test split | N = 300k, same budget | | running, 4 of 8 kidneys |
 | SegThy under our protocol | port Tanish's adapter to `reslice_sweep` | | not started |
 | one SSIM definition across both repos | | | decision pending |
 

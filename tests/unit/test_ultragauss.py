@@ -31,7 +31,7 @@ from sonovision.recon.ultragauss_core import (
 )
 
 
-def _store(n: int = 40, seed: int = 0, dtype=torch.float64, l_init=(1.0, 2.0)) -> GaussianStore:
+def _store(n: int = 40, seed: int = 0, dtype=torch.float64, l_init=(1.0, 2.0), epsilon: float = 0.0) -> GaussianStore:
     generator = torch.Generator().manual_seed(seed)
     store = init_gaussians(
         n,
@@ -39,6 +39,7 @@ def _store(n: int = 40, seed: int = 0, dtype=torch.float64, l_init=(1.0, 2.0)) -
         torch.tensor([1.0, 1.0, 1.0]),
         generator=generator,
         l_init=l_init,
+        epsilon=epsilon,
         dtype=dtype,
     )
     with torch.no_grad():
@@ -67,6 +68,83 @@ def test_lower_triangular_precision_is_positive_definite_and_inverse_is_exact():
     rotation = _plane().rotation
     rotated = rotation.T @ covariance @ rotation
     torch.testing.assert_close(store.marginal_sigma(rotation) ** 2, torch.diagonal(rotated, dim1=1, dim2=2))
+
+
+def test_epsilon_caps_the_extent_and_keeps_the_triangular_identities():
+    store = _store(30, epsilon=3.0)
+    with torch.no_grad():  # degenerate L: zero diagonals and huge shears would otherwise give near-infinite sigma
+        store.l_raw[:10, :3] = 0.0
+        store.l_raw[10:20, 3:] = 50.0
+    lower = store.lower()
+    precision = store.precision()
+    torch.testing.assert_close(precision, lower @ lower.transpose(1, 2) + 3.0 * torch.eye(3, dtype=lower.dtype))
+    assert torch.all(torch.linalg.eigvalsh(precision) >= 3.0 - 1e-9)
+    factor = store.factor()
+    assert torch.all(torch.triu(factor, diagonal=1) == 0)
+    torch.testing.assert_close(factor @ factor.transpose(1, 2), precision)
+    torch.testing.assert_close(store.inverse_lower(), torch.linalg.inv(factor))
+    covariance = torch.linalg.inv(precision)
+    torch.testing.assert_close(store.marginal_sigma() ** 2, torch.diagonal(covariance, dim1=1, dim2=2))
+    assert torch.all(store.marginal_sigma() <= 1 / math.sqrt(3.0) + 1e-9)
+    z = torch.randn(30, 3, generator=torch.Generator().manual_seed(3), dtype=torch.float64)
+    torch.testing.assert_close(store.sample_offsets(z), torch.einsum("nji,nj->ni", torch.linalg.inv(factor), z))
+    # Rendering uses the same factor: sparse pairs equal the box-masked dense reference and gradients flow.
+    plane = _plane()
+    bounds = plane_bounds(store, plane, 1e9)
+    sparse = rasterise_pairs(store, plane, bounds, use_checkpoint=False)
+    dense = rasterise_dense(store, plane, bounds)
+    torch.testing.assert_close(sparse[0], dense[0])
+    torch.testing.assert_close(sparse[1], dense[1])
+    sparse[1].sum().backward()
+    assert store.l_raw.grad is not None and torch.isfinite(store.l_raw.grad).all()
+    epsilon_free = _store(30)
+    torch.testing.assert_close(epsilon_free.factor(), epsilon_free.lower())
+
+
+def test_rank_one_updates_match_a_float64_cholesky():
+    from sonovision.recon.ultragauss_core import add_scaled_identity_to_factor
+
+    for dtype, tol in ((torch.float64, 1e-9), (torch.float32, 1e-4)):
+        store = _store(60, seed=5, dtype=dtype, l_init=(0.5, 6.0))
+        lower = store.lower()
+        factor = add_scaled_identity_to_factor(lower, 2.5)
+        wide = lower.double()
+        reference = torch.linalg.cholesky(wide @ wide.transpose(1, 2) + 2.5 * torch.eye(3, dtype=torch.float64))
+        assert torch.all(torch.triu(factor, diagonal=1) == 0)
+        torch.testing.assert_close(factor.double(), reference, rtol=tol, atol=tol)
+        torch.testing.assert_close(add_scaled_identity_to_factor(lower, 0.0), lower)
+    # Thin Gaussians in float32: a float32 Cholesky of L L^T + eps I fails here; the updates must not.
+    store = _store(8, dtype=torch.float32, epsilon=25.0)
+    with torch.no_grad():
+        store.l_raw[:, :3] = 0.0
+        store.l_raw[:, 3:] = 1.0e4
+    lower = store.lower()
+    factor = add_scaled_identity_to_factor(lower, 25.0)
+    wide = lower.double()
+    reference = torch.linalg.cholesky(wide @ wide.transpose(1, 2) + 25.0 * torch.eye(3, dtype=torch.float64))
+    assert torch.isfinite(factor).all()
+    torch.testing.assert_close(factor.double(), reference, rtol=2e-3, atol=1e-2)
+    # Caching inside a render returns the same tensor and clears afterwards.
+    with store.cached_factor() as cached:
+        assert store.factor() is cached
+    assert store.factor() is not cached
+
+
+def test_epsilon_factor_survives_thin_gaussians_in_float32():
+    # Entries of L near 1e4 make L L^T + eps I numerically singular in float32 (1e8 + 25 rounds to 1e8),
+    # which is what a fit hit after 11k steps; the factor must still exist and respect the cap.
+    store = _store(8, dtype=torch.float32, epsilon=25.0)
+    with torch.no_grad():
+        store.l_raw[:, :3] = 0.0
+        store.l_raw[:, 3:] = 1.0e4
+    factor = store.factor()
+    assert factor.dtype == torch.float32 and torch.isfinite(factor).all()
+    assert torch.all(torch.diagonal(factor, dim1=1, dim2=2) >= 5.0 - 1e-3)
+    sigma = store.marginal_sigma()
+    assert torch.isfinite(sigma).all() and torch.all(sigma <= 0.2 + 1e-4)
+    plane = _plane(dtype=torch.float32)
+    bounds = plane_bounds(store, plane, CHI2_3_95)
+    assert bounds.boxes.shape[1] == 4
 
 
 def test_paper_initialisation_and_chi2_constants():
@@ -298,7 +376,7 @@ from dataclasses import replace  # noqa: E402
 from sonovision.data.types import Sweep  # noqa: E402
 from sonovision.geometry.transforms import grid_from_sweep, make_pose, rotation_matrix  # noqa: E402
 from sonovision.recon.base import IntegrationStatus  # noqa: E402
-from sonovision.recon.ultragauss import UltraGaussReconstructor  # noqa: E402
+from sonovision.recon.ultragauss import UltraGaussReconstructor, dominant_beam_axis  # noqa: E402
 from sonovision.training.ultragauss_module import UltraGaussModule, WallClockSnapshot  # noqa: E402
 
 
@@ -349,8 +427,14 @@ def test_module_validates_hyperparameters_and_normalises_geometry():
     plane = module.plane(pose, (8, 10), (1.0, 2.0))
     torch.testing.assert_close(plane.origin, torch.tensor([0.0, 0.0, 0.5]))
     assert plane.spacing_rc == (0.05, 0.1) and plane.shape_hw == (8, 10)
-    assert module.alpha_bg().item() == pytest.approx(0.01) and module.c_bg().item() == pytest.approx(1e-3, rel=1e-3)
+    assert module.alpha_bg().item() == pytest.approx(0.01) and module.c_bg().item() == pytest.approx(0.5)
     assert module.densify_config.max_gaussians == 200
+    # sigma_max_fraction sets epsilon = 1 / (fraction * extent)^2; 0 disables the cap (exact Eq 11).
+    assert module.store.epsilon == pytest.approx(1.0 / (0.1 * module.extent) ** 2)
+    assert torch.all(module.store.marginal_sigma() <= 0.1 * module.extent + 1e-6)
+    assert _module(sigma_max_fraction=0.0).store.epsilon == 0.0
+    with pytest.raises(ValueError):
+        _module(sigma_max_fraction=-1.0)
 
 
 def test_grid_evaluation_equals_rendering_voxel_centres_without_shadow():
@@ -366,6 +450,66 @@ def test_grid_evaluation_equals_rendering_voxel_centres_without_shadow():
     np.testing.assert_allclose(volume[3], rendered.detach().numpy(), atol=1e-6)
     plane = module.plane(pose, grid.shape_zyx[1:], (grid.spacing_xyz[1], grid.spacing_xyz[0]))
     np.testing.assert_allclose(plane.all_points().numpy() * 10.0, centres.numpy(), atol=1e-4)
+
+
+def test_grid_evaluation_with_a_beam_axis_applies_the_shadow_along_that_axis():
+    # A near-unit chi-square cutoff makes every box cover the plane, so the mixture at a voxel centre no longer
+    # depends on which plane orientation rendered it and the shadow is the only difference.
+    module = _module(chi2_p=0.9999999)
+    grid = grid_from_sweep(_sweep(), (2, 2, 2), margin_mm=2)
+    unshadowed = module.evaluate_grid(grid)
+    depth, height, width = grid.shape_zyx
+    alpha = np.stack(
+        [
+            module.render(
+                torch.as_tensor(
+                    make_pose(grid.direction, grid.index_to_world(np.array([0.0, 0.0, float(k)]))), dtype=torch.float32
+                ),
+                (height, width),
+                (grid.spacing_xyz[1], grid.spacing_xyz[0]),
+                shadow=False,
+            )
+            .alpha_hat.detach()
+            .numpy()
+            for k in range(depth)
+        ]
+    )
+    for axis in (0, 1, 2):
+        for sign in (1, -1):
+            shadowed = module.evaluate_grid(grid, beam_axis=(axis, sign))
+            array_axis = 2 - axis  # grid axes are x, y, z; the array is z, y, x
+            ordered = np.flip(alpha, array_axis) if sign < 0 else alpha
+            transmittance = np.exp(-np.cumsum(ordered / alpha.shape[array_axis], axis=array_axis))
+            if sign < 0:
+                transmittance = np.flip(transmittance, array_axis)
+            assert shadowed.shape == unshadowed.shape
+            np.testing.assert_allclose(shadowed, unshadowed * transmittance, atol=1e-5)
+            assert not np.allclose(shadowed, unshadowed)
+    with pytest.raises(ValueError):
+        module.evaluate_grid(grid, beam_axis=(3, 1))
+    unshadowed_model = _module(chi2_p=0.9999999, shadow=False)
+    np.testing.assert_allclose(unshadowed_model.evaluate_grid(grid), unshadowed_model.evaluate_grid(grid, None))
+    with pytest.raises(ValueError, match="without the shadow term"):
+        unshadowed_model.evaluate_grid(grid, beam_axis=(1, 1))
+
+
+def test_dominant_beam_axis_snaps_to_the_nearest_grid_axis_within_tolerance():
+    grid = grid_from_sweep(_sweep(), (2, 2, 2), margin_mm=2)
+
+    def poses(rotation):
+        return np.stack([make_pose(rotation, [0.0, 0.0, 2.0 * i]) for i in range(4)])
+
+    assert dominant_beam_axis(_sweep().poses, grid, 5.0) == ((1, 1), 0.0)  # beams along +y
+    (axis, sign), angle = dominant_beam_axis(poses(rotation_matrix("z", math.radians(3))), grid, 5.0)
+    assert (axis, sign) == (1, 1) and angle == pytest.approx(3.0, abs=1e-6)
+    assert dominant_beam_axis(poses(rotation_matrix("z", math.radians(10))), grid, 5.0) is None
+    assert dominant_beam_axis(poses(rotation_matrix("z", math.radians(90))), grid, 5.0)[0] == (0, -1)
+    assert dominant_beam_axis(poses(rotation_matrix("x", math.radians(90))), grid, 5.0)[0] == (2, 1)
+    opposing = np.concatenate([poses(np.eye(3)), poses(rotation_matrix("z", math.pi))])
+    assert dominant_beam_axis(opposing, grid, 5.0) is None
+    for bad in ({"volume_shadow": "on"}, {"beam_axis_tolerance_deg": -1.0}):
+        with pytest.raises(ValueError):
+            UltraGaussReconstructor("unused", **bad)
 
 
 def test_fit_densifies_renders_natively_reloads_with_new_count_and_guards_inputs(tmp_path):
@@ -384,6 +528,25 @@ def test_fit_densifies_renders_natively_reloads_with_new_count_and_guards_inputs
     assert rendered.shape == sweep.frame_shape_hw and np.isfinite(rendered).all()
     membership = json.loads((tmp_path / "fit" / "fixture" / "membership.json").read_text())
     assert membership["fitting_frame_ids"] == training.frame_ids and membership["paper_unspecified"]
+    # The fixture's beams run along +y, so the exported volume carries the shadow along the grid y axis.
+    assert membership["volume_beam_axis"] == [1, 1] and membership["volume_beam_angle_deg"] == 0.0
+    assert "shadow (Eq 15) integrated along the grid +y axis" in result.volume.metadata["volume_semantics"]
+    plain = UltraGaussReconstructor(
+        tmp_path / "plain",
+        model=adapter.model,
+        trainer=adapter.trainer_options,
+        validation_fraction=0.25,
+        device="cpu",
+        grid_spacing_xyz=(2, 2, 2),
+        checkpoint_path=result.extras["checkpoint_path"],
+        volume_shadow="off",
+    ).fit(sweep)
+    assert plain.extras["volume_beam_axis"] is None and "without shadow" in plain.volume.metadata["volume_semantics"]
+    assert not np.allclose(plain.volume.array, result.volume.array)
+    # A model fitted without the shadow term exports its full render: no beam axis, whatever volume_shadow says.
+    unshadowed = _adapter(tmp_path / "noshadow", shadow=False).fit(sweep)
+    assert unshadowed.extras["volume_beam_axis"] is None
+    assert "fitted without the shadow term" in unshadowed.volume.metadata["volume_semantics"]
     assert "reference_should_not_flow" not in json.dumps(membership)
     events = json.loads((tmp_path / "fit" / "fixture" / "density_events.json").read_text())
     assert events["n_gaussians"] == result.extras["n_gaussians"]

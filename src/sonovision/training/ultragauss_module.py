@@ -57,8 +57,9 @@ class UltraGaussModule(pl.LightningModule):
         beta: float = 1e-4,
         l_init: tuple[float, float] = (4.0, 5.0),
         chi2_p: float = 0.95,
+        sigma_max_fraction: float = 0.1,
         alpha_bg: float = 0.01,
-        c_bg: float = 0.0,
+        c_bg: float = 0.5,
         shadow: bool = True,
         loss: str = "l1_dssim",
         lambda_dssim: float = 0.2,
@@ -81,8 +82,8 @@ class UltraGaussModule(pl.LightningModule):
             raise ValueError("n_gaussians, pair_budget and learning rates must be positive")
         if loss not in LOSSES or not 0 <= lambda_dssim <= 1 or ssim_window < 3 or ssim_window % 2 == 0:
             raise ValueError(f"loss must be one of {sorted(LOSSES)} with lambda_dssim in [0,1] and an odd ssim_window")
-        if not (alpha_bg > 0) or not (0 <= c_bg <= 1) or not (0 < chi2_p < 1):
-            raise ValueError("alpha_bg must be positive, c_bg in [0,1], chi2_p in (0,1)")
+        if not (alpha_bg > 0) or not (0 <= c_bg <= 1) or not (0 < chi2_p < 1) or sigma_max_fraction < 0:
+            raise ValueError("alpha_bg must be positive, c_bg in [0,1], chi2_p in (0,1), sigma_max_fraction >= 0")
         if source_revision != SOURCE_REVISION:
             raise ValueError("Checkpoint was written by a different UltraGauss revision")
         # Plain containers only: Hydra passes OmegaConf objects, which weights-only checkpoint loading rejects.
@@ -94,6 +95,10 @@ class UltraGaussModule(pl.LightningModule):
         if self.densify_config.max_gaussians <= 0:
             self.densify_config.max_gaussians = 4 * n_gaussians
         generator = torch.Generator().manual_seed(init_seed)
+        # Lambda = L L^T + eps I (Sec 4.6): eps caps every marginal sigma at sigma_max_fraction of the
+        # acquisition extent, so no Gaussian can grow to cover whole frames (0 disables the cap).
+        self.extent = float(max(u - lo for u, lo in zip(box_upper, box_lower, strict=True)))
+        epsilon = 0.0 if sigma_max_fraction == 0 else 1.0 / (sigma_max_fraction * self.extent) ** 2
         self.store = init_gaussians(
             n_gaussians,
             torch.tensor(box_lower),
@@ -101,6 +106,7 @@ class UltraGaussModule(pl.LightningModule):
             generator=generator,
             l_init=(float(l_init[0]), float(l_init[1])),
             beta=beta,
+            epsilon=epsilon,
         )
         # Background term (Eq 6-7): alpha_BG > 0 via exp, c_BG in [0,1] via sigmoid.
         self.bg_alpha_raw = nn.Parameter(torch.tensor(math.log(alpha_bg)))
@@ -163,16 +169,43 @@ class UltraGaussModule(pl.LightningModule):
         return self.render_plane(pose_mm, tuple(self.hparams["shape_hw"]), tuple(self.hparams["spacing_rc"]))
 
     @torch.no_grad()
-    def evaluate_grid(self, grid: VolumeGrid) -> np.ndarray:
-        """Mixture colour at every voxel centre, slice by slice, without shadow (no probe direction exists)."""
-        depth, height, width = grid.shape_zyx
-        sx, sy, _ = grid.spacing_xyz
-        slices = []
-        for k in range(depth):
-            origin = grid.index_to_world(np.array([0.0, 0.0, float(k)]))
-            pose = torch.as_tensor(make_pose(grid.direction, origin), dtype=torch.float32)
-            slices.append(self.render_plane(pose, (height, width), (sy, sx), shadow=False).cpu().numpy())
-        return np.stack(slices).astype(np.float32)
+    def evaluate_grid(self, grid: VolumeGrid, beam_axis: tuple[int, int] | None = None) -> np.ndarray:
+        """Mixture colour (Eq 7) at every voxel centre, rendered one grid plane at a time.
+
+        ``beam_axis = (axis, sign)`` names the grid axis (0 = x, 1 = y, 2 = z in index order) and
+        direction along which the Beer-Lambert shadow (Eq 15) integrates, with ``delta`` = 1 / (voxels
+        along that axis) exactly as a frame uses 1 / H. ``None`` renders without shadow. The paper only
+        ever renders planes, and the colour/attenuation split it learns is identifiable only through
+        the shadowed render, so a volume meant to be compared with the frames needs the shadow.
+        """
+        shape = tuple(int(n) for n in grid.shape_zyx[::-1])  # (nx, ny, nz)
+        spacing = tuple(float(s) for s in grid.spacing_xyz)
+        direction = np.asarray(grid.direction, dtype=np.float64)
+        if beam_axis is None:
+            axis, sign = 1, 1  # rows along +y: the plain z-slices, shadow off
+        else:
+            axis, sign = int(beam_axis[0]), int(np.sign(beam_axis[1]))
+            if axis not in (0, 1, 2) or sign == 0:
+                raise ValueError("beam_axis must be (axis in {0, 1, 2}, nonzero sign)")
+            if not bool(self.hparams["shadow"]):
+                raise ValueError("a model fitted without the shadow term has no shadow to export along a beam axis")
+        col_axis, normal_axis = (a for a in (0, 1, 2) if a != axis)
+        u, v = direction[:, col_axis], sign * direction[:, axis]
+        rotation = np.stack([u, v, np.cross(u, v)], axis=1)
+        out = np.empty(shape, dtype=np.float32)
+        for k in range(shape[normal_axis]):
+            ijk = np.zeros(3)
+            ijk[normal_axis], ijk[axis] = k, 0 if sign > 0 else shape[axis] - 1
+            pose = torch.as_tensor(make_pose(rotation, grid.index_to_world(ijk)), dtype=torch.float32)
+            image = self.render_plane(
+                pose, (shape[axis], shape[col_axis]), (spacing[axis], spacing[col_axis]), shadow=beam_axis is not None
+            )
+            if sign < 0:
+                image = image.flip(0)
+            index: list[int | slice] = [slice(None)] * 3
+            index[normal_axis] = k
+            out[tuple(index)] = (image if axis < col_axis else image.T).cpu().numpy()
+        return out.transpose(2, 1, 0)
 
     # ------------------------------------------------------------------ training
 
@@ -286,7 +319,9 @@ class UltraGaussModule(pl.LightningModule):
         n = int(checkpoint["state_dict"]["store.mu"].shape[0])
         if n != self.store.n:  # density control changed the count; rebuild before the state dict loads
             zeros = {name: torch.zeros((n, *getattr(self.store, name).shape[1:])) for name in PARAM_NAMES}
-            self.store = GaussianStore(zeros["mu"], zeros["l_raw"], zeros["c_raw"], zeros["a_raw"], self.store.beta)
+            self.store = GaussianStore(
+                zeros["mu"], zeros["l_raw"], zeros["c_raw"], zeros["a_raw"], self.store.beta, self.store.epsilon
+            )
 
 
 class WallClockSnapshot(pl.Callback):
