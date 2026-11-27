@@ -95,7 +95,7 @@ The UltraGauss paper (Eid et al., ICLR 2026) benchmarked ImplicitVol, RapidVol a
 on 160 x 160 x 160 fetal-brain volumes at 0.6 mm by fitting on 160 linearly spaced axial slices
 and scoring 160 linearly spaced axial, coronal and sagittal slices resampled from the same
 volume ("train" and "test" SSIM/PSNR at convergence). `+experiment=paper_protocol_{compounding,
-implicitvol,ultranerf}` reproduces that geometry on TRUSTED kidneys so our adapted methods can
+implicitvol,ultranerf,ultragauss}` reproduces that geometry on TRUSTED kidneys so our adapted methods can
 be checked against the published per-view numbers:
 
 | element | setting | note |

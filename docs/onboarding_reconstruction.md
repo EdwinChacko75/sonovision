@@ -270,18 +270,25 @@ field can represent the speckle itself, which is why it closes most of the gap t
 on resliced data once it has trained long enough. Raising Ultra-NeRF's bands is a config
 change (`recon.model.multires`), but the stochastic renderer still sets a floor (section 4.3).
 
-### 3.5 UltraGauss, and why we cannot run it
+### 3.5 UltraGauss, written from the paper
 
 UltraGauss (Eid, Namburete, Henriques, ICLR 2026) represents the volume as 100,000 to 2
 million anisotropic 3D Gaussians with intensity and opacity, and renders a frame by
 intersecting the probe plane with each Gaussian analytically, with a numerically stable
-covariance parametrisation and custom CUDA rasterisation. On 160-cubed fetal-brain volumes at
+precision parametrisation and custom CUDA rasterisation. On 160-cubed fetal-brain volumes at
 0.6 mm resliced into 160 axial slices it reports 0.98 SSIM in five minutes and 0.995 at
 convergence, and 0.91 SSIM on held-out frames of real freehand sweeps. As of 2026-11-26 the
-project page still reads "Code (Coming Soon)" and no repository exists; a scratch
-reimplementation of the plane-intersection kernel on 8 Nov produced NaNs and had nothing to
-validate against. The nearest thing we have is Tanish's Gaussian field (next section), which
-is explicitly not UltraGauss.
+project page still reads "Code (Coming Soon)" and no repository exists, so `recon=ultragauss`
+is our implementation from the paper (status `adapted_reimplementation`): equations 6 to 15
+and the section 4.6 recipe (initialisation, learning rates, 95 % chi-square boxes,
+Beer-Lambert shadowing, 3DGS-style densification) in pure PyTorch, with a sparse
+(pixel, Gaussian)-pair rasteriser and autograd instead of the custom CUDA kernels. Every
+choice the paper leaves open (loss, densification thresholds, background term) is listed in
+`docs/research_methods.md` and in each run's `membership.json` as `paper_unspecified`.
+`+experiment=trusted_ultragauss` runs the locked protocol with snapshots at t = 5 and t = 20
+minutes and a one-hour budget, so one fit yields the paper's three reporting points;
+`paper_protocol_ultragauss` runs the Dataset A geometry of section 5.3. The 3DGS
+densification threshold had to be recalibrated for 20k-pixel frames (`docs/research_methods.md`).
 
 ### 3.6 Tanish's reference methods (`bench/methods/` in his fork)
 
@@ -293,7 +300,7 @@ is explicitly not UltraGauss.
 
 None of them beats IDW on either dataset, and none has beam direction or physics in it. They
 are useful as calibrated reference points for how much an intensity-only field buys, and as
-the stand-in for UltraGauss when we need a Gaussian row.
+were the stand-in for a Gaussian row before UltraGauss was implemented.
 
 ---
 
@@ -531,7 +538,8 @@ ImplicitVol 200,000 (`trusted_implicitvol`, `paper_protocol_implicitvol`).
 | Ultra-NeRF loss ablation | 0.9 SSIM plus 0.1 L2 as in the paper | | not started |
 | Ultra-NeRF encoding ablation | 14 to 16 bands | | not started |
 | compounding default | larger hole fill or an IDW fallback for unobserved voxels | | decision pending |
-| UltraGauss | | code unreleased on 2026-11-26 | blocked; author contact suggested |
+| UltraGauss 206L convergence sweeps | N = 100k and 300k, 1 h, snapshots at 5 and 20 min | 29.9 dB, 0.81 SSIM after 1,500 steps (4 min) without densification | running on GPUs 5 and 6 |
+| UltraGauss, test split | N = 100k, 1 h per kidney, scored at t = 5, t = 20 and 1 h | | running, 1 of 8 kidneys |
 | SegThy under our protocol | port Tanish's adapter to `reslice_sweep` | | not started |
 | one SSIM definition across both repos | | | decision pending |
 
