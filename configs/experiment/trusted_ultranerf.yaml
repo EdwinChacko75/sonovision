@@ -1,0 +1,27 @@
+# @package _global_
+# Adapted UltraNeRF-Studio neural reconstruction on TRUSTED kidneys at the PUBLISHED model size
+# (Studio/original defaults: netdepth 8, netwidth 128, multires 10), under the locked TRUSTED protocol
+# (same resliced sweeps, 10% withheld frames, 1 mm grid). Per-subject optimisation: each kidney is a
+# fresh fit; the fit time is the method's O4 cost. Budget (steps_per_epoch x max_epochs) is set from the
+# one-kidney convergence sweep in docs/results_trusted.md, not from the CPU smoke defaults.
+defaults:
+  - override /data: trusted
+  - override /recon: ultranerf_studio
+  - override /trainer: gpu
+experiment_name: trusted_ultranerf
+device: cuda
+recon:
+  model:
+    depth: 8
+    width: 128
+    multires: 10
+    learning_rate: 0.001
+  steps_per_epoch: 1000       # frame draws per epoch; validation (withheld-from-fit frames) runs every epoch
+  grid_spacing_xyz: [1.0, 1.0, 1.0]
+trainer:
+  max_epochs: 50
+  max_steps: -1
+  precision: 32-true   # fp16-mixed overflowed in the acoustic renderer (NaN loss at 41k steps, 206L)
+diagnostics:
+  enabled: false
+withheld_fraction: 0.1   # locked TRUSTED protocol (docs/evaluation.md), not the 0.2 of the synthetic smoke
