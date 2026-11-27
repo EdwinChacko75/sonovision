@@ -86,9 +86,9 @@ noisy at 100k (SSIM 0.75) and settles at ~0.87 only after 150k as its learning r
 | compounding | 34.06 ± 0.73 | 0.873 ± 0.006 | 0.842 ± 0.019 | 53 s |
 | Ultra-NeRF (adapted, 100k steps) | 27.09 ± 1.27 | 0.584 ± 0.059 | 0.320 ± 0.082 | 19 min |
 | ImplicitVol (adapted, 200k steps) | 33.76 ± 0.46 | 0.871 ± 0.019 | 0.844 ± 0.019 | 39 min |
-| UltraGauss-100k (from paper), t = 5 min | 32.45 ± 1.13 | 0.874 ± 0.014 | 0.799 ± 0.022 | 5 min (2.3k-5.0k steps) |
-| UltraGauss-100k, t = 20 min | 34.60 ± 0.75 | 0.897 ± 0.009 | 0.825 ± 0.028 | 20 min (7.4k-14.8k steps) |
-| UltraGauss-100k, 1 h budget | 35.15 ± 0.67 | 0.901 ± 0.011 | 0.832 ± 0.028 | 60 min (17.8k-35.6k steps) |
+| UltraGauss-100k (from paper), t = 5 min | 32.45 ± 1.05 | 0.874 ± 0.013 | 0.799 ± 0.021 | 5 min (2.3k-5.0k steps) |
+| UltraGauss-100k, t = 20 min | 34.60 ± 0.71 | 0.897 ± 0.009 | 0.825 ± 0.026 | 20 min (7.4k-14.8k steps) |
+| UltraGauss-100k, 1 h budget | 35.15 ± 0.63 | 0.901 ± 0.010 | 0.832 ± 0.026 | 60 min (17.8k-35.6k steps) |
 | UltraGauss-300k | running (4 of 8 kidneys fitted) | | | |
 
 Ultra-NeRF's fitted-plane and withheld-plane scores are within 0.5 dB on every kidney, so it is
@@ -121,14 +121,18 @@ withheld PSNR / SSIM:
 Where it is weak, and why the t = 5 row has the widest spread: the rows are wall-clock on a shared
 machine, and the step count reached in 5 minutes ranged from 2.3k to 5.0k (206L alone on its GPU:
 3.6k). The three kidneys with the fewest steps (263L, 466L, 721L) are the three lowest t = 5 scores,
-so that row is a lower bound for them; by 1 h the spread (0.67 dB) is the second-smallest of any
-method. On the 3D-vs-source column UltraGauss (0.832 ± 0.028 SSIM, 21.8 ± 2.1 dB with the
-shadowed export) sits within one standard deviation of compounding (0.842) and ImplicitVol (0.844):
+so that row is a lower bound for them; by 1 h the spread (0.63 dB) is the second-smallest of any
+method. On the 3D-vs-source column UltraGauss (0.832 ± 0.026 SSIM, 21.8 ± 2.0 dB with the
+shadowed export) sits within one standard deviation of compounding (0.842, 20.7 ± 2.5 dB) and
+ImplicitVol (0.844, 27.8 ± 1.0 dB):
 its lead on observed voxels does not reach the 40-45 % of the grid no frame touches, where its
 untouched Gaussians keep their initial values (see the 206L section and `docs/research_methods.md`).
-The plain colour export would have scored 9.6 ± 0.8 dB / 0.50 here. The ImplicitVol row is the
+The plain colour export would have scored 9.5 ± 0.9 dB / 0.49 here. The ImplicitVol row is the
 other agent's run (`outputs/trusted-implicitvol-test`); the UltraGauss runs are under
-`outputs/trusted_ultragauss/<kidney>{_t05,_t20,_final}` in the `feat/ultragauss` worktree.
+`outputs/trusted_ultragauss/<kidney>{_t05,_t20,_final}` in the `feat/ultragauss` worktree. The
+table above is `sonovision-results` over the four run directories with `--split <run>/splits.json:test`
+(UltraGauss stages collected as `<subject>` symlinks under `outputs/tables/ultragauss-100k-<stage>`);
+its `reconstruction_fit_seconds` for the snapshot stages is checkpoint-load time, not the budget.
 
 ### Paper-style protocol (UltraGauss "Dataset A" geometry; 3 kidneys: 263L, 443R, 711L)
 
