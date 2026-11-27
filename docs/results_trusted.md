@@ -205,6 +205,35 @@ frames carry no attenuation, so what the model learns as attenuation has to be u
 The default stays the paper's model (shadow on); the ablation is the setting to prefer if the
 3D volume is the product rather than the planes.
 
+### Figures
+
+`scripts/recon_figures.py` renders side-by-side comparisons from finished runs without refitting
+(neural methods render through their saved checkpoints, exactly as the evaluation did). The
+figures contain TRUSTED-derived images, so they live under `outputs/figures/` (gitignored), never
+in Git. Three views were generated for 263L on 2026-11-27:
+
+- `planes`: one withheld frame per sweep family (the frame with most kidney pixels), source vs
+  each method's rendering with absolute-error maps. Ultra-NeRF's error is speckle everywhere;
+  compounding and ImplicitVol differ from the source only at frame edges.
+- `volume`: orthogonal source-lattice slices through the kidney centre vs each reconstructed
+  volume. Ultra-NeRF's exported volume is a compounding of its rendered fitting planes on a 1 mm
+  grid, so planes 1.35 mm apart leave visible stripes; its 3D SSIM (0.32) is partly that export,
+  not only the renderer. Rendering a denser plane set at export would be the fix.
+- `lattice`: the paper-protocol orthogonal test plane on the fitted 0.6 mm lattice and 0.3 mm
+  off it. ImplicitVol is sharp on-lattice (35.7 dB) and blotchy off-lattice (20.8 dB); the other
+  two methods are unchanged by the shift. This is the memorisation finding as a picture.
+
+```
+python scripts/recon_figures.py planes --subject 263L --out outputs/figures/263L_withheld_planes.png \
+    compounding=outputs/trusted-baseline-compounding-threshold \
+    ultranerf=outputs/trusted-ultranerf-test implicitvol=outputs/trusted-implicitvol-test
+python scripts/recon_figures.py volume  --subject 263L --out outputs/figures/263L_volume_slices.png <same runs>
+python scripts/recon_figures.py lattice --subject 263L --out outputs/figures/263L_paper_protocol_lattice.png \
+    compounding=outputs/paper-protocol-compounding,outputs/paper-protocol-offlattice-compounding \
+    ultranerf=outputs/paper-protocol-ultranerf,outputs/paper-protocol-offlattice-ultranerf \
+    implicitvol=outputs/paper-protocol-implicitvol,outputs/paper-protocol-offlattice-implicitvol
+```
+
 ### What to take from this
 
 - Rank reconstructors by what the labelled visualisation needs: 3D agreement with the source
