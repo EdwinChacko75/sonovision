@@ -81,7 +81,8 @@ request against `EdwinChacko75/sonovision`, or ask Edwin to add this repository 
 │   ├── compare_legacy.py       Confirms the new code reproduces the Nov 5 results
 │   ├── check_r2_overlap.py     Tests whether the two simulated sweeps image the same region
 │   ├── summarize.py            Turns result files into the tables in results/*SUMMARY.md
-│   └── figures.py              Report figures (PNG montages) and CSV tables for charts
+│   ├── figures.py              Report figures (PNG montages) and CSV tables for charts
+│   └── charts.py               SVG line and dot charts for the report (standard library only)
 ├── experiments/legacy/         Original Nov 5 progress-update scripts, kept unchanged
 ├── scripts/
 │   ├── dgx.sh                  Sends code to the DGX Spark, runs jobs, copies results back
@@ -111,6 +112,8 @@ SHA-256 hashes of its input files in `run_config.json`.
 Probe geometry follows UltraNeRF-Studio's linear-probe convention: 80 mm wide, 139 mm deep.
 
 ## Experiments and results so far
+
+**Start here:** [`results/README.md`](results/README.md) walks through every chart and what it means.
 
 Full tables: [`results/E0_SUMMARY.md`](results/E0_SUMMARY.md), [`results/SUMMARY.md`](results/SUMMARY.md)
 (simulated), [`results/SEGTHY_ALL_SUMMARY.md`](results/SEGTHY_ALL_SUMMARY.md) (real thyroid, all 32
