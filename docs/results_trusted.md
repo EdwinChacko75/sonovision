@@ -149,7 +149,10 @@ the 3DGS opacity reset is off (r1), and the Gaussian extent is capped through th
 minutes come from the same one-hour fit, scored with `recon.checkpoint_path`. With r2 the
 ordering the paper reports holds here too: 100k is ahead at t = 5 min, 300k at convergence, and
 both pass compounding (34.4 dB) by t = 20 min. The one-hour budget is close to converged for
-both (internal validation moves < 0.3 dB over the last 20 minutes).
+both (internal validation moves < 0.3 dB over the last 20 minutes). These are withheld-plane
+scores and do not depend on the volume export; the 3D-vs-source column for UltraGauss uses the
+shadowed export of 2026-11-27 (`volume_shadow: auto`, `docs/research_methods.md`) and appears
+with the test-split rows.
 
 ### What to take from this
 

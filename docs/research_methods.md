@@ -114,6 +114,21 @@ checkpoints). Under the cap the prune never fires. With `epsilon > 0` the raster
 split sampling use the Cholesky factor `C` of `Lambda` in place of `L`, which keeps every formula
 in the paper's triangular form; `epsilon = 0` reproduces Eq 11 exactly.
 
+The 3D volume is a SonoVision product; the paper only ever renders planes. Exporting the mixture
+colour at voxel centres without the shadow gave a volume that looks nothing like the source (263L:
+8.5 dB / 0.44 SSIM against the volume the frames were resliced from, where compounding scores
+20.8 dB / 0.86), while the same model's withheld planes score 34.4 dB. The colour/attenuation
+split is identifiable only through the shadowed render: the fitted frames score 37.8 dB with the
+Beer-Lambert term and 11.5 dB without it, the background opacity drifts from 0.01 to 0.30 during
+the fit, and the learned colours are brighter than the tissue by what the shadow takes away (mean
+unshadowed render 0.43 against a frame mean of 0.29). `volume_shadow: auto` therefore exports the
+volume as planes rendered with the shadow integrated along the fitting frames' mean beam direction
+whenever that lies within `beam_axis_tolerance_deg` (5) of a grid axis; on the TRUSTED reslices
+every sweep's mean beam is exactly the grid `+y` axis. This lifts 263L to 23.0 dB / 0.85 against
+the source and 33.7 dB / 0.98 on the voxels the frames observed; `off` restores the plain colour
+volume. The choice and axis are recorded in `membership.json` and the volume metadata. Checkpoints
+and snapshots are unaffected (export only), so earlier fits are re-scored, not re-fitted.
+
 Deviations from the paper's system: the paper renders with custom CUDA forward and backward
 kernels; SonoVision expands each accepted Gaussian's box into (pixel, Gaussian) pairs and lets
 autograd differentiate (same model, slower, `recon.model.pair_budget` bounds memory). Every frame

@@ -289,6 +289,10 @@ choice the paper leaves open (loss, densification thresholds, background term) i
 minutes and a one-hour budget, so one fit yields the paper's three reporting points;
 `paper_protocol_ultragauss` runs the Dataset A geometry of section 5.3. The 3DGS
 densification threshold had to be recalibrated for 20k-pixel frames (`docs/research_methods.md`).
+The exported 3D volume applies the Beer-Lambert shadow along the sweep's mean beam direction
+(`volume_shadow: auto`): the learned colours are meaningful only through the shadowed render, and
+the plain colour volume scored 8.5 dB against the source on 263L where the shadowed one scores
+23.0 dB (`docs/research_methods.md`). Withheld-plane scores do not depend on this choice.
 
 ### 3.6 Tanish's reference methods (`bench/methods/` in his fork)
 

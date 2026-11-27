@@ -22,7 +22,10 @@ Choices the paper does not specify (ours, all configurable, recorded per run in 
   the end point and length of the mu learning-rate decay (1.6e-6 over 30k steps); background term
   initialisation and constraints; the colour constraint (sigmoid); iteration semantics; the value
   of epsilon in Lambda = L L^T + epsilon I (Sec 4.6), set to cap each Gaussian's extent at 10 % of
-  the acquisition box (see docs/research_methods.md).
+  the acquisition box (see docs/research_methods.md); the 3D volume export (the paper renders
+  planes only): mixture colour at voxel centres with the Beer-Lambert shadow integrated along the
+  fitting frames' mean beam direction when that lies along a grid axis, because the learned
+  colour/attenuation split is identifiable only through the shadowed render (docs/research_methods.md).
 
 Deviations from the paper's system: pure PyTorch (pixel, Gaussian)-pair rasterisation with
 autograd instead of custom CUDA kernels (same model, slower); linear-probe frames only, so the
