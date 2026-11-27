@@ -114,7 +114,10 @@ Probe geometry follows UltraNeRF-Studio's linear-probe convention: 80 mm wide, 1
 
 Full tables: [`results/E0_SUMMARY.md`](results/E0_SUMMARY.md), [`results/SUMMARY.md`](results/SUMMARY.md)
 (simulated), [`results/SEGTHY_ALL_SUMMARY.md`](results/SEGTHY_ALL_SUMMARY.md) (real thyroid, all 32
-expert scans) and `results/e7_volumetry_*/VOLUMETRY.md`. Job history: `results/QUEUE_STATUS.md`.
+expert scans), [`results/E6_SCALE_SUMMARY.md`](results/E6_SCALE_SUMMARY.md) (all 504 scans),
+`results/e7_volumetry_*/VOLUMETRY.md` and
+[`results/e8_segmentation/SEGMENTATION.md`](results/e8_segmentation/SEGMENTATION.md). Report figures
+are in `results/figures/`. Job history: `results/QUEUE_STATUS.md`.
 
 ### Simulated sweeps (UltraNeRF-Studio)
 
@@ -155,12 +158,28 @@ and compare its volume with the full label.
 - **The 32 expert scans** give the same trend, but they have no repeat scans, so they cannot
   estimate the tolerance.
 
-**Not finished yet.**
-- **E6:** the same benchmark on all ~500 network-labelled scans (1,316 rows written so far).
-- **E8:** 2D U-Net segmentation of the thyroid.
+**E6: Does it hold at scale?** We reran nearest and IDW on all 504 network-labelled scans
+(1,008 test blocks, 7,960 runs, 0 failures).
+- **The results match the 32-scan run closely,** and the confidence intervals are much narrower:
+  IDW scores 24.4 dB at 2.4 mm and 18.8 dB at 11.7 mm.
+- **The 32-scan findings are not an artifact of a small sample.**
+- **Labels:** here, label transfer uses the network labels on both sides, falling from 0.59 at 2.4 mm
+  to 0.07 at 11.7 mm.
 
-Both stopped on a scan whose label file has no matching ultrasound volume (`bench/segthy.py`
-`_files`, `StopIteration`). See `results/FAILURES.md`. The fix is to skip such scans and rerun.
+**E8: Can the labels be predicted from the images?** A small 2D U-Net is trained on 234
+network-labelled scans. It is tested on the 32 expert scans, which come from 16 different
+volunteers, so no person appears in both training and testing.
+- **2D accuracy:** median Dice against the expert labels is **0.86**, versus 0.21 for an Otsu
+  threshold (the team repo's threshold idea).
+- **Speed:** 0.05 s per scan (objective O4). Training took 25 minutes on the GB10.
+- **3D:** rebuilding the thyroid from U-Net masks every 4 mm gives a 3D Dice of 0.81 and a median
+  volume error of 8.5%. With expert masks, the same rebuild scores 0.89 and 1.3%.
+- **What limits accuracy:** the gap between the two is the cost of segmenting automatically. It is
+  larger than the cost of sparse frames, but it stays inside the 12% variation between physicians.
+- Example outlines (expert in green, U-Net in red): `results/figures/e8_segmentation_*.png`.
+
+The SegThy release has three label files with typos in their names (for example `005_P2_3_lett`).
+`bench/segthy.py` maps them to their scans (`LABEL_TYPOS`), so all 504 scans are used.
 
 ### Limitations
 
@@ -193,6 +212,8 @@ python -m bench.screen --candidates all --out results/screening
 python -m analysis.summarize results/e1_benchmark results/e3_l2_to_r2 results/e3_r2_to_l2 > results/SUMMARY.md
 python -m bench.run segthy --data-root /data --cases all --label-source expert --test-fracs 0.35,0.65 \
     --buffers 0,2,5,10 --test-len 6 --n-train 30 --seeds 0,1,2 --methods all --out results/e1_segthy_all
+python -m bench.run segthy --data-root /data --cases all --label-source network --test-fracs 0.35,0.65 \
+    --buffers 0,2,5,10 --test-len 6 --n-train 30 --seeds 0 --methods nearest,idw --out results/e6_scale_network
 python -m bench.volumetry --source network --out results/e7_volumetry_network
 python -m bench.segment2d --out results/e8_segmentation
 python -m analysis.figures
@@ -208,12 +229,9 @@ ssh dgx-spark 'cat ~/sonovision/results/QUEUE_STATUS.md'   # check on it
 
 ## Next steps
 
-1. **Fix the missing-file crash** in `bench/segthy.py`, then rerun E6 and E8.
-2. **E8:** report 2D U-Net Dice against expert labels, and the 3D volume error when using predicted
-   labels instead of expert ones (proposal objective O3).
-3. **E2:** train the actual Ultra-NeRF model on the simulated splits to test whether modelling beam
+1. **E2:** train the actual Ultra-NeRF model on the simulated splits to test whether modelling beam
    direction closes the cross-sweep gap.
-4. **E5:** export a SegThy reconstruction with labels to the team viewer for the final presentation.
+2. **E5:** export a SegThy reconstruction with labels to the team viewer for the final presentation.
 
 ## Acknowledgements
 

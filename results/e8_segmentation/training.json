@@ -1,0 +1,132 @@
+{
+  "args": {
+    "out": "results/e8_segmentation",
+    "epochs": 20,
+    "max_train_scans": 0,
+    "max_test_scans": 0,
+    "gaps_mm": "1,2,4,8",
+    "seed": 0
+  },
+  "environment": {
+    "python": "3.12.3",
+    "numpy": "2.1.0",
+    "code": {
+      "commit": "1c3c36f2bb84775bd8d7a03a37ee741a221aa693",
+      "uncommitted_files": "2",
+      "pushed_at": "2026-11-26 18:22:22"
+    },
+    "torch": "2.15.0a0+875d815502.nv26.10",
+    "gpu": "NVIDIA GB10"
+  },
+  "train_scans": 234,
+  "train_frames": 24039,
+  "val_frames": 4482,
+  "val_volunteers": [
+    "025",
+    "027"
+  ],
+  "best_val_dice": 0.8483926166055761,
+  "train_minutes": 24.69038041035334,
+  "history": [
+    {
+      "epoch": 0,
+      "train_loss": 0.8653073234508317,
+      "val_dice": 0.7903437755847648
+    },
+    {
+      "epoch": 1,
+      "train_loss": 0.38693566137157775,
+      "val_dice": 0.7653838346781144
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.2371052094270338,
+      "val_dice": 0.8347595732651685
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.22265057277102215,
+      "val_dice": 0.8346775168630742
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.22156748800330472,
+      "val_dice": 0.8337809241530748
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.21691561736728393,
+      "val_dice": 0.8101596641614404
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.21418637300599874,
+      "val_dice": 0.8046338261644452
+    },
+    {
+      "epoch": 7,
+      "train_loss": 0.20729204277398358,
+      "val_dice": 0.8309836749655909
+    },
+    {
+      "epoch": 8,
+      "train_loss": 0.21561565891325415,
+      "val_dice": 0.8314315049559688
+    },
+    {
+      "epoch": 9,
+      "train_loss": 0.2026403235590266,
+      "val_dice": 0.8444288356150091
+    },
+    {
+      "epoch": 10,
+      "train_loss": 0.20807106979323026,
+      "val_dice": 0.7929208617779521
+    },
+    {
+      "epoch": 11,
+      "train_loss": 0.2030827251369775,
+      "val_dice": 0.8164483296511226
+    },
+    {
+      "epoch": 12,
+      "train_loss": 0.20470387626866582,
+      "val_dice": 0.8325662847227362
+    },
+    {
+      "epoch": 13,
+      "train_loss": 0.20214954212613528,
+      "val_dice": 0.8411831748392281
+    },
+    {
+      "epoch": 14,
+      "train_loss": 0.19990028109567437,
+      "val_dice": 0.8483926166055761
+    },
+    {
+      "epoch": 15,
+      "train_loss": 0.1959347504496505,
+      "val_dice": 0.8355966944902
+    },
+    {
+      "epoch": 16,
+      "train_loss": 0.19943055169032117,
+      "val_dice": 0.8354622635624892
+    },
+    {
+      "epoch": 17,
+      "train_loss": 0.1993200865064838,
+      "val_dice": 0.8414191489491282
+    },
+    {
+      "epoch": 18,
+      "train_loss": 0.1914638367973284,
+      "val_dice": 0.8330507672578907
+    },
+    {
+      "epoch": 19,
+      "train_loss": 0.19472925548825915,
+      "val_dice": 0.8323752130376729
+    }
+  ]
+}
