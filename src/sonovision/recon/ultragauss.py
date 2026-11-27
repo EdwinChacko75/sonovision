@@ -153,12 +153,18 @@ class UltraGaussReconstructor(Reconstructor):
         box_upper = [float(v) for v in (high - np.asarray(centre_mm)) / scale_mm]
         destination = self.output_dir / sweep.subject_id
         destination.mkdir(parents=True, exist_ok=True)
+        shadow_trained = bool(self.model.get("shadow", True))
         beam = (
             dominant_beam_axis(training.poses, grid, self.beam_axis_tolerance_deg)
-            if self.volume_shadow == "auto"
+            if self.volume_shadow == "auto" and shadow_trained
             else None
         )
-        if beam is None:
+        if not shadow_trained:
+            volume_semantics = (
+                "mixture colour (Eq 7) at voxel centres; the model was fitted without the shadow term, so this is "
+                "its full render; the Gaussian set is the reconstruction"
+            )
+        elif beam is None:
             volume_semantics = (
                 "mixture colour (Eq 7) at voxel centres without shadow (volume_shadow off or no dominant beam "
                 "direction along a grid axis); the Gaussian set is the reconstruction"

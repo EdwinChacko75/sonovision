@@ -187,6 +187,8 @@ class UltraGaussModule(pl.LightningModule):
             axis, sign = int(beam_axis[0]), int(np.sign(beam_axis[1]))
             if axis not in (0, 1, 2) or sign == 0:
                 raise ValueError("beam_axis must be (axis in {0, 1, 2}, nonzero sign)")
+            if not bool(self.hparams["shadow"]):
+                raise ValueError("a model fitted without the shadow term has no shadow to export along a beam axis")
         col_axis, normal_axis = (a for a in (0, 1, 2) if a != axis)
         u, v = direction[:, col_axis], sign * direction[:, axis]
         rotation = np.stack([u, v, np.cross(u, v)], axis=1)

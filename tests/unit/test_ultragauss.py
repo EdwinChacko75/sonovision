@@ -487,6 +487,10 @@ def test_grid_evaluation_with_a_beam_axis_applies_the_shadow_along_that_axis():
             assert not np.allclose(shadowed, unshadowed)
     with pytest.raises(ValueError):
         module.evaluate_grid(grid, beam_axis=(3, 1))
+    unshadowed_model = _module(chi2_p=0.9999999, shadow=False)
+    np.testing.assert_allclose(unshadowed_model.evaluate_grid(grid), unshadowed_model.evaluate_grid(grid, None))
+    with pytest.raises(ValueError, match="without the shadow term"):
+        unshadowed_model.evaluate_grid(grid, beam_axis=(1, 1))
 
 
 def test_dominant_beam_axis_snaps_to_the_nearest_grid_axis_within_tolerance():
@@ -539,6 +543,10 @@ def test_fit_densifies_renders_natively_reloads_with_new_count_and_guards_inputs
     ).fit(sweep)
     assert plain.extras["volume_beam_axis"] is None and "without shadow" in plain.volume.metadata["volume_semantics"]
     assert not np.allclose(plain.volume.array, result.volume.array)
+    # A model fitted without the shadow term exports its full render: no beam axis, whatever volume_shadow says.
+    unshadowed = _adapter(tmp_path / "noshadow", shadow=False).fit(sweep)
+    assert unshadowed.extras["volume_beam_axis"] is None
+    assert "fitted without the shadow term" in unshadowed.volume.metadata["volume_semantics"]
     assert "reference_should_not_flow" not in json.dumps(membership)
     events = json.loads((tmp_path / "fit" / "fixture" / "density_events.json").read_text())
     assert events["n_gaussians"] == result.extras["n_gaussians"]
