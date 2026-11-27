@@ -1,5 +1,8 @@
 # Compute: local GPUs and the shared AWS instance
 
+New to AWS? Start with [the step-by-step walkthrough](aws_walkthrough.md); this page is the
+short reference for the same workflow.
+
 **Picking a local GPU.** `CUDA_VISIBLE_DEVICES` indexes GPUs in CUDA's default order, which is
 fastest-first and does **not** match `nvidia-smi`'s index on a mixed machine. Export
 `CUDA_DEVICE_ORDER=PCI_BUS_ID` first so both agree, then choose a GPU that `nvidia-smi` shows idle
