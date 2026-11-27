@@ -86,3 +86,15 @@ Thumbs.db
 .idea/
 *.swp
 *~
+
+# --- Tanish benchmark additions ---
+*.zip
+# Raw run logs (container start-up banners); results are kept in results.jsonl and summaries
+results/**/*.log
+# Local editor / assistant tooling
+.claude/
+CLAUDE.md
+AGENTS.md
+.cursor/
+*.ndjson
+GIT_VERSION.txt

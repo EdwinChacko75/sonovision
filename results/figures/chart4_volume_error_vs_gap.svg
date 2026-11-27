@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" width="720" height="420" font-family="Helvetica, Arial, sans-serif">
+<rect width="720" height="420" fill="#fcfcfb"/>
+<text x="64" y="24" font-size="16" font-weight="600" fill="#0b0b0b">Thyroid volume error when frames are spaced further apart</text>
+<text x="64" y="42" font-size="12" fill="#52514e">E7, 501 scans (network labels). Median absolute error. Lower is better.</text>
+<line x1="64" x2="550" y1="364.0" y2="364.0" stroke="#e4e3df"/>
+<text x="56" y="368.0" font-size="11" fill="#52514e" text-anchor="end">0</text>
+<line x1="64" x2="550" y1="270.2" y2="270.2" stroke="#e4e3df"/>
+<text x="56" y="274.2" font-size="11" fill="#52514e" text-anchor="end">10</text>
+<line x1="64" x2="550" y1="176.5" y2="176.5" stroke="#e4e3df"/>
+<text x="56" y="180.5" font-size="11" fill="#52514e" text-anchor="end">20</text>
+<line x1="64" x2="550" y1="82.8" y2="82.8" stroke="#e4e3df"/>
+<text x="56" y="86.8" font-size="11" fill="#52514e" text-anchor="end">30</text>
+<text x="64.0" y="382" font-size="11" fill="#52514e" text-anchor="middle">0</text>
+<text x="157.5" y="382" font-size="11" fill="#52514e" text-anchor="middle">2.5</text>
+<text x="250.9" y="382" font-size="11" fill="#52514e" text-anchor="middle">5</text>
+<text x="344.4" y="382" font-size="11" fill="#52514e" text-anchor="middle">7.5</text>
+<text x="437.8" y="382" font-size="11" fill="#52514e" text-anchor="middle">10</text>
+<text x="531.3" y="382" font-size="11" fill="#52514e" text-anchor="middle">12.5</text>
+<line x1="64" x2="550" y1="364" y2="364" stroke="#52514e"/>
+<text x="307.0" y="406" font-size="12" fill="#52514e" text-anchor="middle">Spacing between kept frames (mm)</text>
+<text transform="translate(16 214.0) rotate(-90)" font-size="12" fill="#52514e" text-anchor="middle">Volume error (%)</text>
+<line x1="64" x2="550" y1="251.5" y2="251.5" stroke="#52514e" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="70" y="245.5" font-size="12" fill="#52514e">Physician-to-physician variation (median 12%)</text>
+<polyline points="101.4,363.2 138.8,361.4 213.5,354.0 288.3,341.3 363.1,322.1 512.6,270.6" fill="none" stroke="#2a78d6" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray=""/>
+<circle cx="101.4" cy="363.2" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"><title>Nearest-frame fill: 0.09% at 1.0 mm</title></circle>
+<circle cx="138.8" cy="361.4" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"><title>Nearest-frame fill: 0.28% at 2.0 mm</title></circle>
+<circle cx="213.5" cy="354.0" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"><title>Nearest-frame fill: 1.07% at 4.0 mm</title></circle>
+<circle cx="288.3" cy="341.3" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"><title>Nearest-frame fill: 2.42% at 6.0 mm</title></circle>
+<circle cx="363.1" cy="322.1" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"><title>Nearest-frame fill: 4.47% at 8.0 mm</title></circle>
+<circle cx="512.6" cy="270.6" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"><title>Nearest-frame fill: 9.96% at 12.0 mm</title></circle>
+<polyline points="101.4,340.4 138.8,334.0 213.5,293.9 288.3,232.2 363.1,184.3 512.6,87.1" fill="none" stroke="#eb6834" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 4"/>
+<circle cx="101.4" cy="340.4" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"><title>Shape blending: 2.51% at 1.0 mm</title></circle>
+<circle cx="138.8" cy="334.0" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"><title>Shape blending: 3.20% at 2.0 mm</title></circle>
+<circle cx="213.5" cy="293.9" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"><title>Shape blending: 7.48% at 4.0 mm</title></circle>
+<circle cx="288.3" cy="232.2" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"><title>Shape blending: 14.05% at 6.0 mm</title></circle>
+<circle cx="363.1" cy="184.3" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"><title>Shape blending: 19.16% at 8.0 mm</title></circle>
+<circle cx="512.6" cy="87.1" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"><title>Shape blending: 29.54% at 12.0 mm</title></circle>
+<rect x="558" y="82.1" width="10" height="10" rx="2" fill="#eb6834"/>
+<text x="574" y="91.1" font-size="12" fill="#0b0b0b">Shape blending</text>
+<rect x="558" y="265.6" width="10" height="10" rx="2" fill="#2a78d6"/>
+<text x="574" y="274.6" font-size="12" fill="#0b0b0b">Nearest-frame fill</text>
+</svg>
