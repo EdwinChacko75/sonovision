@@ -69,9 +69,70 @@ slice). Failures are therefore a specific mode, lesion-bearing or low-contrast k
 single box, rather than noise. These cases are the obvious targets for (a) a second box, (b) the
 supervised DynUNet trained on the TRUSTED train split, and (c) comparing annotators.
 
+## Reconstruction methods (2026-11-27)
+
+Three reconstructors on the same resliced inputs: conventional compounding, the adapted
+UltraNeRF-Studio field at the published size (8 x 128, 10 bands, MSE, 100k frame-steps) and the
+adapted ImplicitVol field (SIREN 128, 10 bands, SSIM-5 loss, 200k frame-steps). Both neural
+methods fit one model per kidney; their fit time is the method's O4 cost. Budgets come from
+one-kidney convergence sweeps on 206L (`outputs/trusted-{ultranerf,implicitvol}-sweep-206L`):
+Ultra-NeRF plateaus at ~26 dB from 100k steps (26.25 best at 175k of 200k); ImplicitVol is still
+noisy at 100k (SSIM 0.75) and settles at ~0.87 only after 150k as its learning rate decays.
+
+### Locked protocol, test split (8 kidneys, 10% withheld in-sweep planes)
+
+| method | withheld PSNR (dB) | withheld SSIM | 3D SSIM vs source | fit time |
+|---|---|---|---|---|
+| compounding | 34.06 ± 0.73 | 0.873 ± 0.006 | 0.842 ± 0.019 | 53 s |
+| Ultra-NeRF (adapted, 100k steps) | 27.09 ± 1.27 | 0.584 ± 0.059 | 0.320 ± 0.082 | 19 min |
+| ImplicitVol (adapted, 200k steps) | 33.40 ± 0.02 (n=2, running) | 0.854 ± 0.003 (n=2) | 0.825 ± 0.016 (n=2) | 44 min |
+
+Ultra-NeRF's fitted-plane and withheld-plane scores are within 0.5 dB on every kidney, so it is
+capacity-limited (the stochastic speckle renderer and the ~12 mm shortest encoded wavelength),
+not under-trained: more steps do not move it. Its withheld SSIM range (0.50-0.69) brackets the
+0.45-0.54 the MIDL paper reports for itself on novel views (Wysocki et al. 2024, Table 1).
+ImplicitVol, a plain intensity field with no acoustic renderer, lands within 1 dB of
+compounding; the 7 dB between the two neural rows is the cost of the renderer on data whose
+frames never disagree.
+
+### Paper-style protocol (UltraGauss "Dataset A" geometry; 3 kidneys: 263L, 443R, 711L)
+
+160 fitted slices of 160 x 160 px at 0.6 mm (96 mm cube), 160 orthogonal test slices
+(`docs/evaluation.md`, paper-style protocol). Published reference points (fetal brain,
+Eid et al. 2026, Appendix A, "convergence"): ImplicitVol seen-plane SSIM 0.960 / PSNR 39.4 dB,
+orthogonal 0.685 / 26.8 dB (sagittal); UltraGauss-2M 0.995-1.000 / 46-54 dB; RapidVol 0.977.
+
+| method | fitted planes PSNR / SSIM | orthogonal planes, on-lattice PSNR / SSIM | orthogonal, 0.3 mm off-lattice PSNR / SSIM | 3D SSIM |
+|---|---|---|---|---|
+| compounding (n=3) | 35.9 / 0.905 | 35.9 / 0.907 | 35.6 / 0.904 | 0.938 |
+| Ultra-NeRF (n=3; off-lattice n=1) | 28.6 / 0.659 | 28.4 / 0.651 | 27.7 / 0.630 | 0.573 |
+| ImplicitVol (n=2, third running) | 36.8 / 0.941 | 36.7 / 0.932 | 23.1 / 0.509 | 0.360 |
+
+**Memorisation, not interpolation.** With 0.6 mm slices in every family, the orthogonal test
+planes sample exactly the fitted lattice. ImplicitVol scores 35.7 dB on a fitted plane and
+25.0 dB on a plane 0.3 mm away (263L); shifting the whole test sweep by half a slice
+(`data=trusted_paper_protocol_offlattice`) drops it from 0.93 to 0.51 SSIM on both kidneys, and
+its 1 mm volume reaches only 0.36 SSIM against the source. Compounding and Ultra-NeRF are
+indifferent to the shift. So our on-lattice ImplicitVol (0.93) is at or above the published
+0.685/0.960, but the published protocol cannot tell storage from reconstruction; the
+off-lattice column and the 3D SSIM are the honest numbers, and they put ImplicitVol below
+compounding on this data. Remaining differences from the papers: organ, SSIM implementation,
+and the absent coronal family.
+
+### What to take from this
+
+- Rank reconstructors by what the labelled visualisation needs: 3D agreement with the source
+  and post-segmentation Dice/MSSD, with withheld-plane PSNR/SSIM as diagnostics. On resliced
+  real volumes, compounding is the strongest and cheapest reconstructor; neither neural method
+  beats it, and both are 20-50x slower.
+- Ultra-NeRF behaves as published; its premise (beam-direction dependence) has nothing to
+  exploit in resliced data. Tanish's cross-sweep test is where it should be judged.
+- UltraGauss's published 0.99 SSIM is on the same storage-style protocol; see the UltraGauss
+  section for the from-paper implementation's rows as they land.
+
 ## Not yet in this table
 
-- Neural reconstruction (adapted UltraNeRF-Studio at the published size, adapted ImplicitVol,
-  UltraGauss from the paper) on the same inputs: one-kidney convergence sweeps set the per-subject
-  budgets; UltraGauss rows follow the paper's reporting at t = 5 min, t = 20 min and budget end.
+- ImplicitVol test split (6 of 8 kidneys) and paper-protocol kidney 711L: running.
+- UltraGauss rows (from-paper implementation) at t = 5 min, t = 20 min and budget end.
+- Ultra-NeRF with the paper's 0.9 SSIM + 0.1 L2 loss (ablation; adaptation uses MSE).
 - Tanish's coverage benchmark on the resliced sweeps.
