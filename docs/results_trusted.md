@@ -85,7 +85,7 @@ noisy at 100k (SSIM 0.75) and settles at ~0.87 only after 150k as its learning r
 |---|---|---|---|---|
 | compounding | 34.06 ± 0.73 | 0.873 ± 0.006 | 0.842 ± 0.019 | 53 s |
 | Ultra-NeRF (adapted, 100k steps) | 27.09 ± 1.27 | 0.584 ± 0.059 | 0.320 ± 0.082 | 19 min |
-| ImplicitVol (adapted, 200k steps) | 33.40 ± 0.02 (n=2, running) | 0.854 ± 0.003 (n=2) | 0.825 ± 0.016 (n=2) | 44 min |
+| ImplicitVol (adapted, 200k steps) | 33.76 ± 0.46 | 0.871 ± 0.019 | 0.844 ± 0.019 | 39 min |
 
 Ultra-NeRF's fitted-plane and withheld-plane scores are within 0.5 dB on every kidney, so it is
 capacity-limited (the stochastic speckle renderer and the ~12 mm shortest encoded wavelength),
@@ -179,7 +179,6 @@ The default stays the paper's model (shadow on); the ablation is the setting to 
 
 ## Not yet in this table
 
-- ImplicitVol test split (6 of 8 kidneys): running.
 - UltraGauss rows (from-paper implementation) at t = 5 min, t = 20 min and budget end.
 - Ultra-NeRF with the paper's 0.9 SSIM + 0.1 L2 loss (ablation; adaptation uses MSE).
 - Tanish's coverage benchmark on the resliced sweeps.
