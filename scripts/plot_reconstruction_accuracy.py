@@ -35,8 +35,19 @@ def metric(path: Path, name: str) -> float:
 
 
 def per_subject(run: Path, subjects: list[str], name: str, suffix: str = "") -> np.ndarray:
-    paths = [run / f"{s}{suffix}" / s / "metrics.json" for s in subjects]
-    return np.array([metric(path, name) if path.exists() else np.nan for path in paths])
+    # A multi-subject run (<run>/<subject>/metrics.json) or per-subject runs (<run>/<subject><suffix>/<subject>/).
+    paths = [
+        next(
+            (
+                c
+                for c in (run / f"{s}{suffix}" / s / "metrics.json", run / f"{s}{suffix}" / "metrics.json")
+                if c.exists()
+            ),
+            None,
+        )
+        for s in subjects
+    ]
+    return np.array([metric(path, name) if path is not None else np.nan for path in paths])
 
 
 def style(ax: plt.Axes) -> None:
@@ -75,11 +86,15 @@ def curve_panel(ax: plt.Axes, curves: dict[str, Path], subjects: list[str], refe
             means.append(np.nanmean(v))
             stds.append(np.nanstd(v))
         means_a, stds_a = np.array(means), np.array(stds)
+        final_n = int(np.isfinite(per_subject(root, subjects, "withheld_psnr", "_final")).sum())
+        label = name if final_n == len(subjects) else f"{name} (n={final_n} at 60 min)"
         ax.fill_between(minutes, means_a - stds_a, means_a + stds_a, color=colour, alpha=0.12, linewidth=0)
-        ax.plot(minutes, means_a, color=colour, linewidth=2, marker="o", markersize=5, label=name)
+        ax.plot(minutes, means_a, color=colour, linewidth=2, marker="o", markersize=5, label=label)
         ax.text(minutes[-1] + 1.5, means_a[-1], name, va="center", fontsize=9, color=INK)
     ax.axhline(reference, color=MUTED, linewidth=1.2, linestyle=(0, (4, 3)))
-    ax.text(5, reference + 0.12, f"compounding mean {reference:.2f} dB", fontsize=8.5, color=MUTED, va="bottom")
+    ax.text(
+        77, reference - 0.12, f"compounding mean {reference:.2f} dB", fontsize=8.5, color=MUTED, va="top", ha="right"
+    )
     ax.set_xticks(minutes, ["5 min", "20 min", "60 min"])
     ax.set_xlim(2, 78)
     ax.set_xlabel("wall-clock fit time per kidney (one RTX 2070)", fontsize=9, color=MUTED)
@@ -139,7 +154,7 @@ def main() -> None:
 
     figure = plt.figure(figsize=(15, 9.2), facecolor="white")
     grid = figure.add_gridspec(
-        2, 3, height_ratios=[1, 1.25], hspace=0.42, wspace=0.55, left=0.07, right=0.96, top=0.9, bottom=0.05
+        2, 3, height_ratios=[1, 1.25], hspace=0.42, wspace=0.55, left=0.11, right=0.96, top=0.9, bottom=0.06
     )
     psnr_rows = [(name, per_subject(run, subjects, "withheld_psnr")) for name, run in methods.items()]
     ssim_rows = [(name, per_subject(run, subjects, "withheld_ssim")) for name, run in methods.items()]
@@ -161,8 +176,8 @@ def main() -> None:
     frame_id = example_panels(axes, examples, args.frame)
     subject = next(iter(examples.values())).name
     caption = f"One withheld plane ({subject}, frame {frame_id}; the frame with the median score of the first method)"
-    axes[0, 0].text(0, -0.08, caption, transform=axes[0, 0].transAxes, fontsize=9, color=INK, va="top")
-    figure.suptitle(args.title, fontsize=12, color=INK, x=0.07, ha="left")
+    figure.text(0.11, 0.015, caption, fontsize=9, color=INK, va="bottom")
+    figure.suptitle(args.title, fontsize=12, color=INK, x=0.11, ha="left")
     figure.text(0.96, 0.955, DISCLAIMER, fontsize=8, color=MUTED, ha="right")
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
