@@ -81,7 +81,10 @@ is a miss and a recompute. Compounding entries reproduce the whole result. Neura
 cached only when rendered from a checkpoint (`recon.checkpoint_path`; key: checkpoint SHA-256,
 model and export options), as volume-only entries served to volume consumers (segmentation
 training, figures) and never to evaluation, which keeps rendering its withheld planes from the
-model. Every report records the entry
+model; the device that rendered the volume is recorded in the `render_device` extra and is not part
+of the key, because renders of one checkpoint on different devices agree to floating-point
+precision. Entries are files named after the method and subject (sanitised to portable names, the
+key suffix keeps them unique). Every report records the entry
 it read or wrote under `metadata.reconstruction_cache` (key, path, creation time, and the
 experiment, run directory, Git commit and package versions that produced it). Cached volumes are
 derived data under the source dataset's licence and never enter Git.

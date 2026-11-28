@@ -123,6 +123,8 @@ def test_actual_optimisation_native_rendering_checkpoint_and_leakage_guard(tmp_p
     reload = _adapter(tmp_path / "reload")
     reload.checkpoint_path = result.extras["checkpoint_path"]
     again = reload.fit(sweep)
+    assert again.extras["render_device"] == result.extras["render_device"] == "cpu"
+    assert again.extras["checkpoint_sha256"] == result.extras["checkpoint_sha256"]
     plane = (sweep.poses[1], sweep.frame_shape_hw, sweep.spacing_rc)
     np.testing.assert_allclose(again.render_plane(*plane), result.render_plane(*plane), atol=1e-6)
     with pytest.raises(ValueError, match="fingerprint"):

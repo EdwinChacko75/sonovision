@@ -6,13 +6,16 @@ content digest of the modelling sweep (images, poses, spacing, subject, frame an
 fitting subset of an evaluation and the full sweep of a training run never collide), its context and
 the requested grid. Any drift produces a miss and a recompute, never a wrong hit. Entries hold the
 whole :class:`ReconstructionResult` except a plane renderer, so a hit reproduces the original
-result bit for bit, including its original ``fit_seconds``.
+result bit for bit, including its original ``fit_seconds``. Entries are files named after the method
+and subject (sanitised to portable file names; the key suffix keeps them unique).
 
 Methods that render planes from a model (the neural reconstructors scored from a checkpoint) are
 cached as **volume-only** entries: the exported volume, poses and extras, without the renderer.
 Such an entry is served only to callers that ask for ``volume_only`` (segmentation training,
 figures); an evaluation keeps rendering its withheld planes from the model, so its metrics never
-change because an entry exists.
+change because an entry exists. The device that rendered the volume is recorded in its
+``render_device`` extra and is deliberately not part of the key: renders of one checkpoint on
+different devices agree to floating-point precision, which is what those consumers need.
 
 Cached volumes are derived from the dataset they came from and carry its licence: TRUSTED-derived
 entries stay under ``data/`` and the team's private bucket, never in Git.
@@ -24,6 +27,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -43,6 +47,8 @@ CacheMode = Literal["read_write", "read_only", "write_only"]
 CACHE_MODES: tuple[str, ...] = ("read_write", "read_only", "write_only")
 OFF_MODES: tuple[str, ...] = ("off", "none", "false")
 _SCALAR_TYPES = (int, float, str, bool)
+_UNSAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+_SIDECAR_OBJECTS = ("method", "grid", "volume_metadata", "scalar_extras", "array_extras", "created_by")
 LOGGER = logging.getLogger("sonovision.recon.cache")
 
 
@@ -86,10 +92,9 @@ def _canonical_json(payload: Any) -> str:
         raise CacheError(f"cache key payload is not strict JSON: {exc}") from exc
 
 
-def _safe_name(subject_id: str) -> str:
-    if Path(subject_id).name != subject_id or subject_id in {".", ".."}:
-        raise CacheError(f"subject ID {subject_id!r} is not a safe file name")
-    return subject_id
+def _file_stem(name: str) -> str:
+    """A portable file-name stem for a method or subject ID; the key suffix keeps entries unique."""
+    return _UNSAFE_NAME.sub("_", name).strip("._") or "entry"
 
 
 def _sidecar(path: Path) -> Path:
@@ -122,6 +127,8 @@ def _split_extras(extras: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, 
     arrays: dict[str, np.ndarray] = {}
     for name, value in extras.items():
         if isinstance(value, np.ndarray):
+            if not (np.issubdtype(value.dtype, np.number) or value.dtype == np.bool_):
+                raise CacheError(f"extra {name!r} has dtype {value.dtype}, which cannot be stored losslessly")
             arrays[name] = value
         elif isinstance(value, np.generic):
             scalars[name] = value.item()
@@ -193,7 +200,7 @@ class ReconstructionCache:
 
     def entry_path(self, reconstructor: Reconstructor, sweep: Sweep, key: CacheKey) -> Path:
         return (
-            self.directory / _safe_name(reconstructor.info.name) / f"{_safe_name(sweep.subject_id)}__{key.key[:16]}.npz"
+            self.directory / _file_stem(reconstructor.info.name) / f"{_file_stem(sweep.subject_id)}__{key.key[:16]}.npz"
         )
 
     def load(
@@ -206,7 +213,7 @@ class ReconstructionCache:
             return None
         try:
             return self._read(reconstructor, sweep, grid, key, path, sidecar)
-        except (CacheError, OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as exc:
+        except (CacheError, OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as exc:
             LOGGER.warning("ignoring unusable reconstruction cache entry %s: %s", path, exc)
             return None
 
@@ -226,7 +233,10 @@ class ReconstructionCache:
             raise CacheError("unsupported schema or format")
         if record.get("key") != key.key:
             raise CacheError("sidecar key does not match the requested key")
-        if record.get("method", {}).get("name") != reconstructor.info.name:
+        for field in _SIDECAR_OBJECTS:
+            if not isinstance(record.get(field), dict):
+                raise CacheError(f"sidecar field {field!r} is missing or not an object")
+        if record["method"].get("name") != reconstructor.info.name:
             raise CacheError("sidecar method does not match the reconstructor")
         if record.get("subject_id") != sweep.subject_id:
             raise CacheError("sidecar subject does not match the sweep")
@@ -243,7 +253,11 @@ class ReconstructionCache:
             extras: dict[str, Any] = {}
             for name, spec in array_specs.items():
                 array = arrays[f"extra__{name}"]
-                if str(array.dtype) != spec["dtype"] or list(array.shape) != list(spec["shape"]):
+                if (
+                    not isinstance(spec, dict)
+                    or str(array.dtype) != spec["dtype"]
+                    or list(array.shape) != list(spec["shape"])
+                ):
                     raise CacheError(f"array extra {name!r} does not match its sidecar description")
                 extras[name] = array
         if not np.issubdtype(volume.dtype, np.floating) or tuple(volume.shape) != tuple(stored_grid.shape_zyx):
@@ -327,9 +341,14 @@ def reconstruct(
     Returns the result and what the cache did (``None`` when no cache applies). Entries of
     model-rendering methods hold only the volume; they are served when ``volume_only`` is set and
     skipped otherwise (the method then renders from its model again, as evaluation requires).
-    A failed write is logged and never fails the reconstruction.
+    A key that cannot be built or a failed write is logged and never fails the reconstruction.
     """
-    key = None if cache is None else cache_key(reconstructor, sweep, grid)
+    key = None
+    if cache is not None:
+        try:
+            key = cache_key(reconstructor, sweep, grid)
+        except (CacheError, OSError) as exc:
+            LOGGER.warning("reconstruction cache skipped for %s: %s", sweep.subject_id, exc)
     if cache is None or key is None:
         return reconstructor.fit(sweep, grid), None
     existing = False
@@ -346,6 +365,6 @@ def reconstruct(
         return result, CacheRecord(False, key.key, path, None, {}, result.render_mode)
     try:
         return result, cache.store(reconstructor, sweep, key, result)
-    except (CacheError, OSError) as exc:
+    except (CacheError, OSError, TypeError, ValueError) as exc:
         LOGGER.warning("could not write reconstruction cache entry %s: %s", path, exc)
         return result, CacheRecord(False, key.key, path, None, {"error": str(exc)}, result.render_mode)

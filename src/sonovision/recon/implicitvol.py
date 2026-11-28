@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -186,8 +185,7 @@ class ImplicitVolReconstructor(Reconstructor):
             values = module.evaluate_points(torch.as_tensor(centres, dtype=torch.float32)).cpu().numpy()
             values = values.reshape(grid.shape_zyx)
         clipped = int(((values < 0) | (values > 1)).sum())
-        with Path(path).open("rb") as stream:
-            checkpoint_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+        checkpoint_hash = file_sha256(path)
         volume = Volume(
             np.clip(values, 0, 1).astype(np.float32),
             grid,
@@ -221,6 +219,7 @@ class ImplicitVolReconstructor(Reconstructor):
                 **membership,
                 **pose_stats,
                 "checkpoint_path": str(path),
+                "render_device": device,
                 "checkpoint_sha256": checkpoint_hash,
                 "volume_clipped_voxels": clipped,
             },

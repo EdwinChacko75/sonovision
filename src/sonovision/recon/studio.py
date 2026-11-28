@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -170,8 +169,7 @@ class StudioReconstructor(Reconstructor):
             metadata={"synthetic": sweep.metadata.get("synthetic", False)},
         )
         compounded = CompoundingReconstructor(method="nearest", hole_fill_radius_vox=0).fit(surrogate, grid)
-        with Path(path).open("rb") as stream:
-            checkpoint_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+        checkpoint_hash = file_sha256(path)
         volume = replace(
             compounded.volume,
             metadata={
@@ -193,6 +191,7 @@ class StudioReconstructor(Reconstructor):
                 **compounded.extras,
                 **membership,
                 "checkpoint_path": str(path),
+                "render_device": device,
                 "checkpoint_sha256": checkpoint_hash,
                 "display_clipped_pixels": clipped,
             },

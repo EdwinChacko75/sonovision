@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 from dataclasses import replace
 
 import numpy as np
@@ -148,7 +149,10 @@ def test_modes_read_only_write_only_off(tiny_case, tmp_path):
     assert read_only.describe() == {"dir": str(directory), "mode": "read_only", "schema_version": CACHE_SCHEMA_VERSION}
 
 
-@pytest.mark.parametrize("damage", ["truncate_npz", "foreign_key", "wrong_schema", "orphan_sidecar", "bad_json"])
+@pytest.mark.parametrize(
+    "damage",
+    ["truncate_npz", "foreign_key", "wrong_schema", "orphan_sidecar", "bad_json", "method_null", "extras_list"],
+)
 def test_corrupt_truncated_or_foreign_entries_are_recomputed(tiny_case, tmp_path, caplog, damage):
     sweep = _sweep(tiny_case)
     cache = ReconstructionCache(tmp_path / "cache")
@@ -170,6 +174,14 @@ def test_corrupt_truncated_or_foreign_entries_are_recomputed(tiny_case, tmp_path
         npz.unlink()
     elif damage == "bad_json":
         sidecar.write_text("{not json")
+    elif damage == "method_null":  # a sidecar whose fields have the wrong shape is a miss, never a crash
+        record = json.loads(sidecar.read_text())
+        record["method"] = None
+        sidecar.write_text(json.dumps(record))
+    elif damage == "extras_list":
+        record = json.loads(sidecar.read_text())
+        record["array_extras"] = [1, 2]
+        sidecar.write_text(json.dumps(record))
     with caplog.at_level(logging.WARNING, logger="sonovision.recon.cache"):
         result, record = reconstruct(recon, sweep, cache=cache)
     assert recon.fits == 2 and record is not None and record.hit is False
@@ -260,7 +272,7 @@ def test_model_rendered_entries_serve_volume_only_consumers(tiny_case, tmp_path,
     assert plain_recon.fits == 1 and record is not None and record.hit is True and record.render_mode == "volume"
 
 
-def test_store_refuses_callable_extras_and_unsafe_subjects(tiny_case, tmp_path):
+def test_store_refuses_callable_and_object_extras(tiny_case, tmp_path, caplog):
     sweep = _sweep(tiny_case)
     cache = ReconstructionCache(tmp_path / "cache")
     recon = _recon()
@@ -270,9 +282,77 @@ def test_store_refuses_callable_extras_and_unsafe_subjects(tiny_case, tmp_path):
     with_callable = replace(result, extras={**result.extras, "nearest_distance_mm": lambda p: 0.0})
     with pytest.raises(CacheError, match="cannot be cached"):
         cache.store(recon, sweep, key, with_callable)
+    with_objects = replace(result, extras={**result.extras, "labels": np.array(["a", None], dtype=object)})
+    with pytest.raises(CacheError, match="losslessly"):  # savez would pickle it; allow_pickle=False never reads it
+        cache.store(recon, sweep, key, with_objects)
     assert _entry_files(cache) == []
-    with pytest.raises(CacheError, match="safe file name"):
-        cache.entry_path(recon, replace(sweep, subject_id="../escape"), key)
+
+    class ObjectExtras(RecordingCompounding):
+        def _fit(self, sweep, grid):
+            fitted = super()._fit(sweep, grid)
+            return replace(fitted, extras={**fitted.extras, "labels": np.array([None], dtype=object)})
+
+    uncacheable = ObjectExtras(**COARSE)
+    with caplog.at_level(logging.WARNING, logger="sonovision.recon.cache"):
+        fitted, record = reconstruct(uncacheable, sweep, cache=cache)
+    assert uncacheable.fits == 1 and fitted.extras["labels"].dtype == object
+    assert record is not None and record.hit is False and "losslessly" in record.created_by["error"]
+    assert "could not write reconstruction cache entry" in caplog.text and _entry_files(cache) == []
+
+
+def test_unsafe_subject_and_method_names_become_portable_file_names(tiny_case, tmp_path):
+    sweep = replace(_sweep(tiny_case), subject_id="site/001:left kidney")
+    cache = ReconstructionCache(tmp_path / "cache")
+    recon = RecordingCompounding(**COARSE)
+    key = cache_key(recon, sweep)
+    assert key is not None
+    path = cache.entry_path(recon, replace(sweep, subject_id="../escape"), key)
+    assert path.parent == cache.directory / recon.info.name and path.name == f"escape__{key.key[:16]}.npz"
+    assert cache.entry_path(recon, replace(sweep, subject_id="///"), key).name == f"entry__{key.key[:16]}.npz"
+    first, written = reconstruct(recon, sweep, cache=cache)
+    assert written is not None and written.hit is False
+    assert sorted(p.name for p in _entry_files(cache))[0] == f"site_001_left_kidney__{key.key[:16]}.npz"
+    again, hit = reconstruct(recon, sweep, cache=cache)
+    assert recon.fits == 1 and hit is not None and hit.hit is True
+    assert np.array_equal(first.volume.array, again.volume.array)
+
+
+def test_key_and_write_failures_fall_back_to_a_plain_fit(tiny_case, tmp_path, caplog):
+    sweep = _sweep(tiny_case)
+
+    class BadParams(RecordingCompounding):
+        def cache_params(self):
+            return {"threshold": float("inf")}  # not strict JSON: the key cannot be built
+
+    recon = BadParams(**COARSE)
+    cache = ReconstructionCache(tmp_path / "cache")
+    with caplog.at_level(logging.WARNING, logger="sonovision.recon.cache"):
+        result, record = reconstruct(recon, sweep, cache=cache)
+    assert recon.fits == 1 and record is None and result.volume.array.size > 0
+    assert "reconstruction cache skipped" in caplog.text and _entry_files(cache) == []
+
+    recon = RecordingCompounding(**COARSE)
+    unserialisable = ReconstructionCache(tmp_path / "cache", provenance={"run_dir": tmp_path})  # Path is not JSON
+    with caplog.at_level(logging.WARNING, logger="sonovision.recon.cache"):
+        result, record = reconstruct(recon, sweep, cache=unserialisable)
+    assert recon.fits == 1 and record is not None and record.hit is False and "error" in record.created_by
+    assert "could not write reconstruction cache entry" in caplog.text and _entry_files(unserialisable) == []
+
+
+def test_file_sha256_is_memoised_until_the_file_changes(tmp_path, monkeypatch):
+    path = tmp_path / "model.ckpt"
+    path.write_bytes(b"first")
+    reads = []
+    real = digest.hashlib.file_digest
+    monkeypatch.setattr(digest.hashlib, "file_digest", lambda stream, name: reads.append(1) or real(stream, name))
+    first = digest.file_sha256(path)
+    assert digest.file_sha256(str(path)) == first and len(reads) == 1
+    path.write_bytes(b"second!")  # a different size is enough
+    second = digest.file_sha256(path)
+    assert second != first and len(reads) == 2
+    path.write_bytes(b"third!!")  # same size: the mtime must move (set explicitly, timestamps are coarse)
+    os.utime(path, ns=(path.stat().st_mtime_ns + 1_000_000_000,) * 2)
+    assert digest.file_sha256(path) not in {first, second} and len(reads) == 3
 
 
 def test_sweep_digest_relocated_unchanged_and_stable_through_save_load(tiny_case, tmp_path):

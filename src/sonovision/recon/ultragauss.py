@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -267,8 +266,7 @@ class UltraGaussReconstructor(Reconstructor):
 
         values = module.evaluate_grid(grid, beam_axis=None if beam is None else beam[0])
         clipped = int(((values < 0) | (values > 1)).sum())
-        with Path(path).open("rb") as stream:
-            checkpoint_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+        checkpoint_hash = file_sha256(path)
         volume = Volume(
             np.clip(values, 0, 1).astype(np.float32),
             grid,
@@ -288,6 +286,7 @@ class UltraGaussReconstructor(Reconstructor):
             extras={
                 **membership,
                 "checkpoint_path": str(path),
+                "render_device": device,
                 "checkpoint_sha256": checkpoint_hash,
                 "snapshots": snapshots,
                 "n_gaussians": module.store.n,

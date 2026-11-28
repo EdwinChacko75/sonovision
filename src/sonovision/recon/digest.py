@@ -22,9 +22,24 @@ def sweep_digest(sweep: Sweep) -> str:
     return result.hexdigest()
 
 
+_FILE_DIGESTS: dict[tuple[str, int, int], str] = {}
+
+
 def file_sha256(path: str | Path) -> str:
-    with open(path, "rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+    """SHA-256 of a file, memoised on its resolved path, size and mtime so repeated keys do not re-read it.
+
+    A rewrite that keeps the size and lands within the filesystem's timestamp granularity would be
+    missed; checkpoints are written once and read many times, which is the case this serves.
+    """
+    resolved = Path(path).resolve()
+    stat = resolved.stat()
+    marker = (str(resolved), stat.st_size, stat.st_mtime_ns)
+    digest = _FILE_DIGESTS.get(marker)
+    if digest is None:
+        with open(resolved, "rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        _FILE_DIGESTS[marker] = digest
+    return digest
 
 
 def plain(value: Any) -> Any:
