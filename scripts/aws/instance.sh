@@ -137,11 +137,12 @@ case "${1:-}" in
     ;;
   push-creds)
     require_instance; ip=$(public_ip)
-    aws configure export-credentials --format env > /tmp/sonovision-aws-env.$$ 2>/dev/null \
+    credentials_file=$(umask 077; mktemp "${TMPDIR:-/tmp}/sonovision-aws-env.XXXXXX")
+    trap 'rm -f -- "$credentials_file"' EXIT
+    aws configure export-credentials --format env > "$credentials_file" 2>/dev/null \
       || die "could not export credentials; run: aws sso login --profile $AWS_PROFILE"
-    { echo "[default]"; sed -n 's/^export AWS_ACCESS_KEY_ID=/aws_access_key_id=/p;s/^export AWS_SECRET_ACCESS_KEY=/aws_secret_access_key=/p;s/^export AWS_SESSION_TOKEN=/aws_session_token=/p' /tmp/sonovision-aws-env.$$; } \
+    { echo "[default]"; sed -n 's/^export AWS_ACCESS_KEY_ID=/aws_access_key_id=/p;s/^export AWS_SECRET_ACCESS_KEY=/aws_secret_access_key=/p;s/^export AWS_SESSION_TOKEN=/aws_session_token=/p' "$credentials_file"; } \
       | ssh -i "$PEM" "ubuntu@$ip" 'mkdir -p ~/.aws && umask 077 && cat > ~/.aws/credentials && printf "[default]\nregion = '"$AWS_REGION"'\n" > ~/.aws/config'
-    rm -f /tmp/sonovision-aws-env.$$
     echo "temporary credentials copied (they expire with your SSO session; re-run next session)"
     ;;
   bootstrap)
