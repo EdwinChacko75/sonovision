@@ -65,6 +65,21 @@ fails; the adapter does not project rotations, resample images or relax validati
 `data.sweeps=[r2]` is the runnable default. A future affine-aware import or corrected upstream
 poses requires a separately documented and validated conversion before `l2` can be admitted.
 
+### Benchmark view of the same files (`data=ultra_nerf_bench`)
+
+Tanish's coverage benchmark (`bench/`, see `docs/results_bench.md`) used these files three ways
+the strict adapter does not, so the adapter now exposes each as an option with the provenance
+beside it, and `configs/data/ultra_nerf_bench.yaml` records his choice:
+
+| option | strict default | benchmark | why they differ |
+|---|---|---|---|
+| `downsample` | 1 (512 x 256) | 4 (128 x 64 block means) | compute; pixel (0, 0) moves to the first block's centre |
+| `probe_depth_mm` | 140 (pinned original Ultra-NeRF `logs/synthetic_200k/config.txt`) | 139 (UltraNeRF-Studio `configs/config_base_nerf.txt`) | the two upstream code bases ship the same `.npy` files with different depth constants; neither is wrong, the choice must be stated |
+| `rigid_atol` | 1e-4 (quarantines `l2`) | 0.02 (admits `l2`, max Gram error 0.0100) | re-orthonormalising would move pixels by up to ~1 mm, so the benchmark loosened the check instead; the tolerance travels in `Sweep.metadata["rigid_atol"]` and every report |
+
+With the benchmark config the adapter reproduces `bench/data.py` exactly on the real files (images
+bit-identical, pixel world positions within 1e-13 mm). The strict default is unchanged.
+
 ### Prepare and validate
 
 Preparation copies the already downloaded, pinned examples into durable local storage. It makes
@@ -169,6 +184,28 @@ Quick run on one kidney (CPU, 1.2 mm voxels):
 sonovision-reconstruct +experiment=trusted_smoke data.subjects=[206L] \
   paths.data_root=/path/to/data hydra.run.dir=outputs/trusted-smoke
 ```
+
+## SegThy thyroid ultrasound (real anatomy, resliced compounded volumes)
+
+`data=segthy` loads the TUM CAMP SegThy release (Krönke et al., PLOS ONE 2022,
+https://www.cs.cit.tum.de/camp/publications/segthy-dataset/; **CC BY**, cite the authors):
+tracked 3D ultrasound of healthy volunteers' thyroids, compounded by the authors into 0.12 mm
+isotropic uint8 volumes (0..247) with expert labels for 32 scans (`ground_truth_data`: thyroid,
+carotid artery, jugular vein) and the authors' network thyroid labels for about 505 scans
+(`network_results`, `data=segthy_network`). Scan names are `volunteer_physician_repeat_lobe`
+(`004_P1_1_left`); splits group by volunteer. Download `US_data.zip` (19.7 GB) to
+`data/raw/segthy/` and extract `US_volunteer_dataset/` next to it, or `make aws-pull-data`.
+
+Like TRUSTED, the release holds volumes, not frames: the adapter reslices each volume, so frames
+have real texture but no acquisition physics of their own and the labels are evaluation
+references. Defaults reproduce Tanish's benchmark loader (`bench/segthy.py`) frame for frame:
+intensities divided by 247, 4x block mean (0.48 mm), labels at the centre of every downsampled
+voxel with his rounding (network labels are stored rotated and cropped relative to their images
+and go through both affines), stored vessel values 4/5 merged into 2/3, three misnamed label
+files mapped back to their scans, and two perpendicular axis-aligned linear sweeps (sagittal
+along x, transverse along z) of frames 1 mm apart with one centre-cropped frame size.
+`layout: trajectories` instead places TRUSTED-style sweep specifications around the label
+bounding box. Downsampled volumes are cached as NPZ under `data/cache/segthy` (DUA-free, CC BY).
 
 ## On-disk contract
 

@@ -119,6 +119,28 @@ and always read the 3D reference SSIM next to the plane scores. Whole-sweep with
 `split_withheld(..., indices=..., allow_empty_sweeps=True)` and recorded in each report's
 `withheld_policy`.
 
+## Coverage-gap protocol (Tanish's benchmark)
+
+The second withholding protocol asks how fast a reconstructor degrades as the nearest fitted
+frame moves away. `withheld_block: {sweep_id, test_start | test_frac, test_len, buffer, n_train}`
+withholds a contiguous block of `test_len` frames of one acquisition sweep, removes `buffer`
+further frames on each side, and fits on `n_train` frames spread evenly over what is left of
+that sweep (all of them when `n_train` is null); frames of other sweeps are dropped so the block
+is a genuine gap. `test_frac` places the block at `round(frac * (n - test_len))`. The split is
+deterministic (`split_block`, equal frame for frame to `bench/splits.py`) and recorded in
+`withheld_policy` with `mode: block`.
+
+`eval.reconstruction.gap_diagnostics: true` adds his evidence to the report, computed over the
+whole withheld block like his rows: `withheld_nearest_training_mm` (mean and `_p95` distance from
+every withheld pixel centre to the nearest fitting pixel centre), `withheld_fov_psnr` (PSNR only
+where the measured frame is non-zero, so black borders cannot inflate it), `withheld_label_transfer_dice`
+(each withheld pixel takes its nearest fitting pixel's label, scored per class against the
+withheld mask: the best case for any 3D label step) and `withheld_oracle_gain_{a,b,psnr,ssim}`
+(the best global `a * rendered + b` fitted on the withheld images themselves; a jump after it
+means the error was brightness, not structure; never a reported score). The whole-sweep
+withholding above is his cross-sweep mode. `scripts/compare_bench_results.py` checks pipeline
+runs against his `results/*/results.jsonl` rows; see `docs/results_bench.md`.
+
 ## Fixed protocol for TRUSTED kidney experiments (locked 2026-11-26)
 
 Every number reported on TRUSTED uses these settings unless a table says otherwise. Changing
