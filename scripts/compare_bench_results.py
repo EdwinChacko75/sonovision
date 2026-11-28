@@ -48,7 +48,12 @@ COLUMNS = [
 def bench_method(recon) -> str:
     target = recon["_target_"]
     if target == COMPOUNDING:
-        return {"gaussian": "compounding_gaussian", "distance_weighted": "compounding_idw"}[recon["method"]]
+        name = {"gaussian": "compounding_gaussian", "distance_weighted": "compounding_idw"}.get(recon.get("method"))
+        if name is None:
+            raise SystemExit(
+                f"no benchmark row for compounding method {recon.get('method')!r} (gaussian or distance_weighted)"
+            )
+        return name
     if target not in METHOD_BY_TARGET:
         raise SystemExit(f"no benchmark method for {target}")
     name = METHOD_BY_TARGET[target]

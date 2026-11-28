@@ -18,7 +18,7 @@ seed: 0
 deterministic: true
 # Subjects to process; null = all subjects of the selected split.
 subjects: null
-split: test
+split: test            # train | val | test | all (every subject; evaluation-only protocols)
 split_fractions: [0.7, 0.15, 0.15]
 split_seed: 0
 # Frames withheld from reconstruction for consistency evaluation (fraction of frames per sweep).

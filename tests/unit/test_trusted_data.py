@@ -188,3 +188,11 @@ def test_cache_round_trips_volumes_and_invalidates_on_source_change(trusted_root
         handle.write(b"\0" * 16)
     third = _dataset(trusted_root, downsample=2, cache_dir=cache).load("263R")
     assert "cache" not in third.reference_intensity_volume.metadata
+
+
+def test_zero_fractions_send_every_group_to_test(trusted_root):
+    dataset = _dataset(trusted_root)
+    split = subject_level_split(dataset.subject_ids, (0.0, 0.0, 1.0), seed=0, groups=dataset.groups)
+    assert split["train"] == [] and split["val"] == [] and sorted(split["test"]) == dataset.subject_ids
+    split = subject_level_split(dataset.subject_ids, (0.5, 0.0, 0.5), seed=0, groups=dataset.groups)
+    assert split["val"] == [] and split["train"] and split["test"]

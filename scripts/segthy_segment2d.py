@@ -265,7 +265,9 @@ def test_scan(
             ml = float(rebuilt.sum() * pixel_mm2 * step_mm / 1000)
             row["gaps"][f"{g:g}_{name}"] = {
                 "dice_3d": dice(rebuilt, truth),
-                "volume_error_pct": 100 * (ml - row["volume_ml_expert"]) / row["volume_ml_expert"],
+                "volume_error_pct": (
+                    100 * (ml - row["volume_ml_expert"]) / row["volume_ml_expert"] if row["volume_ml_expert"] else None
+                ),
             }
     return row, images, truth, pred
 
@@ -320,7 +322,12 @@ def write_summary(
         for name, label in (("expert_masks", "expert (best case)"), ("unet_masks", "U-Net predictions")):
             k = f"{g:g}_{name}"
             d = np.nanmedian([r["gaps"][k]["dice_3d"] for r in rows])
-            e = np.nanmedian([abs(r["gaps"][k]["volume_error_pct"]) for r in rows])
+            errors = [r["gaps"][k]["volume_error_pct"] for r in rows]
+            e = (
+                np.nanmedian([abs(v) for v in errors if v is not None])
+                if any(v is not None for v in errors)
+                else float("nan")
+            )
             lines.append(f"| {g:g} | {label} | {d:.3f} | {e:.1f} |")
     lines += [
         "",

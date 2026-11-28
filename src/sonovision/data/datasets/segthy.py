@@ -259,6 +259,8 @@ class SegThyDataset(SweepDataset):
         if self.world == "affine":
             return affine_grid
         s = float(affine_grid.spacing_xyz[0])
+        if not np.allclose(affine_grid.spacing_xyz, s):
+            raise SweepValidationError(f"SegThy volumes are expected isotropic, got spacing {affine_grid.spacing_xyz}")
         return VolumeGrid(affine_grid.shape_zyx, (s, s, s))
 
     # ------------------------------------------------------------------ reslicing

@@ -34,7 +34,14 @@ def run(cfg: DictConfig, *, stage: str = "evaluate") -> Path:
     splits = save_split(
         output / "splits.json", dataset.subject_ids, tuple(cfg.split_fractions), int(cfg.split_seed), dataset.groups
     )
-    subjects = list(cfg.subjects) if cfg.subjects is not None else splits[str(cfg.split)]
+    if cfg.subjects is not None:
+        subjects = [str(s) for s in cfg.subjects]
+    elif str(cfg.split) == "all":
+        subjects = list(dataset.subject_ids)  # evaluation-only protocols: every subject, no cohort separation
+    elif str(cfg.split) in splits:
+        subjects = splits[str(cfg.split)]
+    else:
+        raise ValueError(f"split must be one of train, val, test or all; got {cfg.split!r}")
     if not subjects:
         raise ValueError(f"no subjects selected for split {cfg.split!r}; use subjects=[id] or a nonempty split")
     if len(set(subjects)) != len(subjects) or not set(subjects) <= set(dataset.subject_ids):

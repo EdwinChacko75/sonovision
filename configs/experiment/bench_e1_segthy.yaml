@@ -5,7 +5,7 @@
 # learned methods. Compounding ran on a min(1 mm, pixel size) grid per scan (recon=compounding_* sets the cap).
 #   sonovision-evaluate +experiment=bench_e1_segthy -m withheld_block.test_frac=0.35,0.65 \
 #       withheld_block.buffer=0,2,5,10 recon=nearest,idw,compounding_gaussian,compounding_idw,fourier_mlp,hashgrid,gaussian_field
-# results/e6_scale_network is the same with data=segthy_network recon=nearest,idw seed=0 subjects=null split=all.
+# results/e6_scale_network is the same with data=segthy_network recon=nearest,idw seed=0 (split=all is the default here).
 defaults:
   - override /data: segthy
   - override /recon: idw
@@ -14,8 +14,7 @@ defaults:
 
 experiment_name: bench_e1_segthy
 subjects: null                 # null = the selected split; bench "spread:8" picked every 4th of the 32 cases
-split: test
-split_fractions: [0.0, 0.0, 1.0]   # evaluation-only protocol: every expert scan is a test subject
+split: all                     # evaluation-only protocol: every expert scan is run (no cohort separation needed)
 data:
   sweeps: [sagittal]           # bench fitted the sagittal sweep alone so the block is a genuine gap
 withheld_fraction: 0.0
