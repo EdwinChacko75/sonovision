@@ -72,3 +72,57 @@ sys.exit(9 if os.environ['FIXTURE_FAILURE'] == 'ssh' else 0)
         assert not result.exists(), "failed credential export must not overwrite remote credentials"
     else:
         assert json.loads(result.read_text())["mode"] == 0o600
+
+
+@pytest.mark.parametrize("docker_exit", [0, 7])
+def test_dgx_log_and_job_status_preserve_container_exit(tmp_path, docker_exit):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (tmp_path / "results").mkdir()
+    result = tmp_path / "job-status.txt"
+    _stub(
+        bin_dir,
+        "ssh",
+        """import subprocess, sys
+sys.exit(subprocess.run(['bash', '-c', sys.argv[-1]], check=False).returncode)
+""",
+    )
+    _stub(
+        bin_dir,
+        "tmux",
+        """import os, subprocess, sys
+from pathlib import Path
+if sys.argv[1] == 'new-window':
+    status = subprocess.run(['bash', '-c', sys.argv[-1]], check=False).returncode
+    Path(os.environ['FIXTURE_RESULT']).write_text(str(status))
+# Creating a detached window succeeds independently of the job's eventual status.
+""",
+    )
+    _stub(
+        bin_dir,
+        "docker",
+        """import os, sys
+print('fixture container output')
+sys.exit(int(os.environ['FIXTURE_DOCKER_EXIT']))
+""",
+    )
+    env = {
+        **os.environ,
+        "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
+        "DGX_HOST": "fixture-host",
+        "REMOTE_DIR": os.path.relpath(tmp_path, Path.home()),
+        "FIXTURE_DOCKER_EXIT": str(docker_exit),
+        "FIXTURE_RESULT": str(result),
+    }
+    completed = subprocess.run(
+        ["bash", str(REPO / "scripts/dgx.sh"), "run", "exit-check", "false"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert result.read_text() == str(docker_exit)
+    assert (tmp_path / "results/exit-check.log").read_text() == (f"fixture container output\nEXIT={docker_exit}\n")

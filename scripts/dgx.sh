@@ -43,8 +43,10 @@ case "${1:-}" in
       -v \$HOME/$REMOTE_DIR:/work -v $DATA_DIR:/data:ro -v $LEGACY_DIR:/legacy:ro \
       -v \$HOME/$TEAM_SRC_REMOTE:/team:ro -v \$HOME/datasets:/datasets:ro -w /work \
       -e PYTHONPATH=/work:/team $IMAGE bash -lc '$cmd'"
-    ssh "$HOST" "tmux has-session -t $SESSION 2>/dev/null || tmux new-session -d -s $SESSION; \
-      tmux new-window -t $SESSION -n $name \"$docker_cmd 2>&1 | tee \$HOME/$REMOTE_DIR/results/$name.log; echo EXIT=\\\$? >> \$HOME/$REMOTE_DIR/results/$name.log\""
+    run_script="$docker_cmd 2>&1 | tee \"\$HOME/$REMOTE_DIR/results/$name.log\"; code=\$?; echo EXIT=\$code >> \"\$HOME/$REMOTE_DIR/results/$name.log\"; exit \$code"
+    printf -v run_command 'bash -o pipefail -c %q' "$run_script"
+    printf -v remote_launch 'tmux new-window -t %q -n %q %q' "$SESSION" "$name" "$run_command"
+    ssh "$HOST" "tmux has-session -t $SESSION 2>/dev/null || tmux new-session -d -s $SESSION; $remote_launch"
     echo "started '$name' on $HOST (tmux session $SESSION). Log: ~/$REMOTE_DIR/results/$name.log"
     ;;
   status)
