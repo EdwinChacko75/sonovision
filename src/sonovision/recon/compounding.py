@@ -11,7 +11,7 @@ UltraGauss, Ultra-NeRF or a validated clinical compounding package.
 from __future__ import annotations
 
 from itertools import product
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from scipy.ndimage import convolve
@@ -42,6 +42,7 @@ class CompoundingReconstructor(Reconstructor):
         reference="Conventional known-pose forward-splatting compounding baseline",
         notes="Pixel-centre kernels with optional local hole filling; no paper reproduction or clinical validation.",
     )
+    CACHE_REVISION = 1
 
     def __init__(
         self,
@@ -86,6 +87,21 @@ class CompoundingReconstructor(Reconstructor):
         self.hole_fill_radius_vox = hole_fill_radius_vox
         self.hole_fill_passes = hole_fill_passes
         self.chunk_size = chunk_size
+
+    def cache_params(self) -> dict[str, Any]:
+        # Every constructor parameter: chunk_size changes the float accumulation order (ULPs), so it
+        # must be part of the key even though the result is the same to tolerance.
+        return {
+            "grid_spacing_xyz": list(self.grid_spacing_xyz),
+            "grid_margin_mm": self.grid_margin_mm,
+            "method": self.method,
+            "kernel_radius_mm": self.kernel_radius_mm,
+            "gaussian_sigma_mm": self.gaussian_sigma_mm,
+            "distance_epsilon_mm": self.distance_epsilon_mm,
+            "hole_fill_radius_vox": self.hole_fill_radius_vox,
+            "hole_fill_passes": self.hole_fill_passes,
+            "chunk_size": self.chunk_size,
+        }
 
     def _offsets(self, grid: VolumeGrid) -> list[tuple[int, int, int]]:
         if self.method == "nearest":

@@ -120,6 +120,8 @@ class Reconstructor(ABC):
     """
 
     info: MethodInfo
+    CACHE_REVISION: int = 0
+    """Bump when :meth:`_fit` output changes bit-for-bit for the same inputs and :meth:`cache_params`."""
 
     def __init__(
         self,
@@ -130,6 +132,14 @@ class Reconstructor(ABC):
             raise ValueError(f"grid_spacing_xyz must be positive, got {grid_spacing_xyz}")
         self.grid_spacing_xyz = tuple(float(s) for s in grid_spacing_xyz)
         self.grid_margin_mm = float(grid_margin_mm)
+
+    def cache_params(self) -> dict[str, Any] | None:
+        """JSON-serialisable parameters that, with :attr:`info` and :attr:`CACHE_REVISION`, fix the output.
+
+        ``None`` (the default) marks the method as not cacheable: stochastic or device-dependent
+        fits, or results that carry a plane renderer the cache could not restore.
+        """
+        return None
 
     @property
     def supports_pose_estimation(self) -> bool:
