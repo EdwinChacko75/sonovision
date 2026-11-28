@@ -1,0 +1,10 @@
+# After every evaluate / reconstruct / segment / benchmark / train run, push the run directory to the
+# team bucket with `sonovision-sync push --tier <after_run>` (s3://<bucket>/outputs/<run>/).
+#   records: metrics, metadata, configs, logs, tables and figures (a few MB per run)
+#   artefacts: + reconstructed and segmented volumes, frame arrays and renders
+#   checkpoints: + Lightning checkpoints and TensorBoard logs; all: everything; null: nothing
+# Needs the AWS CLI signed in (`aws sso login`); a failed push is logged and never fails the run.
+# Volumes, checkpoints and the reconstruction cache are pushed by hand (`make sync-push TIER=checkpoints`,
+# `make sync-push-cache`). Smoke experiments set after_run: null.
+after_run: records
+bucket: ${oc.env:SONOVISION_S3_BUCKET,sonovision-capstone-216241083409}

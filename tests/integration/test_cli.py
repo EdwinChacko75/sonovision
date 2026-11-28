@@ -2,6 +2,7 @@
 
 import json
 import os
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -164,3 +165,32 @@ def test_evaluate_reuses_cached_reconstruction_across_runs(tmp_path):
     off = json.loads((tmp_path / "off" / subject / "metrics.json").read_text())
     assert off["metadata"]["reconstruction_cache"] is None
     assert runtime(off, "reconstruction_cache_hit") == 0
+
+
+def test_evaluate_after_run_sync_pushes_records_once(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "aws"
+    stub.write_text(
+        f"#!{sys.executable}\nimport json, os, sys\n"
+        "open(os.environ['FAKE_AWS_LOG'], 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+    )
+    stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
+    log = tmp_path / "aws.log"
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setenv("FAKE_AWS_LOG", str(log))
+    root = tmp_path / "outputs"
+    cli(
+        "evaluate",
+        "+experiment=synthetic_smoke",
+        "diagnostics.enabled=false",
+        "sync.after_run=records",
+        "sync.bucket=test-bucket",
+        f"paths.output_root={root}",
+        f"paths.cache_dir={tmp_path}/cache",
+        f"hydra.run.dir={root}/smoke-run",
+    )
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    assert len(calls) == 1
+    assert calls[0][:4] == ["s3", "sync", str(root / "smoke-run"), "s3://test-bucket/outputs/smoke-run"]
+    assert "*.json" in calls[0] and "*.ckpt" not in calls[0]

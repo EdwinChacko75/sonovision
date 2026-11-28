@@ -16,3 +16,6 @@ data:
   frame_stride: 4
 recon:
   grid_spacing_xyz: [0.5, 0.5, 0.5]
+
+sync:
+  after_run: null   # smoke runs are not pushed to the bucket

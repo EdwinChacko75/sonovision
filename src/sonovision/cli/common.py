@@ -11,6 +11,7 @@ from hydra.core.hydra_config import HydraConfig
 from hydra.utils import instantiate
 from omegaconf import DictConfig, OmegaConf
 
+from sonovision.cli.sync import sync_after_run
 from sonovision.data.datasets.base import SweepDataset
 from sonovision.data.datasets.manifest import save_split, write_manifest
 from sonovision.data.io import write_json
@@ -111,5 +112,16 @@ def run(cfg: DictConfig, *, stage: str = "evaluate") -> Path:
             )
             reports.append(result.report)
         (output / "summary.json").write_text(json.dumps(aggregate_reports(reports), indent=2, allow_nan=False))
+    sync_run_outputs(cfg, output)
     print(f"{DISCLAIMER}\nOutputs: {output}")
     return output
+
+
+def sync_run_outputs(cfg: DictConfig, output: Path) -> None:
+    """Push the finished run at the tier configured under ``sync.after_run`` (logged, never fatal)."""
+    if cfg.get("sync") is None:
+        return
+    raw = OmegaConf.to_container(cfg.sync, resolve=True)
+    if not isinstance(raw, dict):
+        raise TypeError("sync configuration must be a mapping")
+    sync_after_run({str(k): v for k, v in raw.items()}, output, Path(str(cfg.paths.output_root)))
