@@ -1,0 +1,23 @@
+# @package _global_
+# Tanish's E1 on the bundled simulated liver (results/e1_benchmark, results/e0_reproduce): fit on 120 evenly
+# spaced l2 frames, predict a withheld block of 20 frames, with a buffer of removed neighbours that moves the
+# nearest fitting frame away. His grid: test_starts 20,50,90,130,160 x buffers 0,5,10,20,30 x seeds 0,1,2
+# (seeds matter for fourier_mlp, hashgrid, gaussian_field only). Run as a Hydra multirun, e.g.
+#   sonovision-reconstruct +experiment=bench_e1_simulated -m \
+#       withheld_block.test_start=20,50,90,130,160 withheld_block.buffer=0,5,10,20,30 \
+#       recon=nearest,idw,compounding_gaussian,compounding_idw,fourier_mlp,hashgrid,gaussian_field seed=0,1,2
+# then  python scripts/compare_bench_results.py outputs/multirun/bench_e1_simulated results/e1_benchmark/results.jsonl
+defaults:
+  - override /data: ultra_nerf_bench
+  - override /recon: idw
+  - override /trainer: gpu
+
+experiment_name: bench_e1_simulated
+subjects: [ultra_nerf_simulated_liver_example]
+withheld_fraction: 0.0
+withheld_block: {sweep_id: l2, test_start: 90, test_len: 20, buffer: 0, n_train: 120}
+eval:
+  reconstruction:
+    gap_diagnostics: true
+    geometric_accuracy: false    # no labels in the simulated liver
+    consistency: false

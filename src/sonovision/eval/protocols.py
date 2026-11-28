@@ -73,7 +73,8 @@ def split_block(
     sweep: Sweep,
     *,
     sweep_id: str | None = None,
-    test_start: int,
+    test_start: int | None = None,
+    test_frac: float | None = None,
     test_len: int = 20,
     buffer: int = 0,
     n_train: int | None = 120,
@@ -85,8 +86,10 @@ def split_block(
     well, so the nearest fitting frame moves away from the block as the buffer grows. The
     fitting set is ``n_train`` frames spread evenly over what is left of that sweep (all of it
     when ``n_train`` is None). Frames of other acquisition sweeps are dropped so the withheld
-    block is a genuine gap. This reproduces Tanish's benchmark split (``bench/splits.py``) frame
-    for frame: deterministic, no random draw.
+    block is a genuine gap. ``test_frac`` places the block at ``round(frac * (n - test_len))``
+    of the sweep's ``n`` frames instead of an absolute start (bench's SegThy runs). This
+    reproduces Tanish's benchmark split (``bench/splits.py``, ``bench/run.py``) frame for frame:
+    deterministic, no random draw.
     """
     ids = np.asarray(sweep.sweep_ids)
     chosen = ids[0] if sweep_id is None else sweep_id
@@ -96,6 +99,13 @@ def split_block(
     if test_len < 1 or buffer < 0 or (n_train is not None and n_train < 1):
         raise ValueError("test_len and n_train must be positive and buffer non-negative")
     n = members.size
+    if (test_start is None) == (test_frac is None):
+        raise ValueError("give exactly one of test_start and test_frac")
+    if test_frac is not None:
+        if not 0 <= test_frac <= 1:
+            raise ValueError("test_frac must lie in [0, 1]")
+        test_start = round(test_frac * (n - test_len))
+    assert test_start is not None
     test = np.arange(test_start, test_start + test_len)
     if test[0] < 0 or test[-1] >= n:
         raise ValueError(f"test block {test_start}..{test[-1]} outside 0..{n - 1} of sweep {chosen!r}")
@@ -113,6 +123,7 @@ def split_block(
         "mode": "block",
         "sweep_id": str(chosen),
         "test_start": int(test_start),
+        "test_frac": test_frac,
         "test_len": int(test_len),
         "buffer": int(buffer),
         "n_train": None if n_train is None else int(n_train),

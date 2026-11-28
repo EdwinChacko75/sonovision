@@ -1,0 +1,25 @@
+# @package _global_
+# Tanish's E1 on real thyroid ultrasound (results/e1_segthy: 8 expert scans spread over the list;
+# results/e1_segthy_all: all 32): sagittal sweep only, 30 evenly spaced fitting frames, a withheld block of
+# 6 frames placed at 35 % and 65 % of the sweep, buffers 0,2,5,10 frames (1 mm apart), seeds 0,1,2 for the
+# learned methods. Compounding ran on a 0.48 mm grid there (min(1 mm, pixel size)), see recon override below.
+#   sonovision-evaluate +experiment=bench_e1_segthy -m withheld_block.test_frac=0.35,0.65 \
+#       withheld_block.buffer=0,2,5,10 recon=nearest,idw,compounding_gaussian,compounding_idw,fourier_mlp,hashgrid,gaussian_field
+# results/e6_scale_network is the same with data=segthy_network recon=nearest,idw seed=0 subjects=null split=all.
+defaults:
+  - override /data: segthy
+  - override /recon: idw
+  - override /seg: threshold
+  - override /trainer: gpu
+
+experiment_name: bench_e1_segthy
+subjects: null                 # null = the selected split; bench "spread:8" picked every 4th of the 32 cases
+split: test
+split_fractions: [0.0, 0.0, 1.0]   # evaluation-only protocol: every expert scan is a test subject
+data:
+  sweeps: [sagittal]           # bench fitted the sagittal sweep alone so the block is a genuine gap
+withheld_fraction: 0.0
+withheld_block: {sweep_id: sagittal, test_frac: 0.35, test_len: 6, buffer: 0, n_train: 30}
+eval:
+  reconstruction:
+    gap_diagnostics: true

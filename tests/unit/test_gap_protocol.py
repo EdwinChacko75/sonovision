@@ -63,6 +63,12 @@ def test_block_split_rejects_bad_blocks_and_drops_other_sweeps():
         split_block(sweep, test_start=5, test_len=5, buffer=0, n_train=36)
     with pytest.raises(ValueError, match="not present"):
         split_block(sweep, sweep_id="zz", test_start=0)
+    with pytest.raises(ValueError, match="exactly one"):
+        split_block(sweep, test_start=0, test_frac=0.5)
+    _, held = split_block(sweep, test_frac=0.35, test_len=6, n_train=None)
+    his = bench_splits.make_split(len(sweep), round(0.35 * (len(sweep) - 6)), 0, 6, 30)
+    assert [int(f) for f in held.frame_ids] == his.test.tolist()
+    assert held.metadata["block"]["test_start"] == round(0.35 * (40 - 6))
 
 
 def _fake_result(fit: Sweep, prediction_of):

@@ -1,0 +1,18 @@
+# @package _global_
+# Tanish's E3 (results/e3_l2_to_r2): fit on every l2 frame, predict every r2 frame (novel sweep), with the
+# oracle brightness gain reported by gap_diagnostics. The reverse direction (results/e3_r2_to_l2) is
+#   sonovision-reconstruct +experiment=bench_e3_cross withheld_sweep_ids=[l2]
+defaults:
+  - override /data: ultra_nerf_bench
+  - override /recon: idw
+  - override /trainer: gpu
+
+experiment_name: bench_e3_cross
+subjects: [ultra_nerf_simulated_liver_example]
+withheld_fraction: 0.0
+withheld_sweep_ids: [r2]
+eval:
+  reconstruction:
+    gap_diagnostics: true
+    geometric_accuracy: false
+    consistency: false

@@ -1,0 +1,6 @@
+# bench "compounding_idw": the package compounder with bounded inverse-distance weights, 1.5 mm radius.
+defaults:
+  - compounding
+  - _self_
+method: distance_weighted
+kernel_radius_mm: 1.5

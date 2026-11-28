@@ -77,7 +77,8 @@ def run_case(
         fitting, withheld = split_block(
             case.sweep,
             sweep_id=block.get("sweep_id"),
-            test_start=int(block["test_start"]),
+            test_start=None if block.get("test_start") is None else int(block["test_start"]),
+            test_frac=None if block.get("test_frac") is None else float(block["test_frac"]),
             test_len=int(block.get("test_len", 20)),
             buffer=int(block.get("buffer", 0)),
             n_train=None if block.get("n_train") is None else int(block["n_train"]),
