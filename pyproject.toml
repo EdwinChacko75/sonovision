@@ -60,6 +60,7 @@ sonovision-viewer = "sonovision.cli.viewer:main"
 sonovision-synth = "sonovision.cli.synth:main"
 sonovision-prepare-ultra-nerf = "sonovision.cli.prepare_ultra_nerf:main"
 sonovision-results = "sonovision.cli.results:main"
+sonovision-sync = "sonovision.cli.sync:main"
 
 [project.urls]
 Repository = "https://github.com/EdwinChacko75/sonovision"
