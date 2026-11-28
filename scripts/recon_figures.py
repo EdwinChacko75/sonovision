@@ -1,10 +1,10 @@
 #!/usr/bin/env python
 """Side-by-side reconstruction-accuracy figures from finished runs (no refitting).
 
-Every panel is read back from a run directory: the withheld frames, the saved volume and the
-per-frame scores in ``metrics.json``. Neural methods render planes from their saved checkpoint
-through the same ``checkpoint_path`` inference the evaluation used; volume-only methods
-(compounding) resample their saved volume, which is also what the evaluation did.
+Every panel is read back from a run directory: withheld frames, the saved scored predictions,
+the saved volume and per-frame scores in ``metrics.json``. Older model-rendered runs require
+their recorded checkpoint when scored planes were not saved; volume-rendered runs can resample
+their saved volume. Model scores never describe a substituted volume render.
 
 Modes::
 
@@ -27,6 +27,7 @@ Figures contain TRUSTED-derived images: keep them with the run outputs, not in G
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import tempfile
 from collections.abc import Callable, Sequence
@@ -83,17 +84,24 @@ def _score_text(psnr: float | None, ssim: float | None) -> str:
     return " / ".join(parts)
 
 
-def _checkpoint_for(run_dir: Path, subject: str, cfg) -> Path | None:
+def _checkpoint_for(run_dir: Path, subject: str, cfg, recorded_path=None, expected_hash=None) -> Path | None:
     """Checkpoint the run used for ``subject``: its own training directory or the one it inferred from."""
     local = run_dir / "reconstruction_training" / subject / "last.ckpt"
-    if local.is_file():
-        return local
+    candidates = [Path(recorded_path)] if recorded_path else []
     configured = cfg.recon.get("checkpoint_path") if "recon" in cfg else None
     if configured:
+        candidates.append(Path(configured))
         # Per-subject runs overwrite config.yaml with the last subject; swap the subject component.
-        candidate = Path(configured).parent.parent / subject / "last.ckpt"
-        if candidate.is_file():
-            return candidate
+        candidates.append(Path(configured).parent.parent / subject / Path(configured).name)
+    candidates.append(local)
+    for candidate in dict.fromkeys(candidates):
+        if not candidate.is_file():
+            continue
+        if expected_hash is not None:
+            with candidate.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != expected_hash:
+                    continue
+        return candidate
     return None
 
 
@@ -107,15 +115,40 @@ def load_run(spec: str, subject: str, scratch: Path) -> Run:
     volume = load_volume(case_dir / "reconstruction.nii.gz")
     report = json.loads((case_dir / "metrics.json").read_text())
     scores = {m["name"]: float(m["value"]) for m in report["metrics"] if m.get("defined") and m["value"] is not None}
-    cfg = OmegaConf.load(run_dir / "config.yaml")
-    checkpoint = _checkpoint_for(run_dir, subject, cfg)
-    if checkpoint is None:
-        render_mode = "volume"
+    metadata = report.get("metadata", {})
+    if metadata.get("withheld_frame_ids", withheld.frame_ids) != withheld.frame_ids:
+        raise ValueError(f"{name}: withheld frame IDs disagree with the scored report")
+    reconstruction = metadata.get("reconstruction", {})
+    render_mode = reconstruction.get("render_mode")
+    if render_mode not in {"model", "volume"}:
+        raise ValueError(f"{name}: report has no recognized reconstruction render_mode")
+    saved = case_dir / "withheld_rendered.npz"
+    if saved.is_file():
+        with np.load(saved, allow_pickle=False) as record:
+            predictions = record["images"]
+        if predictions.shape != withheld.images.shape or not np.isfinite(predictions).all():
+            raise ValueError(f"{name}: saved scored planes have invalid shape or nonfinite values")
+
+        def render(pose: np.ndarray, shape_hw: tuple[int, int], spacing_rc: tuple[float, float]) -> np.ndarray:
+            if tuple(shape_hw) == withheld.frame_shape_hw and tuple(spacing_rc) == withheld.spacing_rc:
+                for index, known_pose in enumerate(withheld.poses):
+                    if np.array_equal(pose, known_pose):
+                        return predictions[index].copy()
+            raise ValueError(f"{name}: requested plane is not among the saved scored withheld planes")
+
+    elif render_mode == "volume":
 
         def render(pose: np.ndarray, shape_hw: tuple[int, int], spacing_rc: tuple[float, float]) -> np.ndarray:
             return resample_plane(volume, pose, shape_hw, spacing_rc, mode="linear", fill_value=0.0)
 
     else:
+        cfg = OmegaConf.load(run_dir / "config.yaml")
+        extras = reconstruction.get("extras", {})
+        checkpoint = _checkpoint_for(
+            run_dir, subject, cfg, extras.get("checkpoint_path"), extras.get("checkpoint_sha256")
+        )
+        if checkpoint is None:
+            raise ValueError(f"{name}: model-rendered scores require saved scored planes or the recorded checkpoint")
         fitting = load_sweep(case_dir / "fitting.npz")
         recon_cfg = OmegaConf.to_container(cfg.recon, resolve=True)
         assert isinstance(recon_cfg, dict)
@@ -183,7 +216,12 @@ def _contour(ax, mask: np.ndarray | None) -> None:
 def planes_figure(runs: Sequence[Run], frames: Sequence[int], out: Path) -> None:
     reference = runs[0].withheld
     for run in runs[1:]:
-        if run.withheld.frame_ids != reference.frame_ids:
+        if not (
+            run.withheld.frame_ids == reference.frame_ids
+            and run.withheld.spacing_rc == reference.spacing_rc
+            and np.array_equal(run.withheld.poses, reference.poses)
+            and np.array_equal(run.withheld.images, reference.images)
+        ):
             raise ValueError(f"{run.name}: withheld frames differ from {runs[0].name}; runs must share a protocol")
     figure, axes = _figure(2 * len(frames), 1 + len(runs))
     heatmap = None
