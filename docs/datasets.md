@@ -236,7 +236,14 @@ measurements of the specimen, so `reference/ssim` is undefined by design and the
 between passes, which is exactly what the neural reconstructors are meant to model.
 
 `+experiment=ultrabones_smoke` runs compounding on one fibula sweep (every 4th frame, 10 % withheld,
-0.5 mm grid) with bone Dice and surface distances against the mesh.
+0.5 mm grid) with bone Dice and surface distances against the mesh. First run (2026-11-27, specimen 1
+fibula record 1, 223 frames): withheld-plane PSNR 21.6 dB and SSIM 0.56 (22 withheld frames), against
+34 dB / 0.87 for the same compounder on resliced TRUSTED kidneys, because real passes disagree where
+resliced frames cannot; 16 min on CPU at 0.5 mm (the sweep box is 100 x 145 x 435 mm). The threshold
+segmenter is not a bone segmenter (Otsu on a bone sweep gives Dice 0.09, MSSD 31 mm), so the bone
+reference is only meaningful with a bone-surface predictor: the per-frame labels compounded into 3D,
+the authors' released network, or a model trained on `Labels`. That is the next step, not a fault of
+the reference.
 
 ## On-disk contract
 
