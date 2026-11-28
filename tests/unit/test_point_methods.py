@@ -21,9 +21,6 @@ from sonovision.recon.idw import IDWReconstructor, training_points
 
 TINY_GRID = VolumeGrid((2, 2, 2), (10.0, 10.0, 10.0))
 COARSE = {"grid_spacing_xyz": (4.0, 4.0, 4.0)}
-needs_cuda_init = pytest.mark.skipif(
-    not torch.cuda.is_available(), reason="bench hashgrid/gaussian_field call torch.cuda.synchronize() unconditionally"
-)
 
 # Defaults of bench/run.py METHODS (his published results). Both the classes and the configs must reproduce them.
 BENCH_DEFAULTS = {
@@ -142,7 +139,6 @@ def test_fourier_mlp_matches_benchmark(bench_problem, split):
     np.testing.assert_allclose(result.extras["loss_history"], extra["loss_history"], rtol=1e-6)
 
 
-@needs_cuda_init
 def test_hashgrid_matches_benchmark(bench_problem, split):
     from bench.methods import hashgrid
 
@@ -153,7 +149,6 @@ def test_hashgrid_matches_benchmark(bench_problem, split):
     np.testing.assert_allclose(result.extras["loss_history"], extra["loss_history"], rtol=1e-6)
 
 
-@needs_cuda_init
 def test_gaussian_field_matches_benchmark(bench_problem, split):
     from bench.methods import gaussian_field
 
