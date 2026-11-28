@@ -57,7 +57,8 @@ def build_reconstruction_cache(cfg: DictConfig, output: Path) -> ReconstructionC
     return ReconstructionCache.from_config({str(k): v for k, v in raw.items()}, provenance=run_provenance(cfg, output))
 
 
-def run(cfg: DictConfig, *, stage: str = "evaluate") -> Path:
+def run(cfg: DictConfig, *, stage: str = "evaluate", sync: bool = True) -> Path:
+    """Run ``stage`` for the selected subjects; ``sync=False`` leaves the post-run push to the caller."""
     output = prepare_run(cfg)
     dataset: SweepDataset = instantiate(cfg.data)
     write_json(output / "dataset.json", dataset.describe())
@@ -112,7 +113,7 @@ def run(cfg: DictConfig, *, stage: str = "evaluate") -> Path:
             )
             reports.append(result.report)
         (output / "summary.json").write_text(json.dumps(aggregate_reports(reports), indent=2, allow_nan=False))
-    if stage != "synth":  # a dataset manifest is not a run; see configs/sync/default.yaml
+    if sync and stage != "synth":  # a dataset manifest is not a run; see configs/sync/default.yaml
         sync_run_outputs(cfg, output)
     print(f"{DISCLAIMER}\nOutputs: {output}")
     return output

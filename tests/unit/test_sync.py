@@ -202,13 +202,25 @@ def test_list_shows_one_level_under_an_optional_prefix(fake_aws):
 
 def test_after_run_push_gives_up_after_its_time_limit(tmp_path, monkeypatch, fake_aws, caplog):
     root, run = _run_dir(tmp_path)
-    monkeypatch.setenv("FAKE_AWS_SLEEP", "30")
+    monkeypatch.setenv("FAKE_AWS_SLEEP", "60")
     with caplog.at_level(logging.WARNING, logger="sonovision.cli.sync"):
-        sync_after_run({"after_run": "records", "timeout_s": 0.5}, run, root)
-    assert "gave up after 0.5 s" in caplog.text and len(fake_aws()) == 1
+        sync_after_run({"after_run": "records", "timeout_s": 3}, run, root)  # well above interpreter start-up
+    assert "gave up after 3.0 s" in caplog.text and len(fake_aws()) == 1
+    monkeypatch.delenv("FAKE_AWS_SLEEP")
     with caplog.at_level(logging.WARNING, logger="sonovision.cli.sync"):
-        sync_after_run({"after_run": "records", "timeout_s": "soon"}, run, root)  # a bad limit is logged too
-    assert "post-run sync skipped" in caplog.text and len(fake_aws()) == 1
+        sync_after_run({"after_run": "records", "timeout_s": "soon"}, run, root)  # bad limits are logged, not raised
+        sync_after_run({"after_run": "records", "timeout_s": [600]}, run, root)
+    assert caplog.text.count("post-run sync skipped") == 2 and len(fake_aws()) == 1
+    sync_after_run({"after_run": "records", "timeout_s": 0}, run, root)  # 0 and null mean no limit
+    sync_after_run({"after_run": "records", "timeout_s": None}, run, root)
+    assert len(fake_aws()) == 3
+
+
+def test_artefact_tier_carries_the_viewer_exports():
+    assert {"*.vti", "*.stl"} <= set(sync.ARTEFACT_PATTERNS)
+    args = filter_args("artefacts")
+    included = [a for i, a in enumerate(args) if i and args[i - 1] == "--include"]
+    assert "*.vti" in included and "*.stl" in included and "*.ckpt" not in included
 
 
 def test_main_reports_an_aws_that_cannot_be_executed(tmp_path, monkeypatch):

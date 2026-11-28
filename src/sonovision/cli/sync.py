@@ -9,16 +9,17 @@
 A thin wrapper over ``aws s3 sync`` (the AWS CLI must be installed and signed in, ``aws sso login``).
 The bucket layout mirrors the local tree: ``s3://<bucket>/outputs/<run>/`` and
 ``s3://<bucket>/data/cache/reconstructions/``. Tiers are cumulative: ``records`` (JSON, YAML, logs,
-CSV, Markdown, HTML, PNG), ``artefacts`` (+ NIfTI and NumPy volumes and frame arrays), ``checkpoints``
-(+ Lightning checkpoints and TensorBoard logs), ``all``. Nothing outside the output root or the
-reconstruction cache is ever uploaded (foundation-model weights in particular), nothing is deleted
-on either side, and ``.tmp`` files are always skipped. Run names are paths relative to ``outputs/``
+CSV, Markdown, HTML, PNG), ``artefacts`` (+ NIfTI and NumPy volumes, frame arrays and the viewer's
+VTI/STL exports), ``checkpoints`` (+ Lightning checkpoints and TensorBoard logs), ``all`` (everything
+except foundation-model weight files, ``*.pt``/``*.pth``/``*.safetensors``, which never belong in a
+run directory). Nothing outside the output root or the reconstruction cache is ever uploaded, nothing
+is deleted on either side, and ``.tmp`` files are always skipped. Run names are paths relative to ``outputs/``
 and nest the way ``hydra.run.dir`` nests them (``<experiment>/<timestamp>`` unless a run directory
 is given), so ``list`` shows one level at a time. The local ``outputs/aws`` mirror written by
 ``instance.sh pull-outputs`` is refused, so it can never be pushed back under itself.
 ``sync.after_run`` in the Hydra config pushes a tier automatically when an evaluate, reconstruct,
-segment, benchmark or train run ends (never ``synth``), within ``sync.timeout_s``; a failed or
-timed-out push is logged and never fails the run.
+segment, benchmark, viewer (after its exports) or train run ends (never ``synth``), within
+``sync.timeout_s`` (null or 0: no limit); a failed or timed-out push is logged and never fails the run.
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ CACHE_PREFIX = "data/cache/reconstructions"
 MIRROR_DIR = "aws"  # instance.sh pull-outputs mirrors the whole bucket into outputs/aws
 DEFAULT_TIMEOUT_S = 600.0
 RECORD_PATTERNS: tuple[str, ...] = ("*.json", "*.yaml", "*.yml", "*.log", "*.csv", "*.md", "*.txt", "*.html", "*.png")
-ARTEFACT_PATTERNS: tuple[str, ...] = ("*.nii", "*.nii.gz", "*.npz", "*.npy", "*.svg")
+ARTEFACT_PATTERNS: tuple[str, ...] = ("*.nii", "*.nii.gz", "*.npz", "*.npy", "*.svg", "*.vti", "*.stl")
 CHECKPOINT_PATTERNS: tuple[str, ...] = ("*.ckpt", "*tfevents*")
 TIERS: dict[str, tuple[str, ...] | None] = {
     "records": RECORD_PATTERNS,
@@ -164,23 +165,18 @@ def sync_after_run(sync_cfg: Mapping[str, Any] | None, run_dir: str | Path, root
     if not tier:
         return
     bucket = bucket_from_env(settings.get("bucket"))
-    timeout = settings.get("timeout_s", DEFAULT_TIMEOUT_S)
+    limit = settings.get("timeout_s", DEFAULT_TIMEOUT_S)
     for handler in logging.getLogger().handlers:  # the job log is a record: ship everything written so far
         handler.flush()
     try:
-        code = push_run(
-            run_dir,
-            str(tier),
-            bucket=bucket,
-            root=Path(root).resolve(),
-            timeout=None if timeout is None else float(timeout),
-        )
+        timeout = None if limit is None or float(limit) <= 0 else float(limit)  # null or 0: no limit
+        code = push_run(run_dir, str(tier), bucket=bucket, root=Path(root).resolve(), timeout=timeout)
     except subprocess.TimeoutExpired:
         LOGGER.warning(
             "post-run sync of %s gave up after %s s; push it later with sonovision-sync push", run_dir, timeout
         )
         return
-    except (SyncError, OSError, ValueError) as exc:
+    except (SyncError, OSError, TypeError, ValueError) as exc:
         LOGGER.warning("post-run sync skipped: %s", exc)
         return
     if code != 0:

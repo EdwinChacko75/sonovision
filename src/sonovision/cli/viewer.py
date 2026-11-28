@@ -5,7 +5,7 @@ from pathlib import Path
 import hydra
 from omegaconf import DictConfig
 
-from sonovision.cli.common import run
+from sonovision.cli.common import run, sync_run_outputs
 from sonovision.data.io import load_sweep, load_volume
 from sonovision.utils.hydra import config_directory
 
@@ -25,8 +25,9 @@ def main(cfg: DictConfig) -> None:
     if cfg.viz.backend != "pyvista":
         raise ValueError("Only the PyVista viewer is implemented")
     source = cfg.get("input_dir")
+    output = None
     if source is None:
-        output = run(cfg, stage="segment")
+        output = run(cfg, stage="segment", sync=False)  # pushed below, once the exports exist
         source = next(path.parent for path in sorted(output.glob("*/reconstruction.nii.gz")))
     source = Path(source)
     volume = load_volume(source / "reconstruction.nii.gz")
@@ -48,6 +49,8 @@ def main(cfg: DictConfig) -> None:
             viewer.show()
     finally:
         viewer.close()
+    if output is not None:
+        sync_run_outputs(cfg, output)
 
 
 if __name__ == "__main__":

@@ -70,8 +70,9 @@ def install_fake_aws(bin_dir: Path) -> Path:
     stub.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
     stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
     probe = bin_dir / "probe.log"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("FAKE_AWS_")}  # a developer's shell must not skip us
     try:
-        subprocess.run([str(stub), "probe"], env={**os.environ, "FAKE_AWS_LOG": str(probe)}, check=True, timeout=60)
+        subprocess.run([str(stub), "probe"], env={**env, "FAKE_AWS_LOG": str(probe)}, check=True, timeout=60)
     except (OSError, subprocess.SubprocessError) as exc:
         pytest.skip(f"cannot execute a stub under {bin_dir}: {exc}")
     probe.unlink()
