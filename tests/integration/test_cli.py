@@ -32,7 +32,9 @@ def test_cli_help_resolves_all_entrypoints(command):
 
 
 def test_actual_hydra_cpu_pipeline(tmp_path):
-    result = cli("evaluate", "+experiment=synthetic_smoke", f"hydra.run.dir={tmp_path}")
+    result = cli(
+        "evaluate", "+experiment=synthetic_smoke", f"hydra.run.dir={tmp_path}", f"paths.cache_dir={tmp_path}/cache"
+    )
     assert "Educational" in result.stdout
     summary = json.loads((tmp_path / "summary.json").read_text())
     subject = summary["subjects"][0]
@@ -68,6 +70,7 @@ def test_neural_reconstruction_hydra_fit_and_checkpoint_inference(tmp_path, expe
         "recon.steps_per_epoch=2",
         "trainer.max_steps=2",
         "diagnostics.enabled=false",
+        f"paths.cache_dir={tmp_path}/cache",
     ]
     cli("reconstruct", *arguments, f"hydra.run.dir={root}")
     subject = json.loads((root / "summary.json").read_text())["subjects"][0]
@@ -96,11 +99,53 @@ def test_neural_reconstruction_hydra_fit_and_checkpoint_inference(tmp_path, expe
 
 
 def test_split_all_runs_every_subject_and_unknown_split_is_rejected(tmp_path):
-    result = cli("reconstruct", "+experiment=synthetic_smoke", "split=all", f"hydra.run.dir={tmp_path}")
+    result = cli(
+        "reconstruct",
+        "+experiment=synthetic_smoke",
+        "split=all",
+        f"hydra.run.dir={tmp_path}",
+        f"paths.cache_dir={tmp_path}/cache",
+    )
     assert "Educational" in result.stdout
     summary = json.loads((tmp_path / "summary.json").read_text())
     splits = json.loads((tmp_path / "splits.json").read_text())
     everyone = sorted(s for name in ("train", "val", "test") for s in splits["splits"][name])
     assert sorted(summary["subjects"]) == everyone and len(everyone) > 1
     with pytest.raises(subprocess.CalledProcessError):
-        cli("reconstruct", "+experiment=synthetic_smoke", "split=everything", f"hydra.run.dir={tmp_path / 'bad'}")
+        cli(
+            "reconstruct",
+            "+experiment=synthetic_smoke",
+            "split=everything",
+            f"hydra.run.dir={tmp_path / 'bad'}",
+            f"paths.cache_dir={tmp_path}/cache",
+        )
+
+
+def test_evaluate_reuses_cached_reconstruction_across_runs(tmp_path):
+    arguments = ["+experiment=synthetic_smoke", "diagnostics.enabled=false", f"paths.cache_dir={tmp_path}/cache"]
+    reports = []
+    for name in ("first", "second"):
+        cli("evaluate", *arguments, f"hydra.run.dir={tmp_path / name}")
+        subject = json.loads((tmp_path / name / "summary.json").read_text())["subjects"][0]
+        reports.append(json.loads((tmp_path / name / subject / "metrics.json").read_text()))
+    first, second = reports
+
+    def values(r):
+        return {m["name"]: m["value"] for m in r["metrics"] if m["category"] != "runtime"}
+
+    def runtime(r, name):
+        return next(m["value"] for m in r["metrics"] if m["name"] == name)
+
+    assert runtime(first, "reconstruction_cache_hit") == 0 and runtime(second, "reconstruction_cache_hit") == 1
+    assert runtime(first, "reconstruction_fit_seconds") == runtime(second, "reconstruction_fit_seconds")
+    assert values(first) == values(second)
+    cache_record = second["metadata"]["reconstruction_cache"]
+    assert cache_record["hit"] is True
+    assert cache_record["created_by"]["experiment_name"] == "synthetic_smoke"
+    assert cache_record["created_by"]["run_dir"] == str(tmp_path / "first")
+    assert Path(cache_record["path"]).is_relative_to(tmp_path / "cache" / "reconstructions" / "compounding")
+    cli("evaluate", *arguments, "cache.reconstructions=off", f"hydra.run.dir={tmp_path / 'off'}")
+    subject = json.loads((tmp_path / "off" / "summary.json").read_text())["subjects"][0]
+    off = json.loads((tmp_path / "off" / subject / "metrics.json").read_text())
+    assert off["metadata"]["reconstruction_cache"] is None
+    assert runtime(off, "reconstruction_cache_hit") == 0

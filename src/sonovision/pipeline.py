@@ -20,6 +20,7 @@ from sonovision.eval.report import aggregate_reports as aggregate_metrics
 from sonovision.eval.types import MetricReport, MetricValue
 from sonovision.geometry.resample import resample_reference, resample_volume
 from sonovision.recon.base import ReconstructionResult, Reconstructor
+from sonovision.recon.cache import ReconstructionCache, reconstruct
 from sonovision.seg.base import SegmentationResult, Segmenter
 from sonovision.seg.prompts import describe_prompts, prompts_from_options
 
@@ -47,6 +48,7 @@ def run_case(
     ssim_window: int = 7,
     evaluation: Mapping[str, Any] | None = None,
     diagnostics: Mapping[str, Any] | None = None,
+    cache: ReconstructionCache | None = None,
 ) -> PipelineResult:
     """Withhold first, fit from images/poses, then evaluate and persist physical artifacts.
 
@@ -54,6 +56,10 @@ def run_case(
     label names, phantom configuration or reference metadata. References are consumed
     only after reconstruction and segmentation. Whole-organ scores include every
     nonzero reference label (organ parenchyma, vessels and cysts in the synthetic fixture).
+
+    ``cache`` reuses a bit-identical earlier reconstruction of the same modelling sweep when the
+    method is cacheable; the report then carries that fit's original ``fit_seconds`` and
+    ``reconstruction_cache_hit = 1``.
     """
     options = dict(evaluation or {})
     reconstruction_options = options.get("reconstruction", {})
@@ -110,7 +116,7 @@ def run_case(
             **({"rigid_atol": fitting.metadata["rigid_atol"]} if "rigid_atol" in fitting.metadata else {}),
         },
     )
-    reconstruction = reconstructor.fit(model_sweep)
+    reconstruction, cache_record = reconstruct(reconstructor, model_sweep, cache=cache)
     grid = reconstruction.volume.grid
     prompt_options = dict(segmentation_options.get("prompts", {}) or {})
     prompts = (
@@ -127,6 +133,7 @@ def run_case(
             "synthetic": bool(case.sweep.metadata.get("synthetic", False)),
             "seed": seed,
             "reconstruction": reconstruction.summary(),
+            "reconstruction_cache": None if cache_record is None else cache_record.to_dict(),
             "segmentation": None if segmentation is None else segmentation.summary(),
             "segmentation_prompts": None if not prompts else describe_prompts(prompt_options, prompts),
             "fitting_frame_ids": fitting.frame_ids,
@@ -139,6 +146,8 @@ def run_case(
         },
     )
     report.add(MetricValue("reconstruction_fit_seconds", reconstruction.fit_seconds, "s", category="runtime"))
+    cache_hit = cache_record is not None and cache_record.hit
+    report.add(MetricValue("reconstruction_cache_hit", 1.0 if cache_hit else 0.0, category="runtime"))
     if segmentation is not None:
         report.add(
             MetricValue("segmentation_inference_seconds", segmentation.inference_seconds, "s", category="runtime")

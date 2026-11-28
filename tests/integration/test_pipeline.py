@@ -12,6 +12,7 @@ from sonovision.data.types import Sweep, Volume, VolumeGrid
 from sonovision.eval.protocols import split_withheld
 from sonovision.geometry.transforms import grid_from_sweep, rotation_matrix
 from sonovision.pipeline import run_case
+from sonovision.recon.cache import ReconstructionCache
 from sonovision.recon.compounding import CompoundingReconstructor
 from sonovision.seg.threshold import ThresholdSegmenter
 
@@ -172,3 +173,47 @@ def test_unsupported_surface_convention_fails_before_fit(tmp_path):
             },
         )
     assert not hasattr(recon, "fit_input")
+
+
+def _values(report, *, runtime=False):
+    return {m.name: m.value for m in report.metrics if (m.category == "runtime") == runtime}
+
+
+def test_run_case_cache_hit_skips_fit_and_reproduces_metrics(tmp_path):
+    case = _case()
+    cache = ReconstructionCache(tmp_path / "cache", provenance={"experiment_name": "t"})
+    first_recon = _reconstructor()
+    first = run_case(case, first_recon, _segmenter(), tmp_path / "first", withheld_fraction=0.25, seed=0, cache=cache)
+    assert first.report.get("reconstruction_cache_hit").value == 0
+    assert first.report.metadata["reconstruction_cache"]["hit"] is False
+    assert first.report.metadata["reconstruction_cache"]["created_by"]["experiment_name"] == "t"
+    second_recon = _reconstructor()
+    second = run_case(
+        case, second_recon, _segmenter(), tmp_path / "second", withheld_fraction=0.25, seed=0, cache=cache
+    )
+    assert not hasattr(second_recon, "fit_input")  # _fit never ran
+    assert second.report.get("reconstruction_cache_hit").value == 1
+    assert second.report.metadata["reconstruction_cache"]["hit"] is True
+    assert second.report.metadata["reconstruction_cache"]["key"] == first.report.metadata["reconstruction_cache"]["key"]
+    assert _values(second.report) == _values(first.report)
+    assert second.report.get("reconstruction_fit_seconds").value == first.report.get("reconstruction_fit_seconds").value
+    assert second.report.metadata["reconstruction"]["render_mode"] == "volume"
+    assert np.array_equal(
+        load_volume(tmp_path / "second" / "reconstruction.nii.gz").array,
+        load_volume(tmp_path / "first" / "reconstruction.nii.gz").array,
+    )
+    assert np.array_equal(
+        load_volume(tmp_path / "second" / "coverage_mask.nii.gz").array,
+        load_volume(tmp_path / "first" / "coverage_mask.nii.gz").array,
+    )
+    # A different withholding policy is a different modelling sweep: no hit.
+    third_recon = _reconstructor()
+    third = run_case(case, third_recon, _segmenter(), tmp_path / "third", withheld_fraction=0.5, seed=0, cache=cache)
+    assert third_recon.fit_input is not None
+    assert third.report.get("reconstruction_cache_hit").value == 0
+
+
+def test_run_case_without_cache_records_nothing(tmp_path):
+    result = run_case(_case(), _reconstructor(), _segmenter(), tmp_path, withheld_fraction=0.25, seed=0)
+    assert result.report.metadata["reconstruction_cache"] is None
+    assert result.report.get("reconstruction_cache_hit").value == 0

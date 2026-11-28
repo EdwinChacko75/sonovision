@@ -11,6 +11,7 @@ defaults:
   - trainer: cpu
   - logging: tensorboard
   - diagnostics: default
+  - cache: default
   - _self_
 
 experiment_name: default
