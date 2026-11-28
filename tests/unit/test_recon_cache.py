@@ -151,7 +151,16 @@ def test_modes_read_only_write_only_off(tiny_case, tmp_path):
 
 @pytest.mark.parametrize(
     "damage",
-    ["truncate_npz", "foreign_key", "wrong_schema", "orphan_sidecar", "bad_json", "method_null", "extras_list"],
+    [
+        "truncate_npz",
+        "corrupt_middle",
+        "foreign_key",
+        "wrong_schema",
+        "orphan_sidecar",
+        "bad_json",
+        "method_null",
+        "extras_list",
+    ],
 )
 def test_corrupt_truncated_or_foreign_entries_are_recomputed(tiny_case, tmp_path, caplog, damage):
     sweep = _sweep(tiny_case)
@@ -162,6 +171,10 @@ def test_corrupt_truncated_or_foreign_entries_are_recomputed(tiny_case, tmp_path
     npz, sidecar = _entry_files(cache)
     if damage == "truncate_npz":
         npz.write_bytes(npz.read_bytes()[:100])
+    elif damage == "corrupt_middle":  # intact zip directory, damaged deflate stream (zlib/CRC errors, not BadZipFile)
+        data = npz.read_bytes()
+        middle = len(data) // 2
+        npz.write_bytes(data[:middle] + bytes(64) + data[middle + 64 :])
     elif damage == "foreign_key":
         record = json.loads(sidecar.read_text())
         record["key"] = "0" * 64
@@ -298,6 +311,23 @@ def test_store_refuses_callable_and_object_extras(tiny_case, tmp_path, caplog):
     assert uncacheable.fits == 1 and fitted.extras["labels"].dtype == object
     assert record is not None and record.hit is False and "losslessly" in record.created_by["error"]
     assert "could not write reconstruction cache entry" in caplog.text and _entry_files(cache) == []
+
+
+def test_tuple_extras_round_trip_as_lists(tiny_case, tmp_path):
+    sweep = _sweep(tiny_case)
+    cache = ReconstructionCache(tmp_path / "cache")
+
+    class TupleExtras(RecordingCompounding):
+        def _fit(self, sweep, grid):
+            fitted = super()._fit(sweep, grid)
+            return replace(fitted, extras={**fitted.extras, "shape_hw": tuple(sweep.frame_shape_hw)})
+
+    recon = TupleExtras(**COARSE)
+    first, written = reconstruct(recon, sweep, cache=cache)
+    assert written is not None and written.hit is False and first.extras["shape_hw"] == tuple(sweep.frame_shape_hw)
+    again, hit = reconstruct(recon, sweep, cache=cache)
+    assert recon.fits == 1 and hit is not None and hit.hit is True
+    assert again.extras["shape_hw"] == list(sweep.frame_shape_hw)
 
 
 def test_unsafe_subject_and_method_names_become_portable_file_names(tiny_case, tmp_path):

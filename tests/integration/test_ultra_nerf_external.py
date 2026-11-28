@@ -47,6 +47,7 @@ def test_actual_liver_cli_saves_data_provenance_and_physical_outputs(tmp_path):
             "+experiment=ultra_nerf_liver_smoke",
             f"data.root={root}",
             f"hydra.run.dir={tmp_path}",
+            f"paths.cache_dir={tmp_path}/cache",
         ],
         cwd=Path(__file__).resolve().parents[2],
         env={**os.environ, "CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": "2", "MKL_NUM_THREADS": "2"},

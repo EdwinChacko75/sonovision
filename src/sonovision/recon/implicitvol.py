@@ -80,6 +80,9 @@ class ImplicitVolReconstructor(Reconstructor):
             return None
         return {
             "checkpoint_sha256": file_sha256(self.checkpoint_path),
+            "source_revision": SOURCE_REVISION,  # the renderer that turns the checkpoint into a volume
+            "validation_fraction": self.validation_fraction,  # the membership guard _checkpoint() applies
+            "validation_seed": self.validation_seed,
             "grid_spacing_xyz": list(self.grid_spacing_xyz),
             "grid_margin_mm": self.grid_margin_mm,
             "model": plain(self.model),

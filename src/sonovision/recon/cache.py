@@ -28,7 +28,7 @@ import json
 import logging
 import os
 import re
-import zipfile
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -134,17 +134,18 @@ def _split_extras(extras: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, 
             scalars[name] = value.item()
         elif value is None or isinstance(value, _SCALAR_TYPES):
             scalars[name] = value
-        elif isinstance(value, (list, dict)):
-            _canonical_json(value)
-            scalars[name] = value
+        elif isinstance(value, (list, tuple, dict)):
+            plain_value = list(value) if isinstance(value, tuple) else value  # JSON has no tuples; a hit returns a list
+            _canonical_json(plain_value)
+            scalars[name] = plain_value
         else:
             raise CacheError(f"extra {name!r} of type {type(value).__name__} cannot be cached")
     return scalars, arrays
 
 
 def _atomic_write(path: Path, write: Any) -> None:
-    """Write through a process-unique temporary file and rename it into place."""
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    """Write through a writer-unique temporary file and rename it into place."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
     try:
         with open(tmp, "wb") as stream:
             write(stream)
@@ -213,7 +214,7 @@ class ReconstructionCache:
             return None
         try:
             return self._read(reconstructor, sweep, grid, key, path, sidecar)
-        except (CacheError, OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as exc:
+        except Exception as exc:  # whatever is wrong with an entry (zip, zlib, JSON, shape), it is a miss
             LOGGER.warning("ignoring unusable reconstruction cache entry %s: %s", path, exc)
             return None
 
