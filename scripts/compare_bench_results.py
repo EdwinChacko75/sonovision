@@ -29,6 +29,9 @@ METHOD_BY_TARGET = {
 }
 COMPOUNDING = "sonovision.recon.compounding.CompoundingReconstructor"
 DETERMINISTIC = {"nearest", "idw", "compounding_gaussian", "compounding_idw"}
+#: Learned methods ran on a different GPU (his GB10, our RTX), so their rows agree only to floating-point
+#: order; they pass when the difference is within --learned-tol or within his own seed-to-seed spread.
+LEARNED_COLUMNS = {"mean_psnr_db", "mean_ssim", "oracle_gain_psnr_db", "oracle_gain_ssim"}
 # (bench column, our metric name, tolerance)
 COLUMNS = [
     ("mean_psnr_db", "withheld_psnr", 0.01),
@@ -121,8 +124,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("run_root", type=Path, help="Hydra run or multirun directory")
     parser.add_argument("results_jsonl", type=Path, help="bench results.jsonl to compare against")
     parser.add_argument("--all-columns", action="store_true", help="print every compared column, not only PSNR/SSIM")
+    parser.add_argument("--learned-tol", type=float, default=0.3, help="dB tolerance for learned methods (SSIM: /100)")
     args = parser.parse_args(argv)
     ours, his = our_rows(args.run_root), his_rows(args.results_jsonl)
+    spread: dict[tuple, dict[str, list[float]]] = {}
+    for key, row in his.items():
+        if key[6] is None:
+            continue
+        family = spread.setdefault(key[:6], {})
+        for column in LEARNED_COLUMNS:
+            if row.get(column) is not None:
+                values = family.setdefault(column, [float("inf"), float("-inf")])
+                values[0], values[1] = min(values[0], float(row[column])), max(values[1], float(row[column]))
     if not ours:
         raise SystemExit(f"no metrics.json under {args.run_root}")
     matched, missing, worst = 0, [], {column: 0.0 for column, _, _ in COLUMNS}
@@ -139,12 +152,16 @@ def main(argv: list[str] | None = None) -> int:
             continue
         matched += 1
         diffs = {}
-        for column, name, tol in COLUMNS:
+        for column, name, exact_tol in COLUMNS:
             if theirs.get(column) is None or name not in row["values"]:
                 continue
             d = abs(float(theirs[column]) - float(row["values"][name]))
             diffs[column] = d
             worst[column] = max(worst[column], d)
+            tol = exact_tol
+            if key[6] is not None and column in LEARNED_COLUMNS:
+                lo, hi = spread.get(key[:6], {}).get(column, [0.0, 0.0])
+                tol = max(args.learned_tol if "psnr" in column else args.learned_tol / 100, hi - lo)
             if d > tol:
                 failures.append((key, column, theirs[column], row["values"][name]))
         _mode, subject, sweep, start, buf, method, seed = key
