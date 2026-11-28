@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -95,6 +96,35 @@ def test_volumes_scale_by_247_downsample_and_merge_vessel_labels(segthy_root):
     assert "cache" in cached.reference_intensity_volume.metadata
     dtype_scaled = _dataset(segthy_root, downsample=2, intensity_divisor=None).load("004_P1_1_left")
     np.testing.assert_allclose(dtype_scaled.reference_intensity_volume.array, intensity.array * 247 / 255, atol=1e-6)
+
+
+@pytest.mark.parametrize("source", ["image", "label"])
+def test_cache_invalidates_same_size_same_timestamp_corrections(segthy_root, tmp_path, source):
+    dataset = _dataset(segthy_root, downsample=1)
+    case = EXPERT[0]
+    path = dataset.image_path(case) if source == "image" else dataset.label_path(case)
+    original = path.read_bytes()
+    image = nib.load(path)
+    corrected = np.asanyarray(image.dataobj).copy()
+    if source == "image":
+        corrected = 247 - corrected
+    else:
+        corrected[0, 0, 0] = 1
+    replacement = tmp_path / "corrected.nii.gz"
+    nib.save(nib.Nifti1Image(corrected, image.affine), replacement)
+    payload = replacement.read_bytes()
+    size = max(len(original), len(payload))
+    path.write_bytes(original.ljust(size, b"\0"))
+    first = dataset._volumes(case)
+    timestamp = path.stat().st_mtime_ns
+    path.write_bytes(payload.ljust(size, b"\0"))
+    os.utime(path, ns=(timestamp, timestamp))
+    actual = dataset._volumes(case)
+    expected = module.SegThyDataset(segthy_root, downsample=1)._volumes(case)
+    assert path.stat().st_size == size and path.stat().st_mtime_ns == timestamp
+    assert any(not np.array_equal(a.array, b.array) for a, b in zip(first, actual, strict=True))
+    for cached, fresh in zip(actual, expected, strict=True):
+        np.testing.assert_array_equal(cached.array, fresh.array)
 
 
 def test_axis_aligned_sweeps_match_bench_loader(segthy_root, monkeypatch):

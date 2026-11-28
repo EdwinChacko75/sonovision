@@ -1,5 +1,6 @@
 """TRUSTED adapter on an invented miniature layout (no real patient data in Git)."""
 
+import os
 from pathlib import Path
 
 import nibabel as nib
@@ -188,6 +189,48 @@ def test_cache_round_trips_volumes_and_invalidates_on_source_change(trusted_root
         handle.write(b"\0" * 16)
     third = _dataset(trusted_root, downsample=2, cache_dir=cache).load("263R")
     assert "cache" not in third.reference_intensity_volume.metadata
+
+
+@pytest.mark.parametrize("source", ["image", "mask"])
+def test_cache_invalidates_same_size_same_timestamp_corrections(trusted_root, tmp_path, source):
+    dataset = _dataset(trusted_root, cache_dir=tmp_path / "cache")
+    path = dataset.image_path("263R") if source == "image" else dataset.mask_path("263R")
+    original = path.read_bytes()
+    image = nib.load(path)
+    corrected = np.asanyarray(image.dataobj).copy()
+    if source == "image":
+        corrected = 255 - corrected
+    else:
+        corrected[0, 0, 0] = 1
+    replacement = tmp_path / "corrected.nii.gz"
+    nib.save(nib.Nifti1Image(corrected, image.affine), replacement)
+    payload = replacement.read_bytes()
+    size = max(len(original), len(payload))
+    path.write_bytes(original.ljust(size, b"\0"))
+    first = dataset._volumes("263R")
+    timestamp = path.stat().st_mtime_ns
+    path.write_bytes(payload.ljust(size, b"\0"))
+    os.utime(path, ns=(timestamp, timestamp))
+    actual = dataset._volumes("263R")
+    expected = _dataset(trusted_root)._volumes("263R")
+    assert path.stat().st_size == size and path.stat().st_mtime_ns == timestamp
+    assert any(not np.array_equal(a.array, b.array) for a, b in zip(first, actual, strict=True))
+    for cached, fresh in zip(actual, expected, strict=True):
+        np.testing.assert_array_equal(cached.array, fresh.array)
+
+
+def test_size_only_legacy_cache_is_rebuilt(trusted_root, tmp_path):
+    dataset = _dataset(trusted_root, cache_dir=tmp_path / "cache")
+    dataset._volumes("263R")
+    path = dataset._cache_path("263R")
+    with np.load(path, allow_pickle=False) as record:
+        legacy = {name: record[name] for name in record.files if name != "source_sha256"}
+    legacy["schema"] = np.int64(1)
+    np.savez(path, **legacy)
+    intensity, _ = dataset._volumes("263R")
+    assert "cache" not in intensity.metadata
+    with np.load(path, allow_pickle=False) as rebuilt:
+        assert int(rebuilt["schema"]) == 2 and len(rebuilt["source_sha256"]) == 2
 
 
 def test_zero_fractions_send_every_group_to_test(trusted_root):
