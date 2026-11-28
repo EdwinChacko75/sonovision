@@ -6,11 +6,12 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from sonovision.data.types import Sweep, Volume
-from sonovision.eval.metrics import dice, image_similarity
+from sonovision.eval.metrics import dice, image_similarity, psnr, ssim
 from sonovision.eval.types import MetricValue
-from sonovision.geometry.transforms import resample_plane
+from sonovision.geometry.transforms import frame_pixel_centers_world, resample_plane
 from sonovision.recon.base import ReconstructionResult
 
 
@@ -66,6 +67,141 @@ def split_withheld(
     withheld = sweep.subset(withheld_indices)
     withheld = replace(withheld, metadata={**withheld.metadata, "evaluation_role": "withheld"})
     return fit, withheld
+
+
+def split_block(
+    sweep: Sweep,
+    *,
+    sweep_id: str | None = None,
+    test_start: int,
+    test_len: int = 20,
+    buffer: int = 0,
+    n_train: int | None = 120,
+) -> tuple[Sweep, Sweep]:
+    """Coverage-gap protocol: withhold a contiguous block of one acquisition sweep plus a buffer.
+
+    Frames ``test_start .. test_start + test_len - 1`` of ``sweep_id`` (default: the first
+    acquisition sweep) are withheld; ``buffer`` further frames on each side are removed as
+    well, so the nearest fitting frame moves away from the block as the buffer grows. The
+    fitting set is ``n_train`` frames spread evenly over what is left of that sweep (all of it
+    when ``n_train`` is None). Frames of other acquisition sweeps are dropped so the withheld
+    block is a genuine gap. This reproduces Tanish's benchmark split (``bench/splits.py``) frame
+    for frame: deterministic, no random draw.
+    """
+    ids = np.asarray(sweep.sweep_ids)
+    chosen = ids[0] if sweep_id is None else sweep_id
+    members = np.flatnonzero(ids == chosen)
+    if members.size == 0:
+        raise ValueError(f"sweep id {chosen!r} not present in {sorted(set(ids.tolist()))}")
+    if test_len < 1 or buffer < 0 or (n_train is not None and n_train < 1):
+        raise ValueError("test_len and n_train must be positive and buffer non-negative")
+    n = members.size
+    test = np.arange(test_start, test_start + test_len)
+    if test[0] < 0 or test[-1] >= n:
+        raise ValueError(f"test block {test_start}..{test[-1]} outside 0..{n - 1} of sweep {chosen!r}")
+    excluded = np.arange(test_start - buffer, test_start + test_len + buffer)
+    eligible = np.setdiff1d(np.arange(n), excluded)
+    if n_train is None:
+        train = eligible
+    else:
+        if eligible.size < n_train:
+            raise ValueError(f"only {eligible.size} eligible frames in sweep {chosen!r}, need {n_train}")
+        train = eligible[np.round(np.linspace(0, eligible.size - 1, n_train)).astype(int)]
+    if train.size == 0:
+        raise ValueError("block withholding must leave at least one fitting frame")
+    policy = {
+        "mode": "block",
+        "sweep_id": str(chosen),
+        "test_start": int(test_start),
+        "test_len": int(test_len),
+        "buffer": int(buffer),
+        "n_train": None if n_train is None else int(n_train),
+    }
+    fit = sweep.subset(members[train])
+    fit = replace(fit, metadata={**fit.metadata, "evaluation_role": "fitting", "withheld_count": int(test.size)})
+    withheld = sweep.subset(members[test])
+    withheld = replace(withheld, metadata={**withheld.metadata, "evaluation_role": "withheld", **{"block": policy}})
+    return fit, withheld
+
+
+def _points(sweep: Sweep) -> np.ndarray:
+    return np.stack(
+        [frame_pixel_centers_world(pose, sweep.frame_shape_hw, sweep.spacing_rc) for pose in sweep.poses]
+    ).reshape(-1, 3)
+
+
+def gap_diagnostics(
+    result: ReconstructionResult,
+    withheld: Sweep,
+    fitting: Sweep,
+    *,
+    rendered: np.ndarray | None = None,
+    window_size: int = 7,
+    fov_threshold: float = 1e-6,
+    role: str = "withheld",
+) -> list[MetricValue]:
+    """Coverage-gap evidence from Tanish's benchmark (``bench/run.py``), block-level like his rows.
+
+    - ``nearest_training_mm`` (mean, p95): distance from every withheld pixel centre to the
+      nearest fitting pixel centre, the physical size of the gap being bridged.
+    - ``fov_psnr``: PSNR restricted to pixels where the measured frame is non-zero, so the
+      black region outside a resliced scan cannot inflate the score; mean over frames.
+    - ``label_transfer_dice``: copy each withheld pixel's label from its nearest fitting pixel
+      and score it against the withheld frame's own mask, per class then averaged. The best
+      case for any 3D label step, since no segmentation error enters.
+    - ``oracle_gain_*``: the best global ``a * rendered + b`` fitted on the withheld images
+      themselves (an oracle, never a reported score): if PSNR/SSIM jump after it, the error
+      was brightness, not structure.
+    """
+    metrics: list[MetricValue] = []
+    prefix = f"{role}_"
+    query = _points(withheld)
+    tree = cKDTree(_points(fitting))
+    distance, index = tree.query(query, k=1, workers=4)
+    metrics.append(MetricValue(f"{prefix}nearest_training_mm", float(distance.mean()), "mm", category="coverage"))
+    metrics.append(
+        MetricValue(f"{prefix}nearest_training_mm_p95", float(np.quantile(distance, 0.95)), "mm", category="coverage")
+    )
+    if rendered is None:
+        rendered = np.stack(
+            [result.render_plane(pose, withheld.frame_shape_hw, withheld.spacing_rc) for pose in withheld.poses]
+        )
+    truth = withheld.images
+    fov = [
+        psnr(p, t, mask=t > fov_threshold, name=f"{prefix}fov_psnr")
+        for p, t in zip(rendered, truth, strict=True)
+        if (t > fov_threshold).any()
+    ]
+    metrics.append(mean_defined(fov, f"{prefix}fov_psnr", category="image_similarity", unit="dB"))
+    if withheld.masks is not None and fitting.masks is not None:
+        transferred = fitting.masks.reshape(-1)[index].reshape(withheld.masks.shape)
+        classes = sorted(set(np.unique(withheld.masks).tolist()) | set(np.unique(transferred).tolist()))
+        per_class = [
+            dice(transferred == c, withheld.masks == c, name=f"{prefix}label_transfer_dice_class_{c}")
+            for c in classes
+            if c != 0
+        ]
+        metrics.extend(per_class)
+        metrics.append(mean_defined(per_class, f"{prefix}label_transfer_dice", category="segmentation_accuracy"))
+    else:
+        metrics.append(
+            MetricValue.undefined(f"{prefix}label_transfer_dice", "no frame masks", category="segmentation_accuracy")
+        )
+    flat = rendered.ravel().astype(np.float64)
+    if np.ptp(flat) == 0:
+        reason = "rendered planes are constant; no brightness fit possible"
+        for name in ("oracle_gain_a", "oracle_gain_b", "oracle_gain_psnr", "oracle_gain_ssim"):
+            metrics.append(MetricValue.undefined(f"{prefix}{name}", reason, category="image_similarity"))
+        return metrics
+    a, b = np.polyfit(flat, truth.ravel().astype(np.float64), 1)
+    corrected = np.clip(a * rendered + b, 0, 1)
+    gain_psnr = [psnr(p, t, name="oracle") for p, t in zip(corrected, truth, strict=True)]
+    gain_ssim = [ssim(p, t, window_size=window_size, name="oracle") for p, t in zip(corrected, truth, strict=True)]
+    metrics.append(MetricValue(f"{prefix}oracle_gain_a", float(a), category="image_similarity"))
+    metrics.append(MetricValue(f"{prefix}oracle_gain_b", float(b), category="image_similarity"))
+    metrics.append(mean_defined(gain_psnr, f"{prefix}oracle_gain_psnr", category="image_similarity", unit="dB"))
+    metrics.append(mean_defined(gain_ssim, f"{prefix}oracle_gain_ssim", category="image_similarity"))
+    return metrics
 
 
 def mean_defined(metrics: list[MetricValue], name: str, *, category: str, unit: str = "") -> MetricValue:

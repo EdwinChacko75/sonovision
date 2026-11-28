@@ -18,6 +18,7 @@ Everything is NumPy on the data side; model code converts to tensors explicitly.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
@@ -265,7 +266,7 @@ class Sweep:
             self.sweep_ids = ["0"] * len(self.images)
         if self.masks is not None:
             self.masks = np.asarray(self.masks)
-        validate_sweep(self)
+        validate_sweep(self, rigid_atol=rigid_tolerance(self.metadata))
 
     def __len__(self) -> int:
         return int(self.images.shape[0])
@@ -303,7 +304,28 @@ class Sweep:
         return replace(self, poses=np.asarray(poses, dtype=np.float64), pose_source=pose_source)
 
 
-def validate_sweep(sweep: Sweep, *, rigid_atol: float = 1e-4) -> None:
+DEFAULT_RIGID_ATOL = 1e-4
+
+
+def rigid_tolerance(metadata: Mapping[str, Any]) -> float:
+    """Orthonormality tolerance for pose rotations, ``metadata["rigid_atol"]`` or the default.
+
+    Dataset adapters that knowingly admit slightly non-orthonormal source poses (the
+    UltraNeRF-Studio ``l2`` sweep deviates by up to 0.010) set the key explicitly so the
+    relaxation travels with the sweep through subsets, saves and reports instead of being
+    patched into the validator process-wide.
+    """
+    value = metadata.get("rigid_atol", DEFAULT_RIGID_ATOL)
+    try:
+        atol = float(value)
+    except (TypeError, ValueError) as exc:
+        raise SweepValidationError(f"metadata['rigid_atol'] must be a positive finite float, got {value!r}") from exc
+    if not np.isfinite(atol) or atol <= 0:
+        raise SweepValidationError(f"metadata['rigid_atol'] must be a positive finite float, got {value!r}")
+    return atol
+
+
+def validate_sweep(sweep: Sweep, *, rigid_atol: float = DEFAULT_RIGID_ATOL) -> None:
     """Validate shapes, dtypes, finiteness and rigidity of a :class:`Sweep`.
 
     Raises:

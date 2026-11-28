@@ -13,9 +13,9 @@ import numpy as np
 
 from sonovision.data.datasets.base import SweepCase
 from sonovision.data.io import save_sweep, save_volume
-from sonovision.data.types import Volume
+from sonovision.data.types import Sweep, Volume
 from sonovision.eval.metrics import coverage_metrics, dice, image_similarity, per_class_dice, surface_distances
-from sonovision.eval.protocols import evaluate_withheld, split_withheld
+from sonovision.eval.protocols import evaluate_withheld, gap_diagnostics, split_block, split_withheld
 from sonovision.eval.report import aggregate_reports as aggregate_metrics
 from sonovision.eval.types import MetricReport, MetricValue
 from sonovision.geometry.resample import resample_reference, resample_volume
@@ -42,6 +42,7 @@ def run_case(
     *,
     withheld_fraction: float = 0.1,
     withheld_sweep_ids: Sequence[str] | None = None,
+    withheld_block: Mapping[str, Any] | None = None,
     seed: int = 0,
     ssim_window: int = 7,
     evaluation: Mapping[str, Any] | None = None,
@@ -63,10 +64,26 @@ def run_case(
         segmentation_options.get("slice_consistency", True)
     )
     ssim_window = int(reconstruction_options.get("ssim_window", ssim_window))
+    gap_enabled = bool(reconstruction_options.get("gap_diagnostics", False))
     if reconstruction_options.get("surface_distance_percentile", 95) != 95:
         raise ValueError("The documented surface convention supports HD95 only (percentile=95)")
     start = time.perf_counter()
-    if withheld_sweep_ids:
+    fitting: Sweep
+    withheld: Sweep | None
+    if withheld_block:
+        # Coverage-gap protocol (Tanish's benchmark): a contiguous block of one sweep plus a buffer
+        # is withheld and the fit uses a fixed number of evenly spaced frames of that sweep only.
+        block = dict(withheld_block)
+        fitting, withheld = split_block(
+            case.sweep,
+            sweep_id=block.get("sweep_id"),
+            test_start=int(block["test_start"]),
+            test_len=int(block.get("test_len", 20)),
+            buffer=int(block.get("buffer", 0)),
+            n_train=None if block.get("n_train") is None else int(block["n_train"]),
+        )
+        withheld_policy: dict[str, Any] = dict(withheld.metadata["block"])
+    elif withheld_sweep_ids:
         # Whole-sweep withholding (orthogonal-view / cross-sweep protocols): the listed acquisition
         # sweeps are never seen by the model; the fraction is ignored.
         wanted = set(withheld_sweep_ids)
@@ -76,7 +93,7 @@ def run_case(
             raise ValueError(f"withheld_sweep_ids {missing} not present in sweep ids {sorted(set(present))}")
         indices = [i for i, sweep_id in enumerate(present) if sweep_id in wanted]
         fitting, withheld = split_withheld(case.sweep, 0.0, seed, indices=indices, allow_empty_sweeps=True)
-        withheld_policy: dict[str, Any] = {"mode": "sweeps", "sweep_ids": sorted(wanted)}
+        withheld_policy = {"mode": "sweeps", "sweep_ids": sorted(wanted)}
     else:
         fitting, withheld = split_withheld(case.sweep, withheld_fraction, seed)
         withheld_policy = {"mode": "fraction", "fraction": withheld_fraction, "seed": seed}
@@ -136,6 +153,17 @@ def run_case(
             mask_metrics=consistency_enabled,
         )
     )
+    withheld_rendered = (
+        None
+        if withheld is None
+        else np.stack(
+            [reconstruction.render_plane(pose, withheld.frame_shape_hw, withheld.spacing_rc) for pose in withheld.poses]
+        ).astype(np.float32)
+    )
+    if images_enabled and withheld is not None and withheld_rendered is not None and gap_enabled:
+        report.extend(
+            gap_diagnostics(reconstruction, withheld, fitting, rendered=withheld_rendered, window_size=ssim_window)
+        )
     if images_enabled and bool(reconstruction_options.get("fitting_planes", False)):
         # "Training" similarity of the reconstruction papers: the planes the model was fitted on.
         report.extend(
@@ -211,13 +239,10 @@ def run_case(
     if segmentation is not None:
         save_volume(segmentation.labels, destination / "segmentation.nii.gz")
     save_sweep(model_sweep, destination / "fitting.npz")
-    if withheld is not None:
+    if withheld is not None and withheld_rendered is not None:
         save_sweep(withheld, destination / "withheld.npz")
         # The renders the withheld metrics scored (model renderer, or the volume resampled), for figures.
-        rendered = np.stack(
-            [reconstruction.render_plane(pose, withheld.frame_shape_hw, withheld.spacing_rc) for pose in withheld.poses]
-        )
-        np.savez_compressed(destination / "withheld_rendered.npz", images=rendered.astype(np.float32))
+        np.savez_compressed(destination / "withheld_rendered.npz", images=withheld_rendered)
     for key in ("weights", "coverage_mask", "filled_mask", "filled_coverage_mask"):
         array = reconstruction.extras.get(key)
         if array is not None:

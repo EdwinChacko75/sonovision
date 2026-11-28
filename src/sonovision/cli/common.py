@@ -63,6 +63,9 @@ def run(cfg: DictConfig, *, stage: str = "evaluate") -> Path:
                 output / subject,
                 withheld_fraction=float(cfg.withheld_fraction),
                 withheld_sweep_ids=[str(s) for s in cfg.withheld_sweep_ids] if cfg.get("withheld_sweep_ids") else None,
+                withheld_block=OmegaConf.to_container(cfg.withheld_block, resolve=True)  # type: ignore[arg-type]
+                if cfg.get("withheld_block")
+                else None,
                 seed=int(cfg.seed),
                 ssim_window=int(cfg.eval.reconstruction.ssim_window),
                 evaluation=evaluation,

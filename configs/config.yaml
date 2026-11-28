@@ -25,6 +25,10 @@ split_seed: 0
 withheld_fraction: 0.1
 # Or withhold whole acquisition sweeps by ID (e.g. [linear1]); the fraction is then ignored.
 withheld_sweep_ids: null
+# Or the coverage-gap protocol (Tanish's benchmark): withhold a contiguous block of ONE sweep plus a buffer
+# of frames on each side, and fit on n_train evenly spaced frames of that sweep only. Takes precedence.
+#   withheld_block: {sweep_id: l2, test_start: 90, test_len: 20, buffer: 10, n_train: 120}
+withheld_block: null
 device: auto  # auto | cpu | cuda | cuda:N
 
 training:
