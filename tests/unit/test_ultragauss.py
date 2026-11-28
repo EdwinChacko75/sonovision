@@ -547,6 +547,16 @@ def test_fit_densifies_renders_natively_reloads_with_new_count_and_guards_inputs
     unshadowed = _adapter(tmp_path / "noshadow", shadow=False).fit(sweep)
     assert unshadowed.extras["volume_beam_axis"] is None
     assert "fitted without the shadow term" in unshadowed.volume.metadata["volume_semantics"]
+    inferred = UltraGaussReconstructor(
+        tmp_path / "noshadow-reload",
+        checkpoint_path=unshadowed.extras["checkpoint_path"],
+        validation_fraction=0.25,
+        grid_spacing_xyz=(2, 2, 2),
+        device="cpu",
+    ).fit(sweep)
+    assert inferred.extras["volume_beam_axis"] is None
+    assert "fitted without the shadow term" in inferred.volume.metadata["volume_semantics"]
+    np.testing.assert_array_equal(inferred.volume.array, unshadowed.volume.array)
     assert "reference_should_not_flow" not in json.dumps(membership)
     events = json.loads((tmp_path / "fit" / "fixture" / "density_events.json").read_text())
     assert events["n_gaussians"] == result.extras["n_gaussians"]
