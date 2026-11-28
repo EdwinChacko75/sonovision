@@ -20,7 +20,7 @@ which fits exactly one `g5.2xlarge`, A10G 24 GB).
 | first launch | `scripts/aws/instance.sh launch` | once, ever. 200 GB gp3 root, Deep Learning base AMI (Ubuntu 22.04, NVIDIA driver) |
 | each session | `make aws-start` → `scripts/aws/instance.sh push-creds` → `make aws-ssh` | `push-creds` copies your SSO credentials so S3 works on the instance |
 | first time on the box | `scripts/aws/instance.sh bootstrap` | clones the repo over your forwarded SSH agent, creates `.venv`, pulls `data/raw` from S3 |
-| end of session | on the box: `aws s3 sync ~/sonovision/outputs s3://sonovision-capstone-216241083409/outputs`; locally: `make aws-stop` | **stop, never terminate**: the disk, venv and data persist; a stopped instance costs only its volume (~16 USD/month for 200 GB) |
+| end of session | on the box: `sonovision-sync push outputs/<run> --tier checkpoints` for each run worth keeping (records were pushed automatically when the run ended); locally: `make aws-stop` | **stop, never terminate**: the disk, venv and data persist; a stopped instance costs only its volume (~16 USD/month for 200 GB) |
 | see what is running | `make aws-status` | lists our instance and every other instance in the shared account |
 
 Costs while running are about 1.2 USD/hour for the g5.2xlarge. Leaving it running overnight
@@ -60,6 +60,30 @@ parameters, so a segmenter row or a training run never recompounds a kidney that
 already produced (about 50 s per kidney, an hour per DynUNet training). It travels with the same
 `aws-upload-cache` / `aws-pull-data` commands and the same DUA rule. Disable per run with
 `cache.reconstructions=off`; delete `data/cache/reconstructions/<method>/` to prune.
+
+## Run outputs and the reconstruction cache in S3
+
+`sonovision-sync` wraps `aws s3 sync` so that outputs survive a dead disk without anyone copying
+by hand. The bucket mirrors the local tree:
+
+| local | bucket | command |
+|---|---|---|
+| `outputs/<run>/` | `s3://sonovision-capstone-216241083409/outputs/<run>/` | `sonovision-sync push outputs/<run> --tier records\|artefacts\|checkpoints\|all`, `sonovision-sync pull <run> --tier ...`, `sonovision-sync list` |
+| `data/cache/reconstructions/` | `s3://.../data/cache/reconstructions/` | `sonovision-sync push-cache`, `sonovision-sync pull-cache` (also carried by `make aws-upload-cache` / `aws-pull-data`) |
+
+Tiers are cumulative. `records` is `metrics.json`, `metadata.json`, configs, logs, tables and
+figures: a few MB per run. `artefacts` adds the reconstructed and segmented volumes, frame arrays
+and withheld renders (20 to 40 MB per subject). `checkpoints` adds `*.ckpt` and TensorBoard logs:
+the expensive part of a neural run, 50 to 200 MB per subject. `all` adds everything else.
+
+Every evaluate, reconstruct, segment, benchmark and train run pushes its own `records` tier when
+it finishes (`sync.after_run: records` in `configs/sync/default.yaml`; `sync.after_run=null`
+disables it, and the smoke experiments set that). A push that fails, for instance because the SSO
+token expired, is logged and does not fail the run: push it later. Volumes and checkpoints are
+pushed on request (`make sync-push RUN=outputs/<run> TIER=checkpoints`), so decide per run what
+is worth keeping. The tool refuses paths outside the output root, never uploads `weights/`
+(MedSAM2 weights must not enter the bucket), never deletes on either side, and skips `*.tmp`.
+TRUSTED-derived outputs and cache entries stay in this private bucket under the DUA.
 
 ## Shared account etiquette
 

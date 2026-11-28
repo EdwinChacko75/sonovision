@@ -31,4 +31,4 @@ if [ -f ../data/raw/trusted/TRUSTED_dataset_for_nsd.zip ] && [ ! -d ../data/raw/
 fi
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 .venv/bin/python -c "import torch; print('torch', torch.__version__, 'cuda', torch.cuda.is_available())"
-echo "bootstrap done. sync outputs with: aws s3 sync ~/sonovision/outputs s3://$BUCKET/outputs"
+echo "bootstrap done. push a finished run with: sonovision-sync push outputs/<run> --tier checkpoints"
