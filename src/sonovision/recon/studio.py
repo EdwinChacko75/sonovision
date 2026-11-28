@@ -17,7 +17,7 @@ from sonovision.data.types import Sweep, VolumeGrid
 from sonovision.eval.protocols import split_withheld
 from sonovision.recon.base import IntegrationStatus, MethodInfo, ReconstructionResult, Reconstructor
 from sonovision.recon.compounding import CompoundingReconstructor
-from sonovision.recon.digest import sweep_digest
+from sonovision.recon.digest import file_sha256, plain, sweep_digest
 from sonovision.recon.studio_core import SOURCE_HASHES, SOURCE_REVISION, SOURCE_URL
 from sonovision.training.percase import fit_per_case
 from sonovision.training.recon_module import ReconstructionDataModule, StudioModule
@@ -59,6 +59,18 @@ class StudioReconstructor(Reconstructor):
         self.validation_seed, self.seed = validation_seed, seed
         self.checkpoint_path, self.resume_from = checkpoint_path, resume_from
         self.device, self.diagnostics = device, diagnostics
+
+    def cache_params(self) -> dict[str, Any] | None:
+        # A fresh fit is the measured, stochastic O4 cost and is never reused; a render from a saved
+        # checkpoint is reproducible and worth keeping as a volume-only cache entry.
+        if self.checkpoint_path is None:
+            return None
+        return {
+            "checkpoint_sha256": file_sha256(self.checkpoint_path),
+            "grid_spacing_xyz": list(self.grid_spacing_xyz),
+            "grid_margin_mm": self.grid_margin_mm,
+            "model": plain(self.model),
+        }
 
     def _partition(self, sweep: Sweep) -> tuple[Sweep, Sweep]:
         training, validation = split_withheld(sweep, self.validation_fraction, self.validation_seed)

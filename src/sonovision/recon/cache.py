@@ -8,6 +8,12 @@ the requested grid. Any drift produces a miss and a recompute, never a wrong hit
 whole :class:`ReconstructionResult` except a plane renderer, so a hit reproduces the original
 result bit for bit, including its original ``fit_seconds``.
 
+Methods that render planes from a model (the neural reconstructors scored from a checkpoint) are
+cached as **volume-only** entries: the exported volume, poses and extras, without the renderer.
+Such an entry is served only to callers that ask for ``volume_only`` (segmentation training,
+figures); an evaluation keeps rendering its withheld planes from the model, so its metrics never
+change because an entry exists.
+
 Cached volumes are derived from the dataset they came from and carry its licence: TRUSTED-derived
 entries stay under ``data/`` and the team's private bucket, never in Git.
 """
@@ -59,6 +65,8 @@ class CacheRecord:
     path: str
     created_at: str | None
     created_by: dict[str, Any]
+    render_mode: str = "volume"
+    """``"volume"`` entries reproduce the result; ``"model"`` entries hold only the exported volume."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -67,6 +75,7 @@ class CacheRecord:
             "path": self.path,
             "created_at": self.created_at,
             "created_by": self.created_by,
+            "render_mode": self.render_mode,
         }
 
 
@@ -250,7 +259,12 @@ class ReconstructionCache:
             pose_source=record["pose_source"],
             extras=extras,
         )
-        return result, CacheRecord(True, key.key, str(path), record.get("created_at"), dict(record["created_by"]))
+        render_mode = str(record.get("render_mode", "volume"))
+        if render_mode not in ("volume", "model"):
+            raise CacheError(f"unknown render_mode {render_mode!r}")
+        return result, CacheRecord(
+            True, key.key, str(path), record.get("created_at"), dict(record["created_by"]), render_mode
+        )
 
     def store(
         self,
@@ -261,9 +275,10 @@ class ReconstructionCache:
         *,
         created_by_extra: Mapping[str, Any] | None = None,
     ) -> CacheRecord:
-        """Persist ``result`` under ``key``; refuses results the cache could not restore losslessly."""
-        if result.plane_renderer is not None:
-            raise CacheError("results with a plane renderer cannot be cached")
+        """Persist ``result`` under ``key``.
+
+        A result with a plane renderer is stored as a volume-only (``render_mode: model``) entry.
+        """
         if result.volume.kind != "intensity":
             raise CacheError("only intensity reconstructions are cached")
         scalars, arrays = _split_extras(result.extras)
@@ -284,6 +299,7 @@ class ReconstructionCache:
             "volume_kind": result.volume.kind,
             "volume_metadata": result.volume.metadata,
             "pose_source": result.pose_source,
+            "render_mode": result.render_mode,
             "fit_seconds": float(result.fit_seconds),
             "scalar_extras": scalars,
             "array_extras": {name: {"dtype": str(a.dtype), "shape": list(a.shape)} for name, a in arrays.items()},
@@ -295,7 +311,7 @@ class ReconstructionCache:
         payload.update({f"extra__{name}": array for name, array in arrays.items()})
         _atomic_write(path, lambda stream: np.savez_compressed(stream, **payload))  # type: ignore[arg-type]
         _atomic_write(_sidecar(path), lambda stream: stream.write(sidecar_text.encode("utf-8")))
-        return CacheRecord(False, key.key, str(path), created_at, created_by)
+        return CacheRecord(False, key.key, str(path), created_at, created_by, result.render_mode)
 
 
 def reconstruct(
@@ -304,25 +320,32 @@ def reconstruct(
     grid: VolumeGrid | None = None,
     *,
     cache: ReconstructionCache | None = None,
+    volume_only: bool = False,
 ) -> tuple[ReconstructionResult, CacheRecord | None]:
     """``reconstructor.fit(sweep, grid)`` through ``cache`` when the method is cacheable.
 
-    Returns the result and what the cache did (``None`` when no cache applies). A failed write is
-    logged and never fails the reconstruction.
+    Returns the result and what the cache did (``None`` when no cache applies). Entries of
+    model-rendering methods hold only the volume; they are served when ``volume_only`` is set and
+    skipped otherwise (the method then renders from its model again, as evaluation requires).
+    A failed write is logged and never fails the reconstruction.
     """
     key = None if cache is None else cache_key(reconstructor, sweep, grid)
     if cache is None or key is None:
         return reconstructor.fit(sweep, grid), None
+    existing = False
     if cache.readable:
         loaded = cache.load(reconstructor, sweep, grid, key)
         if loaded is not None:
-            return loaded
+            if volume_only or loaded[1].render_mode == "volume":
+                return loaded
+            existing = True
+            LOGGER.info("cache entry %s holds only the exported volume; rendering from the model", loaded[1].path)
     result = reconstructor.fit(sweep, grid)
     path = str(cache.entry_path(reconstructor, sweep, key))
-    if not cache.writable:
-        return result, CacheRecord(False, key.key, path, None, {})
+    if not cache.writable or existing:
+        return result, CacheRecord(False, key.key, path, None, {}, result.render_mode)
     try:
         return result, cache.store(reconstructor, sweep, key, result)
     except (CacheError, OSError) as exc:
         LOGGER.warning("could not write reconstruction cache entry %s: %s", path, exc)
-        return result, CacheRecord(False, key.key, path, None, {"error": str(exc)})
+        return result, CacheRecord(False, key.key, path, None, {"error": str(exc)}, result.render_mode)

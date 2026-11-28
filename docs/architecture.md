@@ -77,8 +77,11 @@ reconstructor parameter, the content digest of the modelling sweep (images, pose
 subject, frame and sweep IDs, so an evaluation's fitting subset and a training run's full sweep
 never share an entry) and the requested grid. A hit restores the complete result (volume, poses,
 coverage arrays, scalar extras and the original `fit_seconds`) bit for bit; anything that differs
-is a miss and a recompute. Only methods that declare `cache_params()` are cached (compounding);
-neural methods reuse fits through `recon.checkpoint_path` instead. Every report records the entry
+is a miss and a recompute. Compounding entries reproduce the whole result. Neural methods are
+cached only when rendered from a checkpoint (`recon.checkpoint_path`; key: checkpoint SHA-256,
+model and export options), as volume-only entries served to volume consumers (segmentation
+training, figures) and never to evaluation, which keeps rendering its withheld planes from the
+model. Every report records the entry
 it read or wrote under `metadata.reconstruction_cache` (key, path, creation time, and the
 experiment, run directory, Git commit and package versions that produced it). Cached volumes are
 derived data under the source dataset's licence and never enter Git.

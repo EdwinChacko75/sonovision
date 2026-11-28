@@ -188,7 +188,7 @@ class SegmentationDataModule(pl.LightningDataModule):
                     "dataset": self.dataset.name,
                 },
             )
-            reconstruction, record = reconstruct(self.reconstructor, sweep, cache=self.cache)
+            reconstruction, record = reconstruct(self.reconstructor, sweep, cache=self.cache, volume_only=True)
             target, valid = resample_reference(case.reference_label_volume, reconstruction.volume.grid)
             if not valid.any():
                 raise ValueError(f"Subject {subject_id} has no reference label overlap with reconstructed grid")

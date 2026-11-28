@@ -96,6 +96,21 @@ def test_neural_reconstruction_hydra_fit_and_checkpoint_inference(tmp_path, expe
         return {m["name"]: m["value"] for m in r["metrics"] if m["category"] != "runtime"}
 
     assert values(again) == values(report)
+    # The checkpoint render is cached as a volume-only entry; evaluation never takes it as a hit.
+    method = again["method"]
+    entries = sorted((tmp_path / "cache" / "reconstructions" / method).glob("*.npz.json"))
+    assert len(entries) == 1
+    sidecar = json.loads(entries[0].read_text())
+    assert sidecar["render_mode"] == "model"
+    assert sidecar["key_payload"]["params"]["checkpoint_sha256"] == reconstruction["extras"]["checkpoint_sha256"]
+    assert again["metadata"]["reconstruction_cache"]["hit"] is False
+    assert report["metadata"]["reconstruction_cache"] is None  # the fresh fit is never cached
+    third = tmp_path / "inference-again"
+    cli("reconstruct", *arguments, f"recon.checkpoint_path={checkpoint}", f"hydra.run.dir={third}")
+    once_more = json.loads((third / subject / "metrics.json").read_text())
+    assert once_more["metadata"]["reconstruction_cache"]["hit"] is False
+    assert once_more["metadata"]["reconstruction"]["render_mode"] == "model"
+    assert values(once_more) == values(report)
 
 
 def test_split_all_runs_every_subject_and_unknown_split_is_rejected(tmp_path):

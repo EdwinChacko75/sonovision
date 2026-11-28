@@ -16,7 +16,7 @@ from sonovision.data.types import Sweep, Volume, VolumeGrid
 from sonovision.eval.protocols import split_withheld
 from sonovision.geometry.transforms import sweep_bounds_world
 from sonovision.recon.base import IntegrationStatus, MethodInfo, ReconstructionResult, Reconstructor
-from sonovision.recon.digest import sweep_digest
+from sonovision.recon.digest import file_sha256, plain, sweep_digest
 from sonovision.recon.implicitvol_core import SOURCE_HASHES, SOURCE_REVISION, SOURCE_URL
 from sonovision.training.implicitvol_module import ImplicitVolModule
 from sonovision.training.percase import fit_per_case
@@ -73,6 +73,18 @@ class ImplicitVolReconstructor(Reconstructor):
         self.validation_seed, self.seed = validation_seed, seed
         self.checkpoint_path, self.resume_from = checkpoint_path, resume_from
         self.device = device
+
+    def cache_params(self) -> dict[str, Any] | None:
+        # A fresh fit is the measured, stochastic O4 cost and is never reused; a render from a saved
+        # checkpoint is reproducible and worth keeping as a volume-only cache entry.
+        if self.checkpoint_path is None:
+            return None
+        return {
+            "checkpoint_sha256": file_sha256(self.checkpoint_path),
+            "grid_spacing_xyz": list(self.grid_spacing_xyz),
+            "grid_margin_mm": self.grid_margin_mm,
+            "model": plain(self.model),
+        }
 
     @property
     def supports_pose_estimation(self) -> bool:

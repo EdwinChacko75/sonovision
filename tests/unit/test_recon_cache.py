@@ -213,16 +213,60 @@ def test_store_is_atomic_and_leaves_no_tmp(tiny_case, tmp_path, monkeypatch, cap
     assert _entry_files(cache) == []
 
 
-def test_store_refuses_results_with_renderers_or_callable_extras(tiny_case, tmp_path):
+class ModelRendered(RecordingCompounding):
+    """A cacheable method whose result carries a plane renderer (like a checkpoint-rendered neural method)."""
+
+    def cache_params(self):
+        return {**super().cache_params(), "checkpoint_sha256": "abc"}
+
+    def _fit(self, sweep, grid):
+        result = super()._fit(sweep, grid)
+        return replace(
+            result,
+            plane_renderer=lambda pose, shape, spacing: replace(result, plane_renderer=None).render_plane(
+                pose, shape, spacing
+            ),
+            extras={**result.extras, "checkpoint_sha256": "abc"},
+        )
+
+
+def test_model_rendered_entries_serve_volume_only_consumers(tiny_case, tmp_path, caplog):
+    sweep = _sweep(tiny_case)
+    cache = ReconstructionCache(tmp_path / "cache")
+    recon = ModelRendered(**COARSE)
+    first, written = reconstruct(recon, sweep, cache=cache)
+    assert recon.fits == 1 and first.render_mode == "model"
+    assert written is not None and written.hit is False and written.render_mode == "model"
+    _, sidecar = _entry_files(cache)
+    assert json.loads(sidecar.read_text())["render_mode"] == "model"
+    # An evaluation (volume_only=False) never takes a volume-only entry: it renders from the model again,
+    # and does not rewrite the entry it skipped.
+    with caplog.at_level(logging.INFO, logger="sonovision.recon.cache"):
+        again, skipped = reconstruct(recon, sweep, cache=cache)
+    assert recon.fits == 2 and again.render_mode == "model"
+    assert skipped is not None and skipped.hit is False and skipped.render_mode == "model"
+    assert "holds only the exported volume" in caplog.text
+    assert json.loads(sidecar.read_text())["created_at"] == written.created_at
+    # A volume consumer (training) gets the stored volume without a refit.
+    volume, served = reconstruct(recon, sweep, cache=cache, volume_only=True)
+    assert recon.fits == 2 and served is not None and served.hit is True and served.render_mode == "model"
+    assert volume.render_mode == "volume"
+    assert np.array_equal(volume.volume.array, first.volume.array)
+    assert volume.extras["checkpoint_sha256"] == "abc"
+    # Compounding entries reproduce the whole result and are served either way.
+    plain_recon = RecordingCompounding(**COARSE)
+    reconstruct(plain_recon, sweep, cache=cache)
+    _, record = reconstruct(plain_recon, sweep, cache=cache)
+    assert plain_recon.fits == 1 and record is not None and record.hit is True and record.render_mode == "volume"
+
+
+def test_store_refuses_callable_extras_and_unsafe_subjects(tiny_case, tmp_path):
     sweep = _sweep(tiny_case)
     cache = ReconstructionCache(tmp_path / "cache")
     recon = _recon()
     key = cache_key(recon, sweep)
     assert key is not None
     result = recon.fit(sweep)
-    with_renderer = replace(result, plane_renderer=lambda pose, shape, spacing: np.zeros(shape, np.float32))
-    with pytest.raises(CacheError, match="plane renderer"):
-        cache.store(recon, sweep, key, with_renderer)
     with_callable = replace(result, extras={**result.extras, "nearest_distance_mm": lambda p: 0.0})
     with pytest.raises(CacheError, match="cannot be cached"):
         cache.store(recon, sweep, key, with_callable)
