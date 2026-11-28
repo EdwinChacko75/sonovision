@@ -17,19 +17,10 @@ from sonovision.data.types import Sweep, VolumeGrid
 from sonovision.eval.protocols import split_withheld
 from sonovision.recon.base import IntegrationStatus, MethodInfo, ReconstructionResult, Reconstructor
 from sonovision.recon.compounding import CompoundingReconstructor
+from sonovision.recon.digest import sweep_digest
 from sonovision.recon.studio_core import SOURCE_HASHES, SOURCE_REVISION, SOURCE_URL
 from sonovision.training.percase import fit_per_case
 from sonovision.training.recon_module import ReconstructionDataModule, StudioModule
-
-
-def sweep_digest(sweep: Sweep) -> str:
-    """Bind a checkpoint to exact input arrays, geometry and IDs (not reference metadata)."""
-    result = hashlib.sha256()
-    for array in (sweep.images, sweep.poses, np.asarray(sweep.spacing_rc)):
-        result.update(str((array.shape, array.dtype)).encode())
-        result.update(np.ascontiguousarray(array).tobytes())
-    result.update(repr((sweep.subject_id, sweep.frame_ids, sweep.sweep_ids)).encode())
-    return result.hexdigest()
 
 
 class StudioReconstructor(Reconstructor):

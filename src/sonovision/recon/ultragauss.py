@@ -16,8 +16,8 @@ from sonovision.data.types import Sweep, Volume, VolumeGrid
 from sonovision.eval.protocols import split_withheld
 from sonovision.geometry.transforms import sweep_bounds_world
 from sonovision.recon.base import IntegrationStatus, MethodInfo, ReconstructionResult, Reconstructor
+from sonovision.recon.digest import sweep_digest
 from sonovision.recon.implicitvol import coordinate_frame
-from sonovision.recon.studio import sweep_digest
 from sonovision.recon.ultragauss_core import PAPER_CITATION, PAPER_URL, SOURCE_REVISION
 from sonovision.training.percase import fit_per_case
 from sonovision.training.recon_module import ReconstructionDataModule
