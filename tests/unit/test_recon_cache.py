@@ -55,6 +55,7 @@ def test_key_changes_with_params_revision_frames_subject_context_and_grid(tiny_c
     assert cache_key(_recon(kernel_radius_mm=2.5), sweep).key != base.key
     assert cache_key(_recon(chunk_size=7), sweep).key != base.key
     assert cache_key(_recon(grid_margin_mm=2.0), sweep).key != base.key
+    assert cache_key(_recon(grid_spacing_cap_mm=0.5), sweep).key != base.key  # changes default_grid
     images = sweep.images.copy()
     images[0, 0, 0] = 1.0 - images[0, 0, 0]
     assert cache_key(_recon(), replace(sweep, images=images)).key != base.key

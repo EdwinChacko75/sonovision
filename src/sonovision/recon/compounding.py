@@ -93,6 +93,7 @@ class CompoundingReconstructor(Reconstructor):
         # must be part of the key even though the result is the same to tolerance.
         return {
             "grid_spacing_xyz": list(self.grid_spacing_xyz),
+            "grid_spacing_cap_mm": self.grid_spacing_cap_mm,
             "grid_margin_mm": self.grid_margin_mm,
             "method": self.method,
             "kernel_radius_mm": self.kernel_radius_mm,
