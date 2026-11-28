@@ -202,7 +202,8 @@ def gap_diagnostics(
     if np.ptp(flat) == 0:
         reason = "rendered planes are constant; no brightness fit possible"
         for name in ("oracle_gain_a", "oracle_gain_b", "oracle_gain_psnr", "oracle_gain_ssim"):
-            metrics.append(MetricValue.undefined(f"{prefix}{name}", reason, category="image_similarity"))
+            unit = "dB" if name.endswith("psnr") else ""
+            metrics.append(MetricValue.undefined(f"{prefix}{name}", reason, unit, "image_similarity"))
         return metrics
     a, b = np.polyfit(flat, truth.ravel().astype(np.float64), 1)
     corrected = np.clip(a * rendered + b, 0, 1)

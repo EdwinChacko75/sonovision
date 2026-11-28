@@ -43,7 +43,7 @@ def segthy_root(tmp_path):
         (root / source / "US").mkdir(parents=True)
         (root / source / "US_thyroid_label").mkdir(parents=True)
         for n, case in enumerate(cases):
-            affine = np.diag([0.5, 0.5, 0.5, 1.0])
+            affine = np.diag([-0.5, -0.5, 0.5, 1.0])  # flipped x/y like the real release
             affine[:3, 3] = (3.0 + n, -7.0, 2.0)
             nib.save(_volume(rng, shape, affine), root / source / "US" / f"{case}_US.nii.gz")
             label_name = module.LABEL_TYPOS.get(case, case)
@@ -111,10 +111,10 @@ def test_axis_aligned_sweeps_match_bench_loader(segthy_root, monkeypatch):
         assert ours.sweep_ids == his.sweep_ids
         np.testing.assert_allclose(ours.images, his.images, atol=1e-6)
         np.testing.assert_array_equal(ours.masks, his.masks)
-        np.testing.assert_allclose(ours.poses[:, :3, :3], his.poses[:, :3, :3], atol=1e-12)
-        # bench ignores the NIfTI origin (world = index * spacing); ours keeps it: a constant offset.
-        offsets = ours.poses[:, :3, 3] - his.poses[:, :3, 3]
-        np.testing.assert_allclose(offsets, np.broadcast_to(offsets[0], offsets.shape), atol=1e-9)
+        np.testing.assert_allclose(ours.poses, his.poses, atol=1e-12)  # index world: identical coordinates
+        affine_world = _dataset(segthy_root, source=source, downsample=ds, world="affine").load(case).sweep
+        np.testing.assert_allclose(affine_world.images, his.images, atol=1e-6)
+        assert np.abs(affine_world.poses[:, :3, 3] - his.poses[:, :3, 3]).max() > 0
         np.testing.assert_array_equal(ours.labels and sorted(ours.labels), sorted(his_labels.labels))
 
 

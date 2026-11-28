@@ -28,6 +28,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
+import nibabel as nib
 import numpy as np
 
 from sonovision.data.datasets.base import SweepCase, SweepDataset
@@ -77,6 +78,7 @@ class SegThyDataset(SweepDataset):
         frame: Mapping[str, Any] | FrameSpec | None = None,
         layout: Layout = "axis_aligned",
         intensity_divisor: float | None = INTENSITY_MAX,
+        world: Literal["index", "affine"] = "index",
         subjects: Sequence[str] | None = None,
         cache_dir: str | Path | None = None,
     ) -> None:
@@ -91,6 +93,11 @@ class SegThyDataset(SweepDataset):
             raise ValueError("layout must be 'axis_aligned' or 'trajectories'")
         if intensity_divisor is not None and (not np.isfinite(intensity_divisor) or intensity_divisor <= 0):
             raise ValueError("intensity_divisor must be positive or null (stored dtype maximum)")
+        if world not in ("index", "affine"):
+            raise ValueError(
+                "world must be 'index' (bench: voxel index x spacing, flips and origin ignored) or 'affine'"
+            )
+        self.world = world
         self.source, self.downsample, self.frame_step_mm, self.layout = source, downsample, float(frame_step_mm), layout
         self.intensity_divisor = None if intensity_divisor is None else float(intensity_divisor)
         if layout == "axis_aligned":
@@ -171,7 +178,7 @@ class SegThyDataset(SweepDataset):
         if self.cache_dir is None:
             return None
         divisor = "dtype" if self.intensity_divisor is None else f"{self.intensity_divisor:g}"
-        return self.cache_dir / f"{case}_{self.source}_ds{self.downsample}_div{divisor}.npz"
+        return self.cache_dir / f"{case}_{self.source}_ds{self.downsample}_div{divisor}_v2.npz"
 
     def _volumes(self, case: str) -> tuple[Volume, Volume]:
         """Downsampled intensity and the label volume sampled on its grid, from the NPZ cache when present."""
@@ -181,14 +188,15 @@ class SegThyDataset(SweepDataset):
         cache = self._cache_path(case)
         if cache is not None and cache.is_file():
             with np.load(cache, allow_pickle=False) as record:
-                if record["source_sizes"].tolist() == sizes and int(record["schema"]) == 1:
-                    grid = Volume(record["intensity"], _grid_from_record(record)).grid
+                if record["source_sizes"].tolist() == sizes and int(record["schema"]) == 2:
+                    grid = self._grid(_grid_from_record(record))
                     meta = {"source": str(image_path), "downsample": self.downsample, "cache": str(cache)}
                     return (
                         Volume(record["intensity"], grid, kind="intensity", metadata=meta),
                         Volume(record["labels"], grid, kind="label", labels=dict(LABELS), metadata=meta),
                     )
         raw, grid = _read_nifti(image_path, "intensity")
+        image_affine = _affine(image_path)
         if not np.issubdtype(raw.dtype, np.integer):
             raise SweepValidationError("SegThy ultrasound volumes are stored as integers")
         divisor = float(np.iinfo(raw.dtype).max) if self.intensity_divisor is None else self.intensity_divisor
@@ -202,16 +210,18 @@ class SegThyDataset(SweepDataset):
         intensity = Volume(
             np.clip(intensity.array, 0, 1), intensity.grid, kind="intensity", metadata=intensity.metadata
         )
-        raw_labels, label_grid = _read_nifti(label_path, "label")
+        raw_labels, _ = _read_nifti(label_path, "label")
+        label_affine = _affine(label_path)
         merged = np.rint(raw_labels).astype(np.int64)
         for stored, class_id in LABEL_VALUE_MERGE.items():
             merged[merged == stored] = class_id
         unknown = set(np.unique(merged).tolist()) - set(LABELS) - {0}
         if unknown:
             raise SweepValidationError(f"SegThy label {label_path.name} holds unmapped values {sorted(unknown)}")
-        full_labels = Volume(merged.astype(np.uint8).transpose(2, 1, 0).copy(), label_grid, kind="label", labels=LABELS)
         labels = Volume(
-            _labels_at_voxel_centres(full_labels, intensity.grid),
+            _labels_at_block_centres(
+                merged.astype(np.uint8), label_affine, image_affine, intensity.shape_zyx[::-1], self.downsample
+            ),
             intensity.grid,
             kind="label",
             labels=dict(LABELS),
@@ -223,7 +233,7 @@ class SegThyDataset(SweepDataset):
             g = intensity.grid
             np.savez(
                 tmp,
-                schema=np.int64(1),
+                schema=np.int64(2),
                 source_sizes=np.asarray(sizes, dtype=np.int64),
                 shape_zyx=np.asarray(g.shape_zyx, dtype=np.int64),
                 spacing_xyz=np.asarray(g.spacing_xyz, dtype=np.float64),
@@ -233,7 +243,23 @@ class SegThyDataset(SweepDataset):
                 labels=labels.array.astype(np.uint8),
             )
             tmp.replace(cache)
-        return intensity, labels
+        grid = self._grid(intensity.grid)
+        return (
+            Volume(intensity.array, grid, kind="intensity", metadata=intensity.metadata),
+            Volume(labels.array, grid, kind="label", labels=dict(LABELS), metadata=labels.metadata),
+        )
+
+    def _grid(self, affine_grid: VolumeGrid) -> VolumeGrid:
+        """The working grid: bench's index world (voxel index x spacing, origin 0, no flips) or the NIfTI affine's.
+
+        The frames and both reference volumes share whichever world is chosen, so metrics are
+        unaffected; the choice matters for bit-level parity with bench, whose nearest-neighbour ties
+        between equidistant frames resolve by coordinate values.
+        """
+        if self.world == "affine":
+            return affine_grid
+        s = float(affine_grid.spacing_xyz[0])
+        return VolumeGrid(affine_grid.shape_zyx, (s, s, s))
 
     # ------------------------------------------------------------------ reslicing
     def _axis_aligned(self, case: str, intensity: Volume, labels: Volume, provenance: dict[str, Any]) -> Sweep:
@@ -332,22 +358,33 @@ class SegThyDataset(SweepDataset):
         )
 
 
-def _labels_at_voxel_centres(labels: Volume, grid: VolumeGrid) -> np.ndarray:
-    """Nearest label at the centre of every ``grid`` voxel, through both affines (bench ``labels_on_image_grid``).
+def _affine(path: Path) -> np.ndarray:
+    image = nib.load(str(path))
+    if not isinstance(image, nib.Nifti1Image):
+        raise SweepValidationError(f"Expected a NIfTI-1 image at {path}")
+    return np.asarray(image.affine, dtype=np.float64)
+
+
+def _labels_at_block_centres(
+    labels_xyz: np.ndarray, label_affine: np.ndarray, image_affine: np.ndarray, small_xyz: tuple[int, int, int], f: int
+) -> np.ndarray:
+    """Nearest label at the centre of every downsampled image voxel, bench ``labels_on_image_grid`` arithmetic.
 
     network_results labels are stored rotated and cropped relative to their images, so image voxel
-    -> world mm -> label voxel -> ``np.rint`` -> label value, 0 outside the label volume. The rounding
-    is bench's (round half to even), kept so the masks match its results voxel for voxel.
+    (full-resolution units ``i * f + (f - 1) / 2``) -> world mm through the image affine -> label
+    voxel through the inverse label affine -> ``np.rint`` -> label value, 0 outside the label volume.
+    The exact operation order and rounding are kept so masks match bench voxel for voxel.
     """
-    nz, ny, nx = grid.shape_zyx
-    k, j, i = np.meshgrid(np.arange(nz), np.arange(ny), np.arange(nx), indexing="ij")
-    world = grid.index_to_world(np.stack([i, j, k], -1).reshape(-1, 3))
-    index = np.rint(labels.grid.world_to_index(world)).astype(np.int64)
-    inside = np.all((index >= 0) & (index < np.asarray(labels.grid.shape_xyz)), axis=1)
+    nx, ny, nz = small_xyz
+    i, j, k = np.meshgrid(np.arange(nx), np.arange(ny), np.arange(nz), indexing="ij")
+    centres = np.stack([i, j, k], -1).reshape(-1, 3) * f + (f - 1) / 2
+    world = centres @ image_affine[:3, :3].T + image_affine[:3, 3]
+    index = np.rint((world - label_affine[:3, 3]) @ np.linalg.inv(label_affine[:3, :3]).T).astype(np.int64)
+    inside = np.all((index >= 0) & (index < np.asarray(labels_xyz.shape)), axis=1)
     out = np.zeros(len(index), dtype=np.uint8)
     picked = index[inside]
-    out[inside] = labels.array[picked[:, 2], picked[:, 1], picked[:, 0]]
-    return out.reshape(nz, ny, nx)
+    out[inside] = labels_xyz[picked[:, 0], picked[:, 1], picked[:, 2]]
+    return out.reshape(nx, ny, nz).transpose(2, 1, 0).copy()
 
 
 def _grid_from_record(record: Any) -> VolumeGrid:

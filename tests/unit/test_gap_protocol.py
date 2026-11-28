@@ -110,6 +110,15 @@ def test_gap_diagnostics_match_bench_evidence_label_transfer_fov_psnr_and_oracle
     assert ours["withheld_oracle_gain_ssim"] == pytest.approx(gain["oracle_gain_ssim"], abs=1e-6)
 
 
+def test_undefined_oracle_gain_keeps_units_for_aggregation():
+    sweep = _sweep()
+    fit, held = split_block(sweep, test_start=12, test_len=6, buffer=4, n_train=18)
+    result = _fake_result(fit, lambda pose: np.zeros(held.frame_shape_hw, np.float32))
+    by_name = {m.name: m for m in gap_diagnostics(result, held, fit)}
+    assert not by_name["withheld_oracle_gain_psnr"].defined
+    assert by_name["withheld_oracle_gain_psnr"].unit == "dB" and by_name["withheld_oracle_gain_ssim"].unit == ""
+
+
 def test_pipeline_runs_block_protocol_with_gap_diagnostics(tiny_case, tmp_path):
     from sonovision.data.datasets.base import SweepCase
 

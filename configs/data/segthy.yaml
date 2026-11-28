@@ -11,5 +11,7 @@ layout: axis_aligned           # axis_aligned (bench) | trajectories (TRUSTED-st
 sweeps: [sagittal, transverse] # axis_aligned names; bench "segthy" mode fitted the sagittal sweep only
 frame: {shape_hw: [128, 128], spacing_rc: [0.48, 0.48], probe_offset_mm: 2.0}   # trajectories layout only
 intensity_divisor: 247.0       # stored uint8 maximum; null = divide by the dtype maximum (255) like other adapters
+world: index                   # index = bench (voxel index x spacing, NIfTI flips/origin ignored; needed for identical
+                               # nearest-neighbour tie-breaks) | affine = the NIfTI world
 subjects: null
 cache_dir: ${paths.cache_dir}/segthy
