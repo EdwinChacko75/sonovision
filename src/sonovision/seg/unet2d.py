@@ -25,10 +25,18 @@ SIZE = 128
 
 
 def pad_frames(frames: np.ndarray, size: int = SIZE) -> np.ndarray:
-    """Zero-pad (or crop) a stack of frames ``[n, h, w]`` to ``[n, size, size]``, top-left aligned."""
+    """Zero-pad a stack of frames ``[n, h, w]`` to ``[n, size, size]``, top-left aligned.
+
+    Frames larger than ``size`` are rejected rather than cropped, so a different downsampling
+    cannot silently drop thyroid pixels from the labels and the volumes derived from them.
+    """
+    if size % 8:
+        raise ValueError("size must be a multiple of 8 (four pooling levels)")
+    h, w = frames.shape[1], frames.shape[2]
+    if h > size or w > size:
+        raise ValueError(f"frames of {h} x {w} px exceed the {size} px window; pass a larger --size")
     out = np.zeros((len(frames), size, size), dtype=frames.dtype)
-    h, w = min(frames.shape[1], size), min(frames.shape[2], size)
-    out[:, :h, :w] = frames[:, :h, :w]
+    out[:, :h, :w] = frames
     return out
 
 

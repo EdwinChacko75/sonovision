@@ -84,8 +84,8 @@ class IDWReconstructor(Reconstructor):
     ) -> None:
         super().__init__(grid_spacing_xyz=grid_spacing_xyz, grid_margin_mm=grid_margin_mm)
         self.k = positive_int("k", k)
-        if not isinstance(workers, int) or isinstance(workers, bool) or workers == 0:
-            raise ValueError(f"workers must be a non-zero integer (-1 uses every core), got {workers!r}")
+        if not isinstance(workers, int) or isinstance(workers, bool) or (workers < 1 and workers != -1):
+            raise ValueError(f"workers must be a positive integer or -1 (every core), got {workers!r}")
         self.workers = workers
         if self.k == 1:
             self.info = replace(self.info, name="nearest")

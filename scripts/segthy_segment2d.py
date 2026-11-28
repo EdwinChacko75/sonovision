@@ -40,7 +40,7 @@ import torch
 from sonovision.data.datasets.segthy import SegThyDataset
 from sonovision.data.types import Sweep
 from sonovision.eval.volumetry import rebuild_stack
-from sonovision.seg.unet2d import UNet, dice, loss_fn, otsu, pad_frames, predict
+from sonovision.seg.unet2d import SIZE, UNet, dice, loss_fn, otsu, pad_frames, predict
 from sonovision.utils.env import collect_environment_info
 
 REPO = Path(__file__).resolve().parents[1]
@@ -62,6 +62,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     ap.add_argument("--cache-dir", default=None, help="NPZ cache of the downsampled volumes (SegThyDataset cache_dir)")
     ap.add_argument("--downsample", type=int, default=4, help="volume downsampling before reslicing (4 -> 0.48 mm)")
+    ap.add_argument(
+        "--size",
+        type=int,
+        default=SIZE,
+        help="square frame window in px (multiple of 8); frames larger than this are rejected, never cropped",
+    )
     ap.add_argument("--val-volunteers", default=VAL_VOLUNTEERS, help="training volunteers held out for validation")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument(
@@ -73,11 +79,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 # ----------------------------------------------------------------------------- data
+FRAME_SIZE = SIZE  # set from --size in main()
+
+
 def frames_of(dataset: SegThyDataset, case: str) -> tuple[np.ndarray, np.ndarray, Sweep]:
-    """Images and thyroid masks (label 1) of one scan, padded, plus the sweep itself."""
+    """Images and thyroid masks (label 1) of one scan, padded to FRAME_SIZE, plus the sweep itself."""
     sweep = dataset.load(case).sweep
     assert sweep.masks is not None
-    return pad_frames(sweep.images), pad_frames((sweep.masks == 1).astype(np.uint8)), sweep
+    return pad_frames(sweep.images, FRAME_SIZE), pad_frames((sweep.masks == 1).astype(np.uint8), FRAME_SIZE), sweep
 
 
 class ScanStats:
@@ -138,6 +147,8 @@ def load_training_frames(
             tr_y.append(masks)
         if i % 20 == 0:
             print(f"  loaded {i + 1}/{len(train_cases)} training scans", flush=True)
+    if not tr_x:
+        raise SystemExit("every training scan belongs to a validation volunteer; nothing left to train on")
     train_x, train_y = np.concatenate(tr_x), np.concatenate(tr_y)
     if not va_x:  # tiny smoke runs may not include a validation volunteer
         va_x, va_y = [train_x[:64]], [train_y[:64]]
@@ -345,6 +356,8 @@ def main(argv: list[str] | None = None) -> None:
     device = torch.device(args.device)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    global FRAME_SIZE
+    FRAME_SIZE = int(args.size)
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     val_volunteers = {v.strip() for v in args.val_volunteers.split(",") if v.strip()}

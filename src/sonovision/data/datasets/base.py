@@ -111,7 +111,7 @@ def subject_level_split(
         n_train = 0 if fractions[0] == 0 else max(1, round(fractions[0] * n))
         n_val = 0 if fractions[1] == 0 else max(1, round(fractions[1] * n))
         if n_train + n_val >= n:
-            n_val = max(1, n - n_train - 1)
+            n_val = 0 if fractions[1] == 0 else max(1, n - n_train - 1)
             n_train = n - n_val - 1
         chosen = {"train": order[:n_train], "val": order[n_train : n_train + n_val], "test": order[n_train + n_val :]}
     split = {name: [subject for key in keys_ for subject in units[key]] for name, keys_ in chosen.items()}

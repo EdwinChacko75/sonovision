@@ -52,7 +52,14 @@ def main(argv: list[str] | None = None) -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     rows_path = out / "results.jsonl"
-    done = {json.loads(line)["case"] for line in rows_path.open()} if rows_path.exists() else set()
+    done: set[str] = set()
+    if rows_path.exists():
+        with rows_path.open() as stream:
+            for line in stream:
+                try:
+                    done.add(json.loads(line)["case"])
+                except (json.JSONDecodeError, KeyError):
+                    continue  # a truncated last line from an interrupted run is redone
     # Only the reference label volume is scored; the sagittal sweep is the one whose frames are thinned.
     dataset = SegThyDataset(
         args.root, source=args.source, downsample=args.downsample, sweeps=["sagittal"], cache_dir=args.cache_dir

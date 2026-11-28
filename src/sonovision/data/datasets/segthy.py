@@ -106,6 +106,11 @@ class SegThyDataset(SweepDataset):
                 raise ValueError(f"axis_aligned sweeps must be unique names from {AXIS_SWEEPS}")
             self.axis_sweeps, self.trajectories = names, []
         else:
+            if any(not isinstance(s, SweepSpec | Mapping) for s in sweeps):
+                raise ValueError(
+                    "trajectories layout needs sweep specifications (mappings with kind, n_frames, ...), "
+                    f"not axis names; got {list(sweeps)!r}"
+                )
             specs = [s if isinstance(s, SweepSpec) else SweepSpec(**_plain(s)) for s in sweeps]
             if not specs:
                 raise ValueError("trajectories layout needs at least one sweep specification")

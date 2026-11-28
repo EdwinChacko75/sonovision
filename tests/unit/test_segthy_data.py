@@ -147,3 +147,8 @@ def test_hydra_configs_compose(segthy_root, tmp_path):
             dataset = instantiate(cfg.data)
             assert dataset.source == ("network" if name.endswith("network") else "expert")
             assert dataset.downsample == 4 and dataset.layout == "axis_aligned"
+
+
+def test_trajectories_layout_rejects_axis_names(segthy_root):
+    with pytest.raises(ValueError, match="trajectories layout needs sweep specifications"):
+        _dataset(segthy_root, layout="trajectories", sweeps=["sagittal"])

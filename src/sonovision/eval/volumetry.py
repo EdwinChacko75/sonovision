@@ -64,6 +64,7 @@ def rebuild(mask: np.ndarray, step: int, mode: str) -> np.ndarray:
     if kept[-1] != nx - 1:
         kept = np.append(kept, nx - 1)
     out = np.zeros_like(mask)
+    out[kept] = mask[kept]  # a single kept frame (nx == 1) has no pair to interpolate from
     for a, b in pairwise(int(k) for k in kept):
         use_shape = mode == "shape" and bool(mask[a].any()) and bool(mask[b].any())
         if use_shape:

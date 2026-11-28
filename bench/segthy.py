@@ -118,9 +118,7 @@ def load_volumes(case: str, source: str = "expert", downsample: int = 4):
 
 def load_case(case: str, downsample: int = 4, frame_step_mm: float = 1.0, source: str = "expert"):
     """Returns (team Sweep with frames/poses/masks, team reference label Volume)."""
-    from bench.methods.team_compounding import _relax_rigidity_check
-
-    _relax_rigidity_check()
+    from bench.methods.team_compounding import relaxed_metadata
     from sonovision.data.types import Sweep, Volume, VolumeGrid
     from sonovision.geometry.transforms import resample_plane
 
@@ -157,6 +155,7 @@ def load_case(case: str, downsample: int = 4, frame_step_mm: float = 1.0, source
         images=np.clip(np.stack(images), 0, 1).astype(np.float32), poses=np.stack(poses),
         spacing_rc=(s, s), subject_id=case, masks=np.stack(masks), labels=dict(labels.labels),
         sweep_ids=ids, pose_source="simulated",
-        metadata={"dataset": "segthy_us", "label_source": source, "resliced_from_compounded_volume": True, "voxel_mm": s},
+        metadata={"dataset": "segthy_us", "label_source": source, "resliced_from_compounded_volume": True, "voxel_mm": s,
+                  **relaxed_metadata()},
     )
     return sweep, labels

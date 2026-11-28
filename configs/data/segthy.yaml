@@ -9,6 +9,9 @@ downsample: 4
 frame_step_mm: 1.0
 layout: axis_aligned           # axis_aligned (bench) | trajectories (TRUSTED-style sweep specs below)
 sweeps: [sagittal, transverse] # axis_aligned names; bench "segthy" mode fitted the sagittal sweep only
+# trajectories layout instead takes TRUSTED-style specs, e.g.
+#   layout: trajectories
+#   sweeps: [{kind: linear, n_frames: 60, extent_mm: 60.0, azimuth_deg: 0.0}, {kind: fan, n_frames: 30, angle_deg: 50.0}]
 frame: {shape_hw: [128, 128], spacing_rc: [0.48, 0.48], probe_offset_mm: 2.0}   # trajectories layout only
 intensity_divisor: 247.0       # stored uint8 maximum; null = divide by the dtype maximum (255) like other adapters
 world: index                   # index = bench (voxel index x spacing, NIfTI flips/origin ignored; needed for identical

@@ -297,3 +297,29 @@ def test_segment2d_script_end_to_end(segthy_root, tmp_path):
     assert sorted(p.name for p in out.glob("example_*.npz")) == [f"example_{c}.npz" for c in sorted(EXPERT)[:2]]
     with np.load(out / f"example_{sorted(EXPERT)[0]}.npz") as example:
         assert set(example) == {"image", "truth", "pred"} and example["pred"].shape == (128, 128)
+
+
+def test_second_round_guards():
+    import pytest as _pytest
+
+    from sonovision.data.datasets.base import subject_level_split
+    from sonovision.eval.volumetry import rebuild
+    from sonovision.recon.idw import IDWReconstructor
+    from sonovision.seg.unet2d import pad_frames
+
+    ids = [f"s{i}" for i in range(5)]
+    assert subject_level_split(ids, (1.0, 0.0, 0.0), seed=0)["val"] == []
+    assert subject_level_split(ids, (0.0, 0.0, 1.0), seed=0)["train"] == []
+    with _pytest.raises(ValueError, match="exceed"):
+        pad_frames(np.zeros((2, 200, 90), np.float32), 128)
+    with _pytest.raises(ValueError, match="multiple of 8"):
+        pad_frames(np.zeros((2, 20, 20), np.float32), 100)
+    assert pad_frames(np.ones((1, 20, 30), np.float32), 32).shape == (1, 32, 32)
+    for bad in (0, -2):
+        with _pytest.raises(ValueError):
+            IDWReconstructor(workers=bad)
+    IDWReconstructor(workers=-1)
+    single = np.zeros((1, 6, 6), bool)
+    single[0, 2:4, 2:4] = True
+    assert np.array_equal(rebuild(single, 3, "nearest"), single)
+    assert np.array_equal(rebuild(single, 3, "shape"), single)
