@@ -2,7 +2,7 @@
 # Tanish's E1 on real thyroid ultrasound (results/e1_segthy: 8 expert scans spread over the list;
 # results/e1_segthy_all: all 32): sagittal sweep only, 30 evenly spaced fitting frames, a withheld block of
 # 6 frames placed at 35 % and 65 % of the sweep, buffers 0,2,5,10 frames (1 mm apart), seeds 0,1,2 for the
-# learned methods. Compounding ran on a 0.48 mm grid there (min(1 mm, pixel size)), see recon override below.
+# learned methods. Compounding ran on a min(1 mm, pixel size) grid per scan (recon=compounding_* sets the cap).
 #   sonovision-evaluate +experiment=bench_e1_segthy -m withheld_block.test_frac=0.35,0.65 \
 #       withheld_block.buffer=0,2,5,10 recon=nearest,idw,compounding_gaussian,compounding_idw,fourier_mlp,hashgrid,gaussian_field
 # results/e6_scale_network is the same with data=segthy_network recon=nearest,idw seed=0 subjects=null split=all.

@@ -4,3 +4,4 @@ defaults:
   - _self_
 method: distance_weighted
 kernel_radius_mm: 1.5
+grid_spacing_cap_mm: 1.0   # bench rule: grid = min(1 mm, pixel size), so SegThy (0.48 / 0.44 mm) frames keep their pixel size

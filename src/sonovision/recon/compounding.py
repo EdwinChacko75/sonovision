@@ -17,7 +17,7 @@ import numpy as np
 from scipy.ndimage import convolve
 
 from sonovision.data.types import Sweep, Volume, VolumeGrid
-from sonovision.geometry.transforms import frame_pixel_centers_world
+from sonovision.geometry.transforms import frame_pixel_centers_world, grid_from_sweep
 from sonovision.recon.base import IntegrationStatus, MethodInfo, ReconstructionResult, Reconstructor
 
 CompoundingMethod = Literal["nearest", "distance_weighted", "gaussian"]
@@ -54,8 +54,15 @@ class CompoundingReconstructor(Reconstructor):
         gaussian_sigma_mm: float | None = None,
         distance_epsilon_mm: float = 1e-3,
         chunk_size: int = 65536,
+        grid_spacing_cap_mm: float | None = None,
     ) -> None:
+        """``grid_spacing_cap_mm`` (bench rule): grid = ``min(cap, pixel spacing)`` of each sweep, isotropic,
+        instead of the fixed ``grid_spacing_xyz``; the benchmark used 1 mm so 0.48 mm SegThy frames got a
+        0.48 mm grid and the 1.09 x 1.25 mm simulated frames kept 1 mm."""
         super().__init__(grid_spacing_xyz=grid_spacing_xyz, grid_margin_mm=grid_margin_mm)
+        if grid_spacing_cap_mm is not None and (not np.isfinite(grid_spacing_cap_mm) or grid_spacing_cap_mm <= 0):
+            raise ValueError("grid_spacing_cap_mm must be positive finite or null")
+        self.grid_spacing_cap_mm = None if grid_spacing_cap_mm is None else float(grid_spacing_cap_mm)
         if method not in ("nearest", "distance_weighted", "gaussian"):
             raise ValueError(f"unknown compounding method {method!r}")
         if not np.isfinite(kernel_radius_mm) or kernel_radius_mm <= 0:
@@ -145,6 +152,12 @@ class CompoundingReconstructor(Reconstructor):
             values[fill] = totals[fill] / counts[fill]
             support[fill] = True
         return values, support & ~coverage
+
+    def default_grid(self, sweep: Sweep) -> VolumeGrid:
+        if self.grid_spacing_cap_mm is None:
+            return super().default_grid(sweep)
+        spacing = min(self.grid_spacing_cap_mm, float(min(sweep.spacing_rc)))
+        return grid_from_sweep(sweep, (spacing, spacing, spacing), margin_mm=self.grid_margin_mm)
 
     def _fit(self, sweep: Sweep, grid: VolumeGrid) -> ReconstructionResult:
         sums = np.zeros(grid.n_voxels, dtype=np.float64)

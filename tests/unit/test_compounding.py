@@ -224,3 +224,16 @@ def test_hydra_instantiation_uses_existing_configuration():
 def test_invalid_parameters_rejected(kwargs):
     with pytest.raises(ValueError):
         CompoundingReconstructor(**kwargs)
+
+
+def test_grid_spacing_cap_follows_pixel_size(small_case):
+    sweep = small_case.sweep
+    capped = CompoundingReconstructor(grid_spacing_cap_mm=1.0).default_grid(sweep)
+    expected = min(1.0, float(min(sweep.spacing_rc)))
+    assert capped.spacing_xyz == pytest.approx((expected, expected, expected))
+    assert CompoundingReconstructor(grid_spacing_cap_mm=0.01).default_grid(sweep).spacing_xyz == pytest.approx(
+        (0.01,) * 3
+    )
+    assert CompoundingReconstructor().default_grid(sweep).spacing_xyz == (1.0, 1.0, 1.0)
+    with pytest.raises(ValueError):
+        CompoundingReconstructor(grid_spacing_cap_mm=0)
