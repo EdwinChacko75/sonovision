@@ -1,0 +1,6 @@
+# SegThy network_results: ~505 scans with the authors' network thyroid labels (bench E6 scale run and the
+# E8 2D U-Net training pool). Same reslice as data=segthy.
+defaults:
+  - segthy
+  - _self_
+source: network
