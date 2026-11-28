@@ -57,8 +57,10 @@ def bench_method(recon) -> str:
 def our_rows(root: Path) -> list[dict]:
     rows = []
     for config_path in sorted(root.rglob("config.yaml")):
+        if ".hydra" in config_path.parts:
+            continue  # Hydra's own copy keeps unresolved interpolations; the pipeline saves a resolved one
         job = config_path.parent
-        cfg = OmegaConf.to_container(OmegaConf.load(config_path), resolve=True)
+        cfg = OmegaConf.to_container(OmegaConf.load(config_path), resolve=False)
         assert isinstance(cfg, dict)
         method = bench_method(cfg["recon"])
         seed = None if method in DETERMINISTIC else int(cfg["seed"])

@@ -105,6 +105,9 @@ def run_case(
         metadata={
             "dataset": case.sweep.metadata.get("dataset"),
             "synthetic": case.sweep.metadata.get("synthetic", False),
+            # Validation parameter, not reference information: an adapter that admitted
+            # slightly non-orthonormal source poses must keep admitting them here.
+            **({"rigid_atol": fitting.metadata["rigid_atol"]} if "rigid_atol" in fitting.metadata else {}),
         },
     )
     reconstruction = reconstructor.fit(model_sweep)

@@ -1,0 +1,23 @@
+# Tanish's benchmark defaults (bench/run.py METHODS["hashgrid"], results/*): Instant-NGP style hash-grid field in pure
+# PyTorch. Position-only intensity field: no beam direction, no physics.
+_target_: sonovision.recon.hashgrid.HashGridReconstructor
+grid_spacing_xyz: [1.0, 1.0, 1.0]
+grid_margin_mm: 2.0
+levels: 12         # hash-grid resolution levels
+features: 2        # features per level
+width: 64          # MLP hidden width (two ReLU layers, sigmoid output)
+log2_table: 17     # hash table entries per level = 2^17
+base_res: 16       # coarsest grid resolution
+max_res: 512       # finest grid resolution (geometric growth in between)
+steps: 3000        # Adam steps
+batch: 8192        # pixels per step, sampled uniformly with replacement
+lr: 0.01           # encoding learning rate
+mlp_lr: null       # MLP learning rate; null = lr / 10 (benchmark)
+weight_decay: 1.0e-6   # MLP parameters only
+betas: [0.9, 0.99]
+eps: 1.0e-15
+log_every: 250     # loss_history sampling interval (steps)
+margin_mm: 2.0     # padding of the training bounding box before mapping to [0, 1]; queries outside are clamped
+seed: ${seed}      # torch.manual_seed before building the model
+device: ${device}  # auto | cpu | cuda | cuda:N
+eval_chunk: 65536  # query points per forward pass at evaluation (memory only, values unaffected)

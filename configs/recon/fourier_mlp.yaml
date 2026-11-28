@@ -1,0 +1,14 @@
+# Tanish's benchmark defaults (bench/run.py METHODS["fourier_mlp"], results/*): coordinate MLP with Fourier features
+# (Nov 5 pilot architecture). Not Ultra-NeRF: no view direction, no ultrasound physics.
+_target_: sonovision.recon.fourier_mlp.FourierMLPReconstructor
+grid_spacing_xyz: [1.0, 1.0, 1.0]
+grid_margin_mm: 2.0
+n_freq: 6          # Fourier frequencies per axis (2^i * pi)
+width: 128         # three ReLU layers of this width, sigmoid output
+steps: 2500        # Adam steps
+batch: 4096        # pixels per step, sampled uniformly with replacement
+lr: 0.001
+log_every: 250     # loss_history sampling interval (steps)
+seed: ${seed}      # torch.manual_seed before building the model
+device: ${device}  # auto | cpu | cuda | cuda:N
+eval_chunk: 32768  # query points per forward pass at evaluation (memory only, values unaffected)

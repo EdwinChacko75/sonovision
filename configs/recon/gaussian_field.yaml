@@ -1,0 +1,15 @@
+# Tanish's benchmark defaults (bench/run.py METHODS["gaussian_field"], results/*): sum of axis-aligned scalar Gaussians
+# plus bias, ported unchanged from the Nov 5 legacy study. NOT UltraGauss: no probe-plane rendering model.
+_target_: sonovision.recon.gaussian_field.GaussianFieldReconstructor
+grid_spacing_xyz: [1.0, 1.0, 1.0]
+grid_margin_mm: 2.0
+n_gaussians: 2048      # centres initialised at random training pixel centres
+init_log_scale: -3.2   # per-axis log standard deviation in normalised coordinates (clamped to [-5, 0] in forward)
+init_weight: 0.02      # initial amplitude of every Gaussian; the bias starts at 0
+steps: 10000           # Adam steps
+batch: 2048            # pixels per step, sampled uniformly with replacement
+lr: 0.0005
+log_every: 250         # loss_history sampling interval (steps)
+seed: ${seed}          # torch.manual_seed before building the model
+device: ${device}      # auto | cpu | cuda | cuda:N
+eval_chunk: 4096       # query points per forward pass at evaluation (memory only, values unaffected)
