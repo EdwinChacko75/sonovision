@@ -70,6 +70,18 @@ def test_validation_seed_replays_speckle_without_mutating_training_rng():
     assert not torch.equal(a, c)
 
 
+def test_export_preserves_explicit_source_pose_tolerance(tmp_path):
+    sweep = _sweep()
+    poses = sweep.poses.copy()
+    poses[:, :3, 1] += 0.005 * poses[:, :3, 0]
+    sweep = replace(sweep, poses=poses, metadata={**sweep.metadata, "rigid_atol": 0.02})
+    result = _adapter(tmp_path).fit(sweep)
+    np.testing.assert_array_equal(result.poses, poses)
+    assert np.isfinite(result.volume.array).all()
+    assert result.render_mode == "model"
+    assert result.volume.array.max() > 0
+
+
 def test_actual_reconstruction_optimization_reload_resume_and_leakage_guard(tmp_path):
     sweep = _sweep()
     adapter = _adapter(tmp_path / "train", diagnostics=True)
