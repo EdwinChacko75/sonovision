@@ -1,0 +1,12 @@
+# The coverage benchmark's view of the same bundled files (Tanish, bench/data.py + bench/methods/team_compounding.py):
+# frames block-averaged 4x to 128 x 64, UltraNeRF-Studio's 139 mm probe depth, and the l2 sweep ADMITTED with the
+# rotation tolerance relaxed to 0.02 (its rotations deviate from orthonormal by up to 0.010; re-orthonormalising
+# would move pixels by up to ~1 mm, so the benchmark loosened the check instead). Use this config to reproduce
+# results/e0_*, e1_benchmark and e3_* one-to-one; use data=ultra_nerf for the strict pinned-source geometry.
+_target_: sonovision.data.datasets.ultra_nerf.UltraNerfDataset
+root: ${paths.raw_dir}/ultra_nerf/synthetic_liver_examples
+frame_stride: 1
+sweeps: [l2, r2]         # bench "within" mode used l2 alone; "cross" mode fits one and predicts the other
+downsample: 4
+probe_depth_mm: 139.0    # UltraNeRF-Studio ec78eac configs/config_base_nerf.txt
+rigid_atol: 0.02

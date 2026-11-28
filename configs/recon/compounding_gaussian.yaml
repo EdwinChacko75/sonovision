@@ -1,0 +1,8 @@
+# bench "compounding_gaussian" (bench/methods/team_compounding.py): the package compounder with the truncated
+# Gaussian kernel, 1.5 mm radius, on a 1 mm grid (SegThy runs used min(1 mm, pixel size) = 0.48 mm).
+defaults:
+  - compounding
+  - _self_
+method: gaussian
+kernel_radius_mm: 1.5
+grid_spacing_cap_mm: 1.0   # bench rule: grid = min(1 mm, pixel size), so SegThy (0.48 / 0.44 mm) frames keep their pixel size

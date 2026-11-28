@@ -9,6 +9,14 @@
 
 All paths in this document are relative to the repository root.
 
+> **Status (2026-11-27):** this harness has been merged into the main package and is kept as the
+> record of the runs under `results/`. The same experiments now run through the team pipeline:
+> `bench/data.py` -> `data=ultra_nerf_bench`, `bench/segthy.py` -> `data=segthy`,
+> `bench/splits.py` -> `withheld_block`, `bench/metrics.py` + the evidence in `bench/run.py` ->
+> `eval.reconstruction.gap_diagnostics`, `bench/methods/*` -> `recon=nearest|idw|fourier_mlp|
+> hashgrid|gaussian_field|compounding_gaussian|compounding_idw`. `scripts/compare_bench_results.py`
+> checks the new runs against the rows here; `docs/results_bench.md` has the reproduction table.
+
 ## Purpose
 
 SonoVision aims to turn a set of 2D ultrasound images into a labelled 3D visualization that helps

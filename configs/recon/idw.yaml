@@ -1,0 +1,7 @@
+# Tanish's benchmark defaults (bench/run.py METHODS["idw"], results/*): inverse-squared-distance weighting over the
+# k nearest training pixel centres. Simplified spatial baseline: no support limit, no physics.
+_target_: sonovision.recon.idw.IDWReconstructor
+grid_spacing_xyz: [1.0, 1.0, 1.0]
+grid_margin_mm: 2.0
+k: 4           # neighbours; weights 1 / max(d, 1e-6 mm)^2
+workers: 4     # cKDTree query threads (-1 = every core)

@@ -3,3 +3,6 @@ _target_: sonovision.data.datasets.ultra_nerf.UltraNerfDataset
 root: ${paths.raw_dir}/ultra_nerf/synthetic_liver_examples
 frame_stride: 1
 sweeps: [r2]
+downsample: 1            # block-mean factor on the 512 x 256 source frames (bench runs used 4)
+probe_depth_mm: 140.0    # pinned original Ultra-NeRF config (logs/synthetic_200k/config.txt); UltraNeRF-Studio says 139
+rigid_atol: 0.0001       # pose rotations must be orthonormal to this; l2 needs 0.02 (see ultra_nerf_bench.yaml)

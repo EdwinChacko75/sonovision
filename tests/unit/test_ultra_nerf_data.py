@@ -218,3 +218,53 @@ def test_hydra_adapter_runs_existing_pipeline_without_fabricating_references(tmp
     assert set(fit.frame_ids).isdisjoint(held.frame_ids)
     assert set(fit.sweep_ids) == {"l2", "r2"}
     assert "source_manifest" not in fit.metadata
+
+
+def test_downsample_geometry_places_pixels_at_block_centres():
+    raw = make_pose(rotation_matrix("y", 0.4), [5, 6, 7])[None]
+    canonical, spacing = module.canonical_geometry(raw, (8, 12), 80, 139, downsample=4)
+    assert spacing == pytest.approx((4 * 139 / 7, 4 * 80 / 12))
+    points = frame_pixel_centers_world(canonical[0], (2, 3), spacing)
+    rows, columns = np.meshgrid(np.arange(2) * 4 + 1.5, np.arange(3) * 4 + 1.5, indexing="ij")
+    local = np.stack([(columns - 6) * 80 / 12, rows * 139 / 7, np.zeros_like(rows)], -1)
+    np.testing.assert_allclose(points, local @ raw[0, :3, :3].T + raw[0, :3, 3], atol=1e-12)
+    with pytest.raises(SweepValidationError, match="divide"):
+        module.canonical_geometry(raw, (8, 12), 80, 139, downsample=5)
+
+
+def test_dataset_options_downsample_depth_and_rigidity_tolerance(tmp_path, example_source):
+    destination, _ = prepare(tmp_path, example_source)
+    strict = module.UltraNerfDataset(destination, sweeps=["l2", "r2"])
+    bench = module.UltraNerfDataset(destination, sweeps=["l2", "r2"], downsample=2, probe_depth_mm=139, rigid_atol=0.02)
+    full, small = strict.load(module.SUBJECT).sweep, bench.load(module.SUBJECT).sweep
+    assert small.frame_shape_hw == (4, 5) and len(small) == len(full)
+    source = np.load(example_source / "data/synthetic_testing/l2/images.npy").astype(np.float32)
+    np.testing.assert_allclose(small.images[:6], source.reshape(6, 4, 2, 5, 2).mean((2, 4)) / 255, atol=1e-7)
+    assert small.spacing_rc == pytest.approx((2 * 139 / 7, 2 * 80 / 10))
+    assert full.spacing_rc == pytest.approx((140 / 7, 80 / 10))
+    assert small.metadata["rigid_atol"] == 0.02 and small.metadata["probe_depth_mm"] == 139
+    assert small.subset([0, 1]).metadata["rigid_atol"] == 0.02
+    report = bench.validate()
+    assert report["downsample"] == 2 and all(s["rigid_atol"] == 0.02 for s in report["sweeps"])
+    for bad in ({"downsample": 3}, {"downsample": 0}, {"probe_depth_mm": -1}, {"rigid_atol": 0}):
+        with pytest.raises(ValueError):
+            module.UltraNerfDataset(destination, **bad)
+
+
+def test_rigidity_tolerance_admits_slightly_sheared_sweep_only_when_relaxed(tmp_path, example_source):
+    poses_path = example_source / "data/synthetic_testing/l2/poses.npy"
+    poses = np.load(poses_path)
+    poses[:, 0, 0] += 0.008  # UltraNeRF-Studio l2 deviates by up to 0.010 from orthonormal
+    np.save(poses_path, poses)
+    git(example_source, "commit", "-qam", "sheared l2")
+    import pytest as _pytest
+
+    _pytest.MonkeyPatch().setattr(module, "SOURCE_REVISION", git(example_source, "rev-parse", "HEAD"))
+    module.ASSETS["l2/poses.npy"] = module.sha256(poses_path)
+    destination, report = prepare(tmp_path, example_source)
+    assert report["quarantined_sweeps"] == ["l2"]
+    with pytest.raises(SweepValidationError, match="quarantined"):
+        module.UltraNerfDataset(destination, sweeps=["l2"])
+    relaxed = module.UltraNerfDataset(destination, sweeps=["l2", "r2"], rigid_atol=0.02)
+    assert relaxed.validate()["quarantined_sweeps"] == []
+    assert relaxed.load(module.SUBJECT).sweep.metadata["rigid_atol"] == 0.02

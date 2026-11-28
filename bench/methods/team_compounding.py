@@ -43,19 +43,16 @@ def check_alignment(problem) -> None:
 RIGID_ATOL = 0.02  # team default is 1e-4; UltraNeRF-Studio l2 rotations deviate by up to 0.010
 
 
-def _relax_rigidity_check() -> None:
+def relaxed_metadata() -> dict:
     """The team Sweep rejects poses whose rotations are not orthonormal within 1e-4.
     UltraNeRF-Studio's l2 poses deviate by up to 0.010, so we loosen only that tolerance
     instead of re-orthonormalising (which would move pixels by up to ~1 mm and make the
-    comparison with the other methods unfair). Recorded in every result row."""
-    import functools
+    comparison with the other methods unfair). Recorded in every result row.
 
-    import sonovision.data.types as team_types
-
-    if not getattr(team_types.validate_sweep, "_relaxed", False):
-        relaxed = functools.partial(team_types.validate_sweep, rigid_atol=RIGID_ATOL)
-        relaxed._relaxed = True
-        team_types.validate_sweep = relaxed
+    The package reads the tolerance from ``Sweep.metadata["rigid_atol"]`` (the earlier
+    process-wide patch of ``validate_sweep`` no longer has any effect), so every team Sweep
+    this harness builds carries this metadata."""
+    return {"rigid_atol": RIGID_ATOL}
 
 
 def fit_predict(problem, seed: int = 0, kernel: str = "gaussian", kernel_radius_mm: float = 1.5,
@@ -63,7 +60,6 @@ def fit_predict(problem, seed: int = 0, kernel: str = "gaussian", kernel_radius_
     # Default grid: 1 mm, or the pixel size if finer (SegThy 0.48 mm). UltraNeRF stays at 1 mm as in E1.
     if grid_spacing_mm is None:
         grid_spacing_mm = min(1.0, float(min(problem.spacing_rc)))
-    _relax_rigidity_check()
     from sonovision.data.types import Sweep as TeamSweep
     from sonovision.recon.compounding import CompoundingReconstructor
 
@@ -75,7 +71,7 @@ def fit_predict(problem, seed: int = 0, kernel: str = "gaussian", kernel_radius_
         spacing_rc=spacing,
         subject_id="bench_problem",
         pose_source="simulated",
-        metadata={"synthetic": True},
+        metadata={"synthetic": True, **relaxed_metadata()},
     )
     recon = CompoundingReconstructor(
         grid_spacing_xyz=(grid_spacing_mm,) * 3, method=kernel, kernel_radius_mm=kernel_radius_mm,

@@ -76,9 +76,10 @@ def subject_level_split(
 ) -> dict[str, list[str]]:
     """Deterministically split subject ids into train/val/test without subject overlap.
 
-    Subjects are shuffled with ``seed`` and assigned by cumulative fractions; every split is
-    non-empty when there are at least three subjects. With one or two subjects, all go to
-    ``test`` (train/val empty) so that nothing is silently evaluated on training subjects.
+    Subjects are shuffled with ``seed`` and assigned by cumulative fractions; every split with a
+    positive fraction is non-empty when there are at least three subjects, and a zero fraction
+    yields an empty split (``(0, 0, 1)`` sends everything to ``test``). With one or two subjects,
+    all go to ``test`` (train/val empty) so that nothing is silently evaluated on training subjects.
 
     With ``groups`` (subject -> group id, e.g. both kidneys of one patient), whole groups are
     shuffled and assigned instead, so linked subjects never straddle splits. Fractions then
@@ -86,6 +87,8 @@ def subject_level_split(
     """
     if len(fractions) != 3 or any(f < 0 for f in fractions) or not np.isclose(sum(fractions), 1.0):
         raise ValueError(f"fractions must be three non-negative numbers summing to 1, got {fractions}")
+    if fractions[2] == 0:
+        raise ValueError("the test fraction must be positive; nothing may be evaluated on training subjects")
     ids = sorted(set(subject_ids))
     if len(ids) != len(subject_ids):
         raise ValueError("subject_ids contains duplicates")
@@ -105,10 +108,12 @@ def subject_level_split(
     if n < 3:
         chosen = {"train": [], "val": [], "test": order}
     else:
-        n_train = max(1, round(fractions[0] * n))
-        n_val = max(1, round(fractions[1] * n))
+        # A zero fraction means "no such split" (evaluation-only protocols); otherwise every split
+        # gets at least one group.
+        n_train = 0 if fractions[0] == 0 else max(1, round(fractions[0] * n))
+        n_val = 0 if fractions[1] == 0 else max(1, round(fractions[1] * n))
         if n_train + n_val >= n:
-            n_val = max(1, n - n_train - 1)
+            n_val = 0 if fractions[1] == 0 else max(1, n - n_train - 1)
             n_train = n - n_val - 1
         chosen = {"train": order[:n_train], "val": order[n_train : n_train + n_val], "test": order[n_train + n_val :]}
     split = {name: [subject for key in keys_ for subject in units[key]] for name, keys_ in chosen.items()}

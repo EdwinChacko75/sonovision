@@ -1,0 +1,7 @@
+# Tanish's benchmark defaults (bench/run.py METHODS["nearest"], results/*): nearest training pixel centre, i.e. the
+# IDW baseline with k=1 (the instance reports its method name as "nearest"). Simplified spatial baseline, no physics.
+_target_: sonovision.recon.idw.IDWReconstructor
+grid_spacing_xyz: [1.0, 1.0, 1.0]
+grid_margin_mm: 2.0
+k: 1           # nearest neighbour only
+workers: 4     # cKDTree query threads (-1 = every core)

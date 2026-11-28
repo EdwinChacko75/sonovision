@@ -92,9 +92,6 @@ CARDS: dict[str, Card] = {
 
 # ----------------------------------------------------------------------------- adapters
 def _relaxed_team_types():
-    from bench.methods.team_compounding import _relax_rigidity_check
-
-    _relax_rigidity_check()
     import sonovision.data.types as t
 
     return t
@@ -103,7 +100,7 @@ def _relaxed_team_types():
 def load_ultranerf_studio(data_root="/data", downsample=4) -> list[Subject]:
     """Both bundled sweeps as one subject, converted to the team pixel convention."""
     from bench.data import load_sweep
-    from bench.methods.team_compounding import plane_geometry, shifted_poses
+    from bench.methods.team_compounding import plane_geometry, relaxed_metadata, shifted_poses
 
     t = _relaxed_team_types()
     spacing, _ = plane_geometry(downsample)
@@ -113,7 +110,7 @@ def load_ultranerf_studio(data_root="/data", downsample=4) -> list[Subject]:
         poses=np.concatenate([shifted_poses(p.poses, downsample) for p in parts]),
         spacing_rc=spacing, subject_id="ultranerf_studio_liver_sim",
         sweep_ids=[p.name for p in parts for _ in range(p.n_frames)],
-        pose_source="simulated", metadata={"synthetic": True},
+        pose_source="simulated", metadata={"synthetic": True, **relaxed_metadata()},
     )
     return [Subject("ultranerf_studio_liver_sim", sweep)]
 

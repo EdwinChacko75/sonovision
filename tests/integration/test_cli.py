@@ -93,3 +93,14 @@ def test_neural_reconstruction_hydra_fit_and_checkpoint_inference(tmp_path, expe
         return {m["name"]: m["value"] for m in r["metrics"] if m["category"] != "runtime"}
 
     assert values(again) == values(report)
+
+
+def test_split_all_runs_every_subject_and_unknown_split_is_rejected(tmp_path):
+    result = cli("reconstruct", "+experiment=synthetic_smoke", "split=all", f"hydra.run.dir={tmp_path}")
+    assert "Educational" in result.stdout
+    summary = json.loads((tmp_path / "summary.json").read_text())
+    splits = json.loads((tmp_path / "splits.json").read_text())
+    everyone = sorted(s for name in ("train", "val", "test") for s in splits["splits"][name])
+    assert sorted(summary["subjects"]) == everyone and len(everyone) > 1
+    with pytest.raises(subprocess.CalledProcessError):
+        cli("reconstruct", "+experiment=synthetic_smoke", "split=everything", f"hydra.run.dir={tmp_path / 'bad'}")
