@@ -70,19 +70,39 @@ field) identical to his code on the same device, so the row differences above ar
 floating-point order on different hardware, not a port error. `compare_bench_results.py` passes
 learned rows within 0.3 dB or within his own seed spread.
 
+## Reproduction of `results/e1_segthy` (real thyroid, 8 spread scans, 2 block positions x 4 gaps)
+
+`sonovision-reconstruct -m +experiment=bench_e1_segthy subjects=[...8 cases...] withheld_block.test_frac=0.35,0.65
+withheld_block.buffer=0,2,5,10 recon=...` on the SegThy release downloaded 2026-11-27, checked
+against his 832 rows. Two adapter details had to be made bench-exact before the rows matched, and
+both are now defaults with the alternative selectable: the frames live in bench's voxel-index world
+(`world: index`; the NIfTI flips mirror the coordinates and change how nearest-neighbour ties
+between two equidistant frames resolve, which moved 11 % of neighbour choices although every
+distance was equal), and the compounding grid follows bench's per-scan rule `min(1 mm, pixel size)`
+(`grid_spacing_cap_mm`; one of the eight scans has 0.11 mm voxels).
+
+| methods | runs | withheld PSNR / SSIM / in-scan PSNR / distances / oracle gain |
+|---|---|---|
+| nearest, idw | 128 | equal to his rows: 3e-6 dB, 0 SSIM, 0 elsewhere |
+| compounding_gaussian, compounding_idw | 128 | equal to his rows: 2e-6 dB, 0 SSIM, 0 elsewhere (with the per-scan grid rule) |
+| fourier_mlp, hashgrid, gaussian_field (seed 0, scan 001_P1_1_left) | 24 | GPU floating-point order on different hardware: hash grid within 0.05 dB on every row, Fourier MLP within 0.22 dB except two rows at 0.6 and 1.1 dB, Gaussian field within 0.35 dB; his three seeds spread by the same order on these rows |
+
+Label-transfer Dice is the one column that does not match his file, by up to 0.02. Running his own
+code at today's commit on these files gives exactly our value (0.68732 on the first scan; his row
+says 0.69278), so that column of his results predates his later label fixes (the misnamed-file map
+and the 4/5 vessel merge). The package reproduces his current code, not that older state.
+
 ## Not yet in the package
 
-- SegThy rows (`results/e1_segthy`, `e1_segthy_all`, `e6_scale_network`): the 19.7 GB release is
-  being downloaded (2026-11-27 evening) and will be mirrored to the S3 bucket under
-  `data/raw/segthy` with its NPZ cache; `+experiment=bench_e1_segthy` is ready.
-- E7 volumetry: ported as `scripts/segthy_volumetry.py` (same flags as `bench/volumetry.py` plus
-  `--root`, `--cache-dir`) with `signed_distance`, `rebuild` (nearest and shape-based fill), the row
-  and the physician-variability report in `sonovision.eval.volumetry`; `results.jsonl` rows and
-  `VOLUMETRY.md` keep his format. Still to run on the real release once it is downloaded.
-- E8 segmentation: ported as `scripts/segthy_segment2d.py` (same flags as `bench/segment2d.py` plus
-  `--root`, `--cache-dir`, `--device`, `--downsample`, `--val-volunteers`, `--no-cudnn`) with the U-Net,
-  loss, `predict`, `dice` and `otsu` in `sonovision.seg.unet2d`; `data_stats.csv`, `training_log.csv`,
-  `training.json`, `results.jsonl` and `SEGMENTATION.md` keep his formats (the summary names the
-  device that trained instead of "the GB10"). Still to run on the real release.
+- `results/e1_segthy_all` (all 32 expert scans) and `results/e6_scale_network` (504 network-labelled
+  scans, nearest and IDW only): same configs with `subjects=null` and `data=segthy_network`; not rerun,
+  since the 8-scan reproduction above already matches row for row and the full grids are hours of
+  compute. The SegThy release and both NPZ caches (expert and network, 4.6 GB) are mirrored in the S3
+  bucket under `data/raw/segthy` and `data/cache/segthy`; `make aws-pull-data` fetches them.
+- E7 volumetry and E8 segmentation ports (`scripts/segthy_volumetry.py`, `scripts/segthy_segment2d.py`)
+  have parity tests against his functions on fixtures but have not been rerun on the real release.
 - The gap protocol on resliced TRUSTED kidneys with compounding, UltraGauss, ImplicitVol and
-  Ultra-NeRF: the experiment his harness could not run and the reason for the merge.
+  Ultra-NeRF (`+experiment=gap_trusted`): the experiment his harness could not run and the reason
+  for the merge.
+- Deleting `bench/`, `analysis/`, `experiments/` and moving the logs and large JSONL files out of
+  `results/` once this document is accepted as the record.
