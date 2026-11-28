@@ -1,0 +1,16 @@
+# UltraBones100k (Wu et al. 2025, CC BY 4.0): real tracked freehand 2D sweeps of cadaveric lower limbs
+# (0.05392 mm/px, 950 x 811) with per-frame bone labels and CT bone meshes in the tracker frame.
+# One subject per sweep record (specimen01_fibula_record01); splits group by specimen (cadaver).
+_target_: sonovision.data.datasets.ultrabones.UltraBonesDataset
+root: ${paths.raw_dir}/ultrabones100k/extracted
+specimens: null              # e.g. [specimen01]; null = every extracted specimen
+anatomies: null              # subset of [fibula, foot, tibia]
+subjects: null
+poses: tracked               # tracked | optimized (authors' intensity-refined poses)
+frame_labels: Labels         # Labels (thin surface line the authors reconstruct from) | Labels_full (full band)
+downsample: 4                # block mean: 0.216 mm pixels, 237 x 202 frames
+frame_stride: 1
+reference: anatomy           # anatomy (<anatomy>.stl) | merged (CT_bone_model_merged.stl)
+reference_voxel_mm: 0.5      # solid voxelisation of the CT mesh, cropped to the sweep box + margin
+reference_margin_mm: 5.0
+cache_dir: ${paths.cache_dir}/ultrabones100k

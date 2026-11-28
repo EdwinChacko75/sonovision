@@ -206,6 +206,44 @@ files mapped back to their scans, and two perpendicular axis-aligned linear swee
 along x, transverse along z) of frames 1 mm apart with one centre-cropped frame size.
 `layout: trajectories` instead places TRUSTED-style sweep specifications around the label
 bounding box. Downsampled volumes are cached as NPZ under `data/cache/segthy` (DUA-free, CC BY).
+## UltraBones100k (real tracked freehand sweeps, CT bone reference)
+
+`data=ultrabones` loads UltraBones100k (Wu et al., Comput Biol Med 194:110435, 2025; arXiv:2502.03783;
+https://huggingface.co/datasets/luohwu/UltraBones100k, **CC BY 4.0**, cite the paper): the only public
+set found whose inputs are **genuine tracked 2D freehand sweeps** of a real anatomy with a 3D label.
+Fourteen ex-vivo cadaver lower limbs; per specimen, `ultrasound_records/<fibula|foot|tibia>/recordNN/`
+holds 950 x 811 px frames (`UltrasoundImages/<timestamp>.png`, 0.05392 mm per pixel), per-frame bone
+labels (`Labels/`: the thin surface line the authors reconstruct from; `Labels_full/`: the full band),
+`tracking.csv` (optical-tracker position in mm and extrinsic x-y-z Euler angles in degrees, plus the
+authors' intensity-refined `*_optimized` poses) and the authors' point clouds; `CT_bone_segmentations/`
+holds one watertight STL per anatomy plus a merged model, already in the tracker frame. 41.6 GB as
+`specimen01.zip` to `specimen14.zip`; raw zips are mirrored in the bucket under
+`data/raw/ultrabones100k` and extract to `data/raw/ultrabones100k/extracted/specimenNN/`.
+
+The adapter reproduces the authors' frame-to-world chain from their `3D_reconstruction_from_US.py`
+(`T_tracking @ T_calibration @ T_scale`, pixel centres at `(col + 0.5, row + 0.5)`, calibration
+translation and Euler angles hard-coded there) in the package's pixel-(0,0)-centre pose convention,
+and was checked on specimen 1: label pixels projected with it land within 0.05 mm (one pixel) of the
+authors' released point cloud, and 0.6 mm (median, optimised poses) from the CT fibula surface. One
+subject is one sweep record (`specimen01_fibula_record01`); splits group by specimen. Options:
+`poses` tracked or optimized, `frame_labels`, `downsample` (block mean, default 4: 0.216 mm pixels,
+237 x 202 frames; masks keep any labelled pixel of the block), `frame_stride`, `reference` anatomy or
+merged mesh, `reference_voxel_mm` (solid voxelisation with trimesh, 5 s per bone at 0.5 mm) and
+`reference_margin_mm` (the reference is cropped to the sweep's box plus this margin, so bone Dice and
+surface distances describe the scanned region, not the whole bone). Frames and voxelised meshes are
+cached as NPZ under `data/cache/ultrabones100k`. There is no intensity reference: these are the only
+measurements of the specimen, so `reference/ssim` is undefined by design and the frames can disagree
+between passes, which is exactly what the neural reconstructors are meant to model.
+
+`+experiment=ultrabones_smoke` runs compounding on one fibula sweep (every 4th frame, 10 % withheld,
+0.5 mm grid) with bone Dice and surface distances against the mesh. First run (2026-11-27, specimen 1
+fibula record 1, 223 frames): withheld-plane PSNR 21.6 dB and SSIM 0.56 (22 withheld frames), against
+34 dB / 0.87 for the same compounder on resliced TRUSTED kidneys, because real passes disagree where
+resliced frames cannot; 16 min on CPU at 0.5 mm (the sweep box is 100 x 145 x 435 mm). The threshold
+segmenter is not a bone segmenter (Otsu on a bone sweep gives Dice 0.09, MSSD 31 mm), so the bone
+reference is only meaningful with a bone-surface predictor: the per-frame labels compounded into 3D,
+the authors' released network, or a model trained on `Labels`. That is the next step, not a fault of
+the reference.
 
 ## On-disk contract
 

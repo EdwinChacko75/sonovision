@@ -1,0 +1,18 @@
+# @package _global_
+# First real-sweep smoke: compounding on one fibula sweep of specimen 1, 10 % of frames withheld, bone
+# Dice / surface distances against the CT mesh in the scanned region. Every 4th frame keeps it short.
+#   sonovision-evaluate +experiment=ultrabones_smoke
+defaults:
+  - override /data: ultrabones
+  - override /recon: compounding
+  - override /seg: threshold
+
+experiment_name: ultrabones_smoke
+subjects: [specimen01_fibula_record01]
+withheld_fraction: 0.1
+data:
+  specimens: [specimen01]
+  anatomies: [fibula]
+  frame_stride: 4
+recon:
+  grid_spacing_xyz: [0.5, 0.5, 0.5]
