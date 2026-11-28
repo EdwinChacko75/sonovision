@@ -18,6 +18,7 @@ from sonovision.data.datasets.synthetic import SyntheticSweepDataset
 from sonovision.data.types import Volume, VolumeGrid
 from sonovision.geometry.transforms import rotation_matrix
 from sonovision.recon.base import IntegrationStatus
+from sonovision.recon.cache import ReconstructionCache
 from sonovision.recon.compounding import CompoundingReconstructor
 from sonovision.training.diagnostics import ValidationDiagnostics
 from sonovision.training.seg_data import SegmentationDataModule
@@ -111,6 +112,38 @@ def test_real_training_checkpoint_reload_and_arbitrary_grid_inference(tmp_path):
     hydra_cfg.checkpoint_path = str(checkpoint)
     hydra_cfg.device = "cpu"
     assert instantiate(hydra_cfg).class_names == {1: "whole_organ"}
+
+
+def test_second_data_module_prepares_subjects_from_cache(tmp_path):
+    cache = ReconstructionCache(tmp_path / "cache", provenance={"experiment_name": "train-test"})
+    first_recon = SpyCompounding()
+    first = SegmentationDataModule(_dataset(), first_recon, seed=11, cache=cache)
+    first.setup("fit")
+    assert set(first_recon.seen) == set(first.splits["train"] + first.splits["val"])
+    assert first.manifest["reconstruction_cache"]["mode"] == "read_write"
+    for subject_id in first.splits["train"] + first.splits["val"]:
+        assert first.manifest["subjects"][subject_id]["reconstruction_cache"]["hit"] is False
+    second_recon = SpyCompounding()
+    second = SegmentationDataModule(_dataset(), second_recon, seed=11, cache=cache)
+    second.setup("fit")
+    assert second_recon.seen == []
+    for subject_id in second.splits["train"] + second.splits["val"]:
+        record = second.manifest["subjects"][subject_id]["reconstruction_cache"]
+        assert record["hit"] is True
+        assert record["created_by"] == {"experiment_name": "train-test"}
+        assert second.manifest["subjects"][subject_id]["grid"] == first.manifest["subjects"][subject_id]["grid"]
+        assert (
+            second.manifest["subjects"][subject_id]["fit_seconds"]
+            == first.manifest["subjects"][subject_id]["fit_seconds"]
+        )
+    for a, b in zip(first._prepared["train"], second._prepared["train"], strict=True):
+        assert a["subject_id"] == b["subject_id"]
+        assert torch.equal(a["image"], b["image"])
+        assert torch.equal(a["target"], b["target"])
+    uncached = SegmentationDataModule(_dataset(), SpyCompounding(), seed=11)
+    uncached.setup("fit")
+    assert uncached.manifest["reconstruction_cache"] is None
+    assert uncached.manifest["subjects"][uncached.splits["train"][0]]["reconstruction_cache"] is None
 
 
 def test_deterministic_crops_flips_and_epoch_seeds():

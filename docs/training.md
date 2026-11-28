@@ -32,6 +32,12 @@ set `whole_organ=False`, `num_classes=4`, and explicit names `{1: organ, 2: vess
 for this phantom. IDs must be contiguous within `0..num_classes-1`. The synthetic phantom is
 neither a validated acoustic simulator nor an anatomical liver model.
 
+Reconstructions are reused from the reconstruction cache (`configs/cache/default.yaml`,
+[architecture](architecture.md#persistence-and-reproducibility)) when an entry with the same
+method, parameters and exact frames exists; otherwise they are computed and stored. The manifest
+records the cache mode and, per subject, whether the volume was a hit and which run produced it
+(`training_data.json`). A cache hit yields the same tensors as a fresh reconstruction.
+
 Training uses seeded spatial crops and joint image/target flips. Seed, epoch and patch index
 fully determine each crop/augmentation. Validation uses whole volumes through sliding-window
 inference. Subjects with no overlapping label reference support fail explicitly. There is no

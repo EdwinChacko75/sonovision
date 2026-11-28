@@ -25,6 +25,7 @@ DEFAULT_METRICS = (
     "withheld_ssim",
     "reference/ssim",
     "reconstruction_fit_seconds",
+    "reconstruction_cache_hit",
     "segmentation_inference_seconds",
 )
 

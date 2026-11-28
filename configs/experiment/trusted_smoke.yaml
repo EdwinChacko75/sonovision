@@ -18,3 +18,5 @@ recon:
   grid_spacing_xyz: [1.2, 1.2, 1.2]
   kernel_radius_mm: 1.8
 withheld_fraction: 0.2
+sync:
+  after_run: null   # smoke runs are not pushed to the bucket

@@ -32,7 +32,9 @@ def test_cli_help_resolves_all_entrypoints(command):
 
 
 def test_actual_hydra_cpu_pipeline(tmp_path):
-    result = cli("evaluate", "+experiment=synthetic_smoke", f"hydra.run.dir={tmp_path}")
+    result = cli(
+        "evaluate", "+experiment=synthetic_smoke", f"hydra.run.dir={tmp_path}", f"paths.cache_dir={tmp_path}/cache"
+    )
     assert "Educational" in result.stdout
     summary = json.loads((tmp_path / "summary.json").read_text())
     subject = summary["subjects"][0]
@@ -68,6 +70,7 @@ def test_neural_reconstruction_hydra_fit_and_checkpoint_inference(tmp_path, expe
         "recon.steps_per_epoch=2",
         "trainer.max_steps=2",
         "diagnostics.enabled=false",
+        f"paths.cache_dir={tmp_path}/cache",
     ]
     cli("reconstruct", *arguments, f"hydra.run.dir={root}")
     subject = json.loads((root / "summary.json").read_text())["subjects"][0]
@@ -93,14 +96,103 @@ def test_neural_reconstruction_hydra_fit_and_checkpoint_inference(tmp_path, expe
         return {m["name"]: m["value"] for m in r["metrics"] if m["category"] != "runtime"}
 
     assert values(again) == values(report)
+    # The checkpoint render is cached as a volume-only entry; evaluation never takes it as a hit.
+    method = again["method"]
+    entries = sorted((tmp_path / "cache" / "reconstructions" / method).glob("*.npz.json"))
+    assert len(entries) == 1
+    sidecar = json.loads(entries[0].read_text())
+    assert sidecar["render_mode"] == "model"
+    assert sidecar["key_payload"]["params"]["checkpoint_sha256"] == reconstruction["extras"]["checkpoint_sha256"]
+    assert again["metadata"]["reconstruction_cache"]["hit"] is False
+    assert report["metadata"]["reconstruction_cache"] is None  # the fresh fit is never cached
+    third = tmp_path / "inference-again"
+    cli("reconstruct", *arguments, f"recon.checkpoint_path={checkpoint}", f"hydra.run.dir={third}")
+    once_more = json.loads((third / subject / "metrics.json").read_text())
+    assert once_more["metadata"]["reconstruction_cache"]["hit"] is False
+    assert once_more["metadata"]["reconstruction"]["render_mode"] == "model"
+    assert values(once_more) == values(report)
 
 
 def test_split_all_runs_every_subject_and_unknown_split_is_rejected(tmp_path):
-    result = cli("reconstruct", "+experiment=synthetic_smoke", "split=all", f"hydra.run.dir={tmp_path}")
+    result = cli(
+        "reconstruct",
+        "+experiment=synthetic_smoke",
+        "split=all",
+        f"hydra.run.dir={tmp_path}",
+        f"paths.cache_dir={tmp_path}/cache",
+    )
     assert "Educational" in result.stdout
     summary = json.loads((tmp_path / "summary.json").read_text())
     splits = json.loads((tmp_path / "splits.json").read_text())
     everyone = sorted(s for name in ("train", "val", "test") for s in splits["splits"][name])
     assert sorted(summary["subjects"]) == everyone and len(everyone) > 1
     with pytest.raises(subprocess.CalledProcessError):
-        cli("reconstruct", "+experiment=synthetic_smoke", "split=everything", f"hydra.run.dir={tmp_path / 'bad'}")
+        cli(
+            "reconstruct",
+            "+experiment=synthetic_smoke",
+            "split=everything",
+            f"hydra.run.dir={tmp_path / 'bad'}",
+            f"paths.cache_dir={tmp_path}/cache",
+        )
+
+
+def test_evaluate_reuses_cached_reconstruction_across_runs(tmp_path):
+    arguments = ["+experiment=synthetic_smoke", "diagnostics.enabled=false", f"paths.cache_dir={tmp_path}/cache"]
+    reports = []
+    for name in ("first", "second"):
+        cli("evaluate", *arguments, f"hydra.run.dir={tmp_path / name}")
+        subject = json.loads((tmp_path / name / "summary.json").read_text())["subjects"][0]
+        reports.append(json.loads((tmp_path / name / subject / "metrics.json").read_text()))
+    first, second = reports
+
+    def values(r):
+        return {m["name"]: m["value"] for m in r["metrics"] if m["category"] != "runtime"}
+
+    def runtime(r, name):
+        return next(m["value"] for m in r["metrics"] if m["name"] == name)
+
+    assert runtime(first, "reconstruction_cache_hit") == 0 and runtime(second, "reconstruction_cache_hit") == 1
+    assert runtime(first, "reconstruction_fit_seconds") == runtime(second, "reconstruction_fit_seconds")
+    assert values(first) == values(second)
+    cache_record = second["metadata"]["reconstruction_cache"]
+    assert cache_record["hit"] is True
+    assert cache_record["created_by"]["experiment_name"] == "synthetic_smoke"
+    assert cache_record["created_by"]["run_dir"] == str(tmp_path / "first")
+    assert Path(cache_record["path"]).is_relative_to(tmp_path / "cache" / "reconstructions" / "compounding")
+    cli("evaluate", *arguments, "cache.reconstructions=off", f"hydra.run.dir={tmp_path / 'off'}")
+    subject = json.loads((tmp_path / "off" / "summary.json").read_text())["subjects"][0]
+    off = json.loads((tmp_path / "off" / subject / "metrics.json").read_text())
+    assert off["metadata"]["reconstruction_cache"] is None
+    assert runtime(off, "reconstruction_cache_hit") == 0
+
+
+def test_evaluate_after_run_sync_pushes_records_once_and_synth_never(tmp_path, monkeypatch, fake_aws_installer):
+    bin_dir = tmp_path / "bin"
+    fake_aws_installer(bin_dir)
+    log = tmp_path / "aws.log"
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setenv("FAKE_AWS_LOG", str(log))
+    root = tmp_path / "outputs"
+    cli(
+        "evaluate",
+        "+experiment=synthetic_smoke",
+        "diagnostics.enabled=false",
+        "sync.after_run=records",
+        "sync.bucket=test-bucket",
+        f"paths.output_root={root}",
+        f"paths.cache_dir={tmp_path}/cache",
+        f"hydra.run.dir={root}/smoke-run",
+    )
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    assert len(calls) == 1
+    assert calls[0][:4] == ["s3", "sync", str(root / "smoke-run"), "s3://test-bucket/outputs/smoke-run"]
+    assert "*.json" in calls[0] and "*.ckpt" not in calls[0]
+    cli(
+        "synth",
+        "+experiment=synthetic_smoke",
+        "sync.after_run=records",
+        f"paths.output_root={root}",
+        f"hydra.run.dir={root}/synth-run",
+    )
+    assert (root / "synth-run" / "dataset").is_dir()
+    assert len(log.read_text().splitlines()) == 1  # a dataset manifest is not a run

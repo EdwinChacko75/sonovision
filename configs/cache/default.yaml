@@ -1,0 +1,12 @@
+# Reconstruction cache: reuse a reconstruction already computed from the same inputs instead of
+# recomputing it. An entry is keyed by the method name and CACHE_REVISION, every reconstructor
+# parameter, the content digest of the modelling sweep (images, poses, spacing, subject, frame and
+# sweep IDs: an evaluation's fitting subset and a training run's full sweep never collide) and the
+# requested grid; anything else is a miss and a recompute. Compounding entries reproduce the whole
+# result. Neural methods are cached only when rendered from a checkpoint (key: checkpoint sha256 +
+# model + export options), as volume-only entries that serve segmentation training and figures;
+# evaluation always renders its withheld planes from the model, so its metrics never depend on the cache.
+# Entries are derived data under the source dataset's licence: TRUSTED-derived volumes stay under
+# data/ (gitignored) and the team's private bucket (data/cache/ travels with make aws-upload-cache).
+reconstructions: read_write   # read_write | read_only | write_only | off
+dir: ${paths.cache_dir}/reconstructions

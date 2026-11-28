@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import os
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -41,3 +47,38 @@ def small_case() -> SyntheticCase:
 @pytest.fixture
 def rng() -> np.random.Generator:
     return np.random.default_rng(0)
+
+
+FAKE_AWS = """import json, os, sys, time
+with open(os.environ["FAKE_AWS_LOG"], "a") as log:
+    log.write(json.dumps(sys.argv[1:]) + "\\n")
+time.sleep(float(os.environ.get("FAKE_AWS_SLEEP", "0")))
+sys.exit(int(os.environ.get("FAKE_AWS_EXIT", "0")))
+"""
+
+
+def install_fake_aws(bin_dir: Path) -> Path:
+    """An ``aws`` in ``bin_dir`` that appends its arguments to ``$FAKE_AWS_LOG`` instead of talking to S3.
+
+    A ``/bin/sh`` wrapper runs the Python stub, so an interpreter path with spaces works; the stub is
+    executed once as a probe and the test is skipped where the temporary filesystem forbids execution.
+    """
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    script = bin_dir / "aws_stub.py"
+    script.write_text(FAKE_AWS)
+    stub = bin_dir / "aws"
+    stub.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
+    stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
+    probe = bin_dir / "probe.log"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("FAKE_AWS_")}  # a developer's shell must not skip us
+    try:
+        subprocess.run([str(stub), "probe"], env={**env, "FAKE_AWS_LOG": str(probe)}, check=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as exc:
+        pytest.skip(f"cannot execute a stub under {bin_dir}: {exc}")
+    probe.unlink()
+    return stub
+
+
+@pytest.fixture
+def fake_aws_installer():
+    return install_fake_aws

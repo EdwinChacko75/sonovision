@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -16,8 +15,8 @@ from sonovision.data.types import Sweep, Volume, VolumeGrid
 from sonovision.eval.protocols import split_withheld
 from sonovision.geometry.transforms import sweep_bounds_world
 from sonovision.recon.base import IntegrationStatus, MethodInfo, ReconstructionResult, Reconstructor
+from sonovision.recon.digest import file_sha256, plain, sweep_digest
 from sonovision.recon.implicitvol_core import SOURCE_HASHES, SOURCE_REVISION, SOURCE_URL
-from sonovision.recon.studio import sweep_digest
 from sonovision.training.implicitvol_module import ImplicitVolModule
 from sonovision.training.percase import fit_per_case
 from sonovision.training.recon_module import ReconstructionDataModule
@@ -73,6 +72,21 @@ class ImplicitVolReconstructor(Reconstructor):
         self.validation_seed, self.seed = validation_seed, seed
         self.checkpoint_path, self.resume_from = checkpoint_path, resume_from
         self.device = device
+
+    def cache_params(self) -> dict[str, Any] | None:
+        # A fresh fit is the measured, stochastic O4 cost and is never reused; a render from a saved
+        # checkpoint is reproducible and worth keeping as a volume-only cache entry.
+        if self.checkpoint_path is None:
+            return None
+        return {
+            "checkpoint_sha256": file_sha256(self.checkpoint_path),
+            "source_revision": SOURCE_REVISION,  # the renderer that turns the checkpoint into a volume
+            "validation_fraction": self.validation_fraction,  # the membership guard _checkpoint() applies
+            "validation_seed": self.validation_seed,
+            "grid_spacing_xyz": list(self.grid_spacing_xyz),
+            "grid_margin_mm": self.grid_margin_mm,
+            "model": plain(self.model),
+        }
 
     @property
     def supports_pose_estimation(self) -> bool:
@@ -174,8 +188,7 @@ class ImplicitVolReconstructor(Reconstructor):
             values = module.evaluate_points(torch.as_tensor(centres, dtype=torch.float32)).cpu().numpy()
             values = values.reshape(grid.shape_zyx)
         clipped = int(((values < 0) | (values > 1)).sum())
-        with Path(path).open("rb") as stream:
-            checkpoint_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+        checkpoint_hash = file_sha256(path)
         volume = Volume(
             np.clip(values, 0, 1).astype(np.float32),
             grid,
@@ -209,6 +222,7 @@ class ImplicitVolReconstructor(Reconstructor):
                 **membership,
                 **pose_stats,
                 "checkpoint_path": str(path),
+                "render_device": device,
                 "checkpoint_sha256": checkpoint_hash,
                 "volume_clipped_voxels": clipped,
             },

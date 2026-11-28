@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
+from typing import Any
 
 from hydra.core.hydra_config import HydraConfig
 from hydra.utils import instantiate
 from omegaconf import DictConfig, OmegaConf
 
+from sonovision.cli.sync import sync_after_run
 from sonovision.data.datasets.base import SweepDataset
 from sonovision.data.datasets.manifest import save_split, write_manifest
 from sonovision.data.io import write_json
 from sonovision.pipeline import DISCLAIMER, aggregate_reports, run_case
+from sonovision.recon.cache import ReconstructionCache
 from sonovision.utils.env import save_environment_info
 from sonovision.utils.seed import seed_everything
 
@@ -27,7 +31,34 @@ def prepare_run(cfg: DictConfig) -> Path:
     return output
 
 
-def run(cfg: DictConfig, *, stage: str = "evaluate") -> Path:
+def run_provenance(cfg: DictConfig, output: Path) -> dict[str, Any]:
+    """Who produced an artifact: experiment, run directory, Git state and key package versions."""
+    environment: dict[str, Any] = {}
+    with contextlib.suppress(OSError, ValueError):
+        environment = json.loads((output / "environment.json").read_text(encoding="utf-8"))
+    git = environment.get("git") or {}
+    packages = environment.get("packages") or {}
+    return {
+        "experiment_name": str(cfg.get("experiment_name", "default")),
+        "run_dir": str(output),
+        "git_commit": git.get("commit"),
+        "git_dirty": git.get("dirty"),
+        "packages": {name: packages.get(name) for name in ("sonovision", "numpy", "scipy", "torch")},
+    }
+
+
+def build_reconstruction_cache(cfg: DictConfig, output: Path) -> ReconstructionCache | None:
+    """The reconstruction cache configured under ``cache``, or ``None`` when it is off or absent."""
+    if cfg.get("cache") is None:
+        return None
+    raw = OmegaConf.to_container(cfg.cache, resolve=True)
+    if not isinstance(raw, dict):
+        raise TypeError("cache configuration must be a mapping")
+    return ReconstructionCache.from_config({str(k): v for k, v in raw.items()}, provenance=run_provenance(cfg, output))
+
+
+def run(cfg: DictConfig, *, stage: str = "evaluate", sync: bool = True) -> Path:
+    """Run ``stage`` for the selected subjects; ``sync=False`` leaves the post-run push to the caller."""
     output = prepare_run(cfg)
     dataset: SweepDataset = instantiate(cfg.data)
     write_json(output / "dataset.json", dataset.describe())
@@ -60,6 +91,7 @@ def run(cfg: DictConfig, *, stage: str = "evaluate") -> Path:
         if not isinstance(raw_diagnostics, dict):
             raise TypeError("diagnostics configuration must be a mapping")
         diagnostics = {str(key): value for key, value in raw_diagnostics.items()}
+        cache = build_reconstruction_cache(cfg, output)
         for subject in subjects:
             reconstructor = instantiate(cfg.recon)
             segmenter = None if stage == "reconstruct" else instantiate(cfg.seg)
@@ -77,8 +109,21 @@ def run(cfg: DictConfig, *, stage: str = "evaluate") -> Path:
                 ssim_window=int(cfg.eval.reconstruction.ssim_window),
                 evaluation=evaluation,
                 diagnostics=diagnostics,
+                cache=cache,
             )
             reports.append(result.report)
         (output / "summary.json").write_text(json.dumps(aggregate_reports(reports), indent=2, allow_nan=False))
+    if sync and stage != "synth":  # a dataset manifest is not a run; see configs/sync/default.yaml
+        sync_run_outputs(cfg, output)
     print(f"{DISCLAIMER}\nOutputs: {output}")
     return output
+
+
+def sync_run_outputs(cfg: DictConfig, output: Path) -> None:
+    """Push the finished run at the tier configured under ``sync.after_run`` (logged, never fatal)."""
+    if cfg.get("sync") is None:
+        return
+    raw = OmegaConf.to_container(cfg.sync, resolve=True)
+    if not isinstance(raw, dict):
+        raise TypeError("sync configuration must be a mapping")
+    sync_after_run({str(k): v for k, v in raw.items()}, output, Path(str(cfg.paths.output_root)))

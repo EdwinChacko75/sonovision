@@ -21,3 +21,5 @@ trainer:
   max_epochs: 1
   max_steps: -1
 withheld_fraction: 0.2
+sync:
+  after_run: null   # smoke runs are not pushed to the bucket

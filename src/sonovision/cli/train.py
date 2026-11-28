@@ -7,7 +7,7 @@ import numpy as np
 from hydra.utils import instantiate
 from omegaconf import DictConfig, OmegaConf
 
-from sonovision.cli.common import prepare_run
+from sonovision.cli.common import build_reconstruction_cache, prepare_run, sync_run_outputs
 from sonovision.data.datasets.manifest import save_split
 from sonovision.data.io import write_json
 from sonovision.pipeline import DISCLAIMER
@@ -44,6 +44,7 @@ def main(cfg: DictConfig) -> None:
         patches_per_subject=int(cfg.training.patches_per_subject),
         num_workers=int(cfg.training.num_workers),
         seed=int(cfg.seed),
+        cache=build_reconstruction_cache(cfg, output),
     )
     # Validate model hyperparameters before the (slow) data preparation so bad configs fail fast.
     module = SegmentationModule(**model)
@@ -73,6 +74,7 @@ def main(cfg: DictConfig) -> None:
         output / "training_metrics.json",
         {"metrics": metrics, "method": module.info.to_dict(), "checkpoint": str(checkpoint), "disclaimer": DISCLAIMER},
     )
+    sync_run_outputs(cfg, output)
     print(f"{DISCLAIMER}\nCheckpoint: {checkpoint}\nOutputs: {Path(output)}")
 
 

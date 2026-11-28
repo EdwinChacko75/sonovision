@@ -2,7 +2,7 @@
 PY ?= python
 PYTEST_ARGS ?= -q
 
-.PHONY: install install-cpu test test-fast test-gpu lint format typecheck ci synth clean aws-status aws-start aws-stop aws-ssh aws-upload-data aws-upload-cache aws-pull-data aws-pull-outputs
+.PHONY: install install-cpu test test-fast test-gpu lint format typecheck ci synth clean aws-status aws-start aws-stop aws-ssh aws-upload-data aws-upload-cache aws-pull-data aws-pull-outputs sync-push sync-pull sync-push-cache sync-pull-cache sync-list
 
 install:            ## editable install with all extras (GPU torch from PyPI/cu wheels pre-installed)
 	$(PY) -m pip install -e ".[all]"
@@ -58,8 +58,25 @@ aws-upload-cache:   ## local data/cache -> S3 (after building a new preprocessed
 aws-pull-data:      ## S3 raw + cache -> local data/ (new teammate or machine)
 	scripts/aws/instance.sh pull-data
 
-aws-pull-outputs:   ## S3 outputs -> outputs/aws
+aws-pull-outputs:   ## S3 outputs -> outputs/aws (everything; prefer sync-pull for one run)
 	scripts/aws/instance.sh pull-outputs
+
+# --- Run outputs and the reconstruction cache in S3 (sonovision-sync; docs/compute.md) ---
+TIER ?= records
+sync-push:          ## one run directory -> s3://bucket/outputs/<run>   (make sync-push RUN=outputs/x TIER=checkpoints)
+	sonovision-sync push $(RUN) --tier $(TIER)
+
+sync-pull:          ## s3://bucket/outputs/<run> -> outputs/<run>       (make sync-pull RUN=x TIER=artefacts)
+	sonovision-sync pull $(RUN) --tier $(TIER)
+
+sync-push-cache:    ## data/cache/reconstructions -> S3
+	sonovision-sync push-cache
+
+sync-pull-cache:    ## S3 -> data/cache/reconstructions
+	sonovision-sync pull-cache
+
+sync-list:          ## one level of run names in the bucket   (make sync-list PREFIX=<experiment> to look below it)
+	sonovision-sync list $(PREFIX)
 
 clean:
 	rm -rf build dist .pytest_cache .mypy_cache .ruff_cache htmlcov coverage.xml

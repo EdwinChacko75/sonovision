@@ -20,7 +20,7 @@ which fits exactly one `g5.2xlarge`, A10G 24 GB).
 | first launch | `scripts/aws/instance.sh launch` | once, ever. 200 GB gp3 root, Deep Learning base AMI (Ubuntu 22.04, NVIDIA driver) |
 | each session | `make aws-start` → `scripts/aws/instance.sh push-creds` → `make aws-ssh` | `push-creds` copies your SSO credentials so S3 works on the instance |
 | first time on the box | `scripts/aws/instance.sh bootstrap` | clones the repo over your forwarded SSH agent, creates `.venv`, pulls `data/raw` from S3 |
-| end of session | on the box: `aws s3 sync ~/sonovision/outputs s3://sonovision-capstone-216241083409/outputs`; locally: `make aws-stop` | **stop, never terminate**: the disk, venv and data persist; a stopped instance costs only its volume (~16 USD/month for 200 GB) |
+| end of session | on the box: `sonovision-sync push outputs/<run> --tier checkpoints` for each run worth keeping (records were pushed automatically when the run ended); locally: `make aws-stop` | **stop, never terminate**: the disk, venv and data persist; a stopped instance costs only its volume (~16 USD/month for 200 GB) |
 | see what is running | `make aws-status` | lists our instance and every other instance in the shared account |
 
 Costs while running are about 1.2 USD/hour for the g5.2xlarge. Leaving it running overnight
@@ -53,6 +53,51 @@ from the gzipped NIfTI. The loader checks every entry against the raw file sizes
 version, so a stale cache is rebuilt rather than trusted. The cache is derived TRUSTED data
 and carries the same data-use agreement: it stays in the private bucket and on machines of
 people who have signed the DUA, never in Git or a public location.
+
+`data/cache/reconstructions/` is the reconstruction cache (`configs/cache/default.yaml`): one
+NPZ plus JSON sidecar per compounded volume, keyed by the exact frames and reconstructor
+parameters, so a segmenter row or a training run never recompounds a kidney that an earlier run
+already produced (about 50 s per kidney, an hour per DynUNet training). It travels with the same
+`aws-upload-cache` / `aws-pull-data` commands and the same DUA rule. Disable per run with
+`cache.reconstructions=off`; delete `data/cache/reconstructions/<method>/` to prune.
+
+## Run outputs and the reconstruction cache in S3
+
+`sonovision-sync` wraps `aws s3 sync` so that outputs survive a dead disk without anyone copying
+by hand. The bucket mirrors the local tree:
+
+| local | bucket | command |
+|---|---|---|
+| `outputs/<run>/` | `s3://sonovision-capstone-216241083409/outputs/<run>/` | `sonovision-sync push outputs/<run> --tier records\|artefacts\|checkpoints\|all`, `sonovision-sync pull <run> --tier ...`, `sonovision-sync list [prefix]` |
+| `data/cache/reconstructions/` | `s3://.../data/cache/reconstructions/` | `sonovision-sync push-cache`, `sonovision-sync pull-cache` (also carried by `make aws-upload-cache` / `aws-pull-data`) |
+
+Tiers are cumulative. `records` is `metrics.json`, `metadata.json`, configs, logs, tables and
+figures: a few MB per run. `artefacts` adds the reconstructed and segmented volumes, frame arrays,
+withheld renders and the viewer's VTI/STL exports (20 to 40 MB per subject). `checkpoints` adds
+`*.ckpt` and TensorBoard logs: the expensive part of a neural run, 50 to 200 MB per subject. `all`
+adds everything else except foundation-model weight files (`*.pt`, `*.pth`, `*.safetensors`),
+which never belong in a run directory.
+
+Run names are paths under `outputs/` and nest the way `hydra.run.dir` nests them: a run started
+without `hydra.run.dir=` lives at `<experiment>/<timestamp>`, so `sonovision-sync list` shows the
+experiments and `sonovision-sync list <experiment>` the runs below one; `pull <experiment>` would
+mirror every run under it.
+
+Every evaluate, reconstruct, segment, benchmark, viewer (after its exports are written) and train
+run pushes its own `records` tier when it finishes (`sync.after_run: records` in
+`configs/sync/default.yaml`; `sync.after_run=null` disables it, and the smoke experiments set that;
+`synth` writes a dataset manifest, not a run, and never pushes). A push that fails, for instance
+because the SSO token expired, is logged and does not fail the run, and one still running after
+`sync.timeout_s` (600 s; null or 0 for no limit) is abandoned the same way: push it later. An
+abandoned push of a file above 8 MB can leave an incomplete multipart upload behind, invisible to
+`aws s3 ls` but billed; give the bucket a lifecycle rule that aborts incomplete multipart uploads
+after a day (`AbortIncompleteMultipartUpload`), which the account owner sets once. The job log in the bucket ends where the push started (the push's own outcome is
+only in the local log); a later `sonovision-sync push` refreshes it. Volumes and checkpoints are
+pushed on request (`make sync-push RUN=outputs/<run> TIER=checkpoints`), so decide per run what
+is worth keeping. The tool refuses paths outside the output root and the `outputs/aws` mirror
+written by `make aws-pull-outputs` (so a mirror can never be pushed back under itself), never
+uploads `weights/` (MedSAM2 weights must not enter the bucket), never deletes on either side, and
+skips `*.tmp`. TRUSTED-derived outputs and cache entries stay in this private bucket under the DUA.
 
 ## Shared account etiquette
 

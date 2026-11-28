@@ -70,10 +70,31 @@ inventory/provenance and persisted subject split. Subject output includes `fitti
 `metadata.json`. Each NPZ/NIfTI has a required
 JSON sidecar. See [datasets.md](datasets.md) for format and physical-coordinate details.
 
-`reconstruction_fit_seconds` excludes automatic grid creation. Segmentation timing covers the model
-wrapper call. `processing_seconds` covers splitting, reconstruction, segmentation and evaluation;
-it is recorded before artifact serialization, diagnostic plotting and viewer rendering. These timings are distinct from
-training time and complete command wall time.
+Deterministic reconstructions are also kept in a **reconstruction cache**
+(`${paths.cache_dir}/reconstructions/<method>/<subject>__<key>.npz` plus a JSON sidecar,
+`configs/cache/default.yaml`). The key is the method name and its `CACHE_REVISION`, every
+reconstructor parameter, the content digest of the modelling sweep (images, poses, spacing,
+subject, frame and sweep IDs, so an evaluation's fitting subset and a training run's full sweep
+never share an entry) and the requested grid. A hit restores the complete result (volume, poses,
+coverage arrays, scalar extras and the original `fit_seconds`) bit for bit; anything that differs
+is a miss and a recompute. Compounding entries reproduce the whole result. Neural methods are
+cached only when rendered from a checkpoint (`recon.checkpoint_path`; key: checkpoint SHA-256,
+model and export options), as volume-only entries served to volume consumers (segmentation
+training, figures) and never to evaluation, which keeps rendering its withheld planes from the
+model; the device that rendered the volume is recorded in the `render_device` extra and is not part
+of the key, because renders of one checkpoint on different devices agree to floating-point
+precision. Entries are files named after the method and subject (sanitised to portable names, the
+key suffix keeps them unique). Every report records the entry
+it read or wrote under `metadata.reconstruction_cache` (key, path, creation time, and the
+experiment, run directory, Git commit and package versions that produced it). Cached volumes are
+derived data under the source dataset's licence and never enter Git.
+
+`reconstruction_fit_seconds` excludes automatic grid creation and is the wall time of the fit that
+produced the volume: on a cache hit (`reconstruction_cache_hit = 1`) it is the earlier run's fit
+time, not the load time. Segmentation timing covers the model
+wrapper call. `processing_seconds` covers splitting, reconstruction, segmentation and evaluation
+(a skipped fit shortens it); it is recorded before artifact serialization, diagnostic plotting and
+viewer rendering. These timings are distinct from training time and complete command wall time.
 
 Seeds initialize Python, NumPy and PyTorch; independent generators determine synthetic subjects,
 subject splits and withheld frames. Deterministic PyTorch algorithms are requested with warnings.

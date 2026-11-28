@@ -10,7 +10,8 @@
 #   scripts/aws/instance.sh upload-data   # local data/raw -> s3://$BUCKET/data/raw (run once per dataset)
 #   scripts/aws/instance.sh upload-cache  # local data/cache -> s3://$BUCKET/data/cache (preprocessed NPZ volumes)
 #   scripts/aws/instance.sh pull-data     # s3://$BUCKET/data/{raw,cache} -> local data/ (new teammate or machine)
-#   scripts/aws/instance.sh pull-outputs  # s3://$BUCKET/outputs -> local outputs/aws
+#   scripts/aws/instance.sh pull-outputs  # s3://$BUCKET/outputs -> local outputs/aws, a read-only mirror that
+#                                         # sonovision-sync refuses to push (one run: sonovision-sync pull <run>)
 #   scripts/aws/instance.sh allow-ip      # allow SSH from your current public IP
 #   scripts/aws/instance.sh image         # snapshot the stopped instance into an AMI (launch anywhere: AMI=ami-... launch)
 #

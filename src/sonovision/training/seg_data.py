@@ -21,6 +21,7 @@ from torch.utils.data import DataLoader, Dataset
 from sonovision.data.datasets.base import SweepDataset, subject_level_split
 from sonovision.geometry.resample import resample_reference
 from sonovision.recon.base import Reconstructor
+from sonovision.recon.cache import ReconstructionCache, reconstruct
 
 
 class _SegmentationPatches(Dataset):
@@ -99,6 +100,7 @@ class SegmentationDataModule(pl.LightningDataModule):
         whole_organ: bool = True,
         num_classes: int = 2,
         num_workers: int = 0,
+        cache: ReconstructionCache | None = None,
     ) -> None:
         super().__init__()
         if not (dataset.is_synthetic or dataset.reference_labels_trainable):
@@ -122,6 +124,7 @@ class SegmentationDataModule(pl.LightningDataModule):
             raise ValueError("whole_organ requires num_classes=2; multiclass requires num_classes>=2")
         self.dataset = dataset
         self.reconstructor = reconstructor
+        self.cache = cache
         self.splits = (
             subject_level_split(dataset.subject_ids, split_fractions, split_seed)
             if splits is None
@@ -149,6 +152,7 @@ class SegmentationDataModule(pl.LightningDataModule):
             "subjects": {},
             "synthetic": dataset.is_synthetic,
             "reconstruction": reconstructor.info.to_dict(),
+            "reconstruction_cache": None if cache is None else cache.describe(),
         }
 
     def _validate_splits(self) -> None:
@@ -184,7 +188,7 @@ class SegmentationDataModule(pl.LightningDataModule):
                     "dataset": self.dataset.name,
                 },
             )
-            reconstruction = self.reconstructor.fit(sweep)
+            reconstruction, record = reconstruct(self.reconstructor, sweep, cache=self.cache, volume_only=True)
             target, valid = resample_reference(case.reference_label_volume, reconstruction.volume.grid)
             if not valid.any():
                 raise ValueError(f"Subject {subject_id} has no reference label overlap with reconstructed grid")
@@ -205,6 +209,7 @@ class SegmentationDataModule(pl.LightningDataModule):
                 "valid_target_voxels": int(valid.sum()),
                 "fit_seconds": reconstruction.fit_seconds,
                 "coverage_fraction": reconstruction.extras.get("coverage_fraction"),
+                "reconstruction_cache": None if record is None else record.to_dict(),
             }
         self._prepared[split] = prepared
         self._datasets[split] = _SegmentationPatches(

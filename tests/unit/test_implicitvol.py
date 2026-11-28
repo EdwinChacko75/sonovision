@@ -10,6 +10,7 @@ import torch
 from sonovision.data.types import Sweep
 from sonovision.geometry.transforms import frame_pixel_centers_world, grid_from_sweep, make_pose, rotation_matrix
 from sonovision.recon.base import IntegrationStatus
+from sonovision.recon.cache import cache_key
 from sonovision.recon.implicitvol import ImplicitVolReconstructor, coordinate_frame
 from sonovision.recon.implicitvol_core import (
     ImplicitVolField,
@@ -123,8 +124,17 @@ def test_actual_optimisation_native_rendering_checkpoint_and_leakage_guard(tmp_p
     reload = _adapter(tmp_path / "reload")
     reload.checkpoint_path = result.extras["checkpoint_path"]
     again = reload.fit(sweep)
+    assert again.extras["render_device"] == result.extras["render_device"] == "cpu"
+    assert again.extras["checkpoint_sha256"] == result.extras["checkpoint_sha256"]
     plane = (sweep.poses[1], sweep.frame_shape_hw, sweep.spacing_rc)
     np.testing.assert_allclose(again.render_plane(*plane), result.render_plane(*plane), atol=1e-6)
+    # A checkpoint render is cacheable; the key binds the renderer revision and the membership guard.
+    params = reload.cache_params()
+    assert params is not None and params["source_revision"] == result.extras["source_revision"]
+    key = cache_key(reload, sweep)
+    reload.validation_seed = 2
+    assert key is not None and cache_key(reload, sweep).key != key.key  # type: ignore[union-attr]
+    reload.validation_seed = 1
     with pytest.raises(ValueError, match="fingerprint"):
         reload.fit(replace(sweep, images=sweep.images * 0.5))
 

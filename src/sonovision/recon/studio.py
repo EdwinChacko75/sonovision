@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -17,19 +16,10 @@ from sonovision.data.types import Sweep, VolumeGrid
 from sonovision.eval.protocols import split_withheld
 from sonovision.recon.base import IntegrationStatus, MethodInfo, ReconstructionResult, Reconstructor
 from sonovision.recon.compounding import CompoundingReconstructor
+from sonovision.recon.digest import file_sha256, plain, sweep_digest
 from sonovision.recon.studio_core import SOURCE_HASHES, SOURCE_REVISION, SOURCE_URL
 from sonovision.training.percase import fit_per_case
 from sonovision.training.recon_module import ReconstructionDataModule, StudioModule
-
-
-def sweep_digest(sweep: Sweep) -> str:
-    """Bind a checkpoint to exact input arrays, geometry and IDs (not reference metadata)."""
-    result = hashlib.sha256()
-    for array in (sweep.images, sweep.poses, np.asarray(sweep.spacing_rc)):
-        result.update(str((array.shape, array.dtype)).encode())
-        result.update(np.ascontiguousarray(array).tobytes())
-    result.update(repr((sweep.subject_id, sweep.frame_ids, sweep.sweep_ids)).encode())
-    return result.hexdigest()
 
 
 class StudioReconstructor(Reconstructor):
@@ -68,6 +58,21 @@ class StudioReconstructor(Reconstructor):
         self.validation_seed, self.seed = validation_seed, seed
         self.checkpoint_path, self.resume_from = checkpoint_path, resume_from
         self.device, self.diagnostics = device, diagnostics
+
+    def cache_params(self) -> dict[str, Any] | None:
+        # A fresh fit is the measured, stochastic O4 cost and is never reused; a render from a saved
+        # checkpoint is reproducible and worth keeping as a volume-only cache entry.
+        if self.checkpoint_path is None:
+            return None
+        return {
+            "checkpoint_sha256": file_sha256(self.checkpoint_path),
+            "source_revision": SOURCE_REVISION,  # the renderer that turns the checkpoint into a volume
+            "validation_fraction": self.validation_fraction,  # the membership guard _checkpoint() applies
+            "validation_seed": self.validation_seed,
+            "grid_spacing_xyz": list(self.grid_spacing_xyz),
+            "grid_margin_mm": self.grid_margin_mm,
+            "model": plain(self.model),
+        }
 
     def _partition(self, sweep: Sweep) -> tuple[Sweep, Sweep]:
         training, validation = split_withheld(sweep, self.validation_fraction, self.validation_seed)
@@ -167,8 +172,7 @@ class StudioReconstructor(Reconstructor):
             metadata={"synthetic": sweep.metadata.get("synthetic", False)},
         )
         compounded = CompoundingReconstructor(method="nearest", hole_fill_radius_vox=0).fit(surrogate, grid)
-        with Path(path).open("rb") as stream:
-            checkpoint_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+        checkpoint_hash = file_sha256(path)
         volume = replace(
             compounded.volume,
             metadata={
@@ -190,6 +194,7 @@ class StudioReconstructor(Reconstructor):
                 **compounded.extras,
                 **membership,
                 "checkpoint_path": str(path),
+                "render_device": device,
                 "checkpoint_sha256": checkpoint_hash,
                 "display_clipped_pixels": clipped,
             },

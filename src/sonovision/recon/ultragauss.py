@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -16,8 +15,8 @@ from sonovision.data.types import Sweep, Volume, VolumeGrid
 from sonovision.eval.protocols import split_withheld
 from sonovision.geometry.transforms import sweep_bounds_world
 from sonovision.recon.base import IntegrationStatus, MethodInfo, ReconstructionResult, Reconstructor
+from sonovision.recon.digest import file_sha256, plain, sweep_digest
 from sonovision.recon.implicitvol import coordinate_frame
-from sonovision.recon.studio import sweep_digest
 from sonovision.recon.ultragauss_core import PAPER_CITATION, PAPER_URL, SOURCE_REVISION
 from sonovision.training.percase import fit_per_case
 from sonovision.training.recon_module import ReconstructionDataModule
@@ -117,6 +116,23 @@ class UltraGaussReconstructor(Reconstructor):
         self.checkpoint_path, self.resume_from = checkpoint_path, resume_from
         self.snapshot_minutes = [float(m) for m in (snapshot_minutes or [])]
         self.device = device
+
+    def cache_params(self) -> dict[str, Any] | None:
+        # A fresh fit is the measured, stochastic O4 cost and is never reused; a render from a saved
+        # checkpoint is reproducible and worth keeping as a volume-only cache entry.
+        if self.checkpoint_path is None:
+            return None
+        return {
+            "checkpoint_sha256": file_sha256(self.checkpoint_path),
+            "source_revision": SOURCE_REVISION,  # the renderer that turns the checkpoint into a volume
+            "validation_fraction": self.validation_fraction,  # the membership guard _checkpoint() applies
+            "validation_seed": self.validation_seed,
+            "grid_spacing_xyz": list(self.grid_spacing_xyz),
+            "grid_margin_mm": self.grid_margin_mm,
+            "model": plain(self.model),
+            "volume_shadow": self.volume_shadow,
+            "beam_axis_tolerance_deg": self.beam_axis_tolerance_deg,
+        }
 
     def _partition(self, sweep: Sweep) -> tuple[Sweep, Sweep]:
         training, validation = split_withheld(sweep, self.validation_fraction, self.validation_seed)
@@ -253,8 +269,7 @@ class UltraGaussReconstructor(Reconstructor):
 
         values = module.evaluate_grid(grid, beam_axis=None if beam is None else beam[0])
         clipped = int(((values < 0) | (values > 1)).sum())
-        with Path(path).open("rb") as stream:
-            checkpoint_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+        checkpoint_hash = file_sha256(path)
         volume = Volume(
             np.clip(values, 0, 1).astype(np.float32),
             grid,
@@ -274,6 +289,7 @@ class UltraGaussReconstructor(Reconstructor):
             extras={
                 **membership,
                 "checkpoint_path": str(path),
+                "render_device": device,
                 "checkpoint_sha256": checkpoint_hash,
                 "snapshots": snapshots,
                 "n_gaussians": module.store.n,
