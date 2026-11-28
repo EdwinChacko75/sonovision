@@ -1,0 +1,441 @@
+"""UltraBones100k: real tracked freehand 2D ultrasound sweeps of cadaveric lower limbs with CT bone models.
+
+Source: Wu et al., "UltraBones100k: A reliable automated labeling method and large-scale dataset for
+ultrasound-based bone surface extraction", Computers in Biology and Medicine 194:110435 (2025),
+arXiv:2502.03783. Data: https://huggingface.co/datasets/luohwu/UltraBones100k (CC BY 4.0, 14 specimen
+zips); code: https://github.com/luohwu/UltraBones100k. Cite the paper.
+
+Unlike TRUSTED and SegThy, these are **genuine 2D acquisitions**: 950 x 811 px frames at 0.05392 mm
+per pixel, optically tracked probe poses (``tracking.csv``: tracker position in mm and extrinsic
+x-y-z Euler angles in degrees, plus intensity-refined ``*_optimized`` variants), per-frame bone
+surface labels (``Labels``: thin surface line used by the authors' reconstruction; ``Labels_full``:
+the full labelled band) and a CT bone mesh per anatomy (``CT_bone_segmentations/<anatomy>.stl``)
+already expressed in the tracker frame. The frame-to-world convention is the authors'
+``3D_reconstruction_from_US.py``: ``T_img_2_world = T_tracking @ T_calibration @ T_scale`` with pixel
+centres at ``(col + 0.5, row + 0.5)``; this adapter folds it into the package's pixel-(0,0)-centre
+pose convention and was checked against the released point clouds (median 0.05 mm, one pixel).
+
+A subject is one record (``specimen01_fibula_record01``); records of one specimen share a cadaver,
+so splits group by specimen. The reference label volume is the anatomy's CT mesh voxelised (solid)
+at ``reference_voxel_mm``, cropped to the sweep's bounding box plus a margin so that Dice and surface
+distances describe the scanned region. There is no intensity reference: the frames are the only
+measurement, so ``reference/ssim`` is undefined by design.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import re
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any, Literal
+
+import numpy as np
+from scipy.spatial.transform import Rotation
+from skimage.io import imread
+
+from sonovision.data.datasets.base import SweepCase, SweepDataset
+from sonovision.data.types import Sweep, SweepValidationError, Volume, VolumeGrid
+from sonovision.geometry.transforms import frame_pixel_centers_world
+
+SOURCE_URL = "https://huggingface.co/datasets/luohwu/UltraBones100k"
+CODE_URL = "https://github.com/luohwu/UltraBones100k"
+CITATION = (
+    "Wu L. et al., UltraBones100k: A reliable automated labeling method and large-scale dataset for "
+    "ultrasound-based bone surface extraction, Computers in Biology and Medicine 194:110435 (2025), "
+    "doi:10.1016/j.compbiomed.2025.110435"
+)
+LICENCE = "CC BY 4.0"
+LABELS = {1: "bone"}
+SOURCE_SHAPE_HW = (811, 950)
+# scale_X = scale_Y hard-coded in the authors' reconstruction script; tracking.csv space_factor agrees.
+PIXEL_MM = 0.05392
+#: Probe-to-image calibration from the authors' 3D_reconstruction_from_US.py (mm, extrinsic xyz Euler degrees).
+CALIBRATION_T = (26.44694442, -0.52572229, 128.00100047)
+CALIBRATION_EULER = (92.48865621, -0.46874914, 179.2277322)
+ANATOMIES = ("fibula", "foot", "tibia")
+SUBJECT_PATTERN = re.compile(r"^(?P<specimen>specimen\d{2})_(?P<anatomy>fibula|foot|tibia)_(?P<record>record\d{2})$")
+PoseChoice = Literal["tracked", "optimized"]
+LabelChoice = Literal["Labels", "Labels_full"]
+ReferenceChoice = Literal["anatomy", "merged"]
+
+
+def pose_matrix(translation: Sequence[float], euler_xyz_deg: Sequence[float]) -> np.ndarray:
+    """The authors' ``vectorToMatrix``: extrinsic x-y-z Euler angles in degrees plus a translation."""
+    matrix = np.eye(4)
+    matrix[:3, :3] = Rotation.from_euler("xyz", np.asarray(euler_xyz_deg, dtype=np.float64), degrees=True).as_matrix()
+    matrix[:3, 3] = np.asarray(translation, dtype=np.float64)
+    return matrix
+
+
+CALIBRATION = pose_matrix(CALIBRATION_T, CALIBRATION_EULER)
+
+
+def frame_pose(tracking: np.ndarray, downsample: int = 1) -> np.ndarray:
+    """Package pose (pixel (0,0) centre, frame mm) from the tracker pose of one frame.
+
+    Authors: world = T_tracking @ T_calibration @ diag(s, s, 1) @ (col + 0.5, row + 0.5, 0, 1). With
+    block-mean ``downsample`` d the retained pixel (r', c') is the mean of source block
+    [r'd, r'd + d) x [c'd, c'd + d); its centre is at source pixel coordinates (c'd + d/2 - 0.5 + 0.5)
+    = c'd + d/2, so the package pose (local = (c' * d s, r' * d s, 0)) is the authors' chain followed
+    by a translation of (d/2) s along both in-plane axes.
+    """
+    shift = np.eye(4)
+    shift[0, 3] = shift[1, 3] = downsample / 2 * PIXEL_MM
+    return tracking @ CALIBRATION @ shift
+
+
+def block_mean(images: np.ndarray, factor: int) -> np.ndarray:
+    n, h, w = images.shape
+    if factor == 1:
+        return images.astype(np.float32)
+    hh, ww = h // factor * factor, w // factor * factor
+    return images[:, :hh, :ww].astype(np.float32).reshape(n, hh // factor, factor, ww // factor, factor).mean((2, 4))
+
+
+def block_any(masks: np.ndarray, factor: int) -> np.ndarray:
+    n, h, w = masks.shape
+    if factor == 1:
+        return masks.astype(np.uint8)
+    hh, ww = h // factor * factor, w // factor * factor
+    return masks[:, :hh, :ww].reshape(n, hh // factor, factor, ww // factor, factor).max((2, 4)).astype(np.uint8)
+
+
+def voxelize_mesh(path: Path, pitch_mm: float) -> Volume:
+    """Solid label volume of a watertight STL on an axis-aligned grid of ``pitch_mm`` (trimesh fill)."""
+    import trimesh
+
+    mesh = trimesh.load(str(path), force="mesh")
+    if not isinstance(mesh, trimesh.Trimesh):
+        raise SweepValidationError(f"{path.name} did not load as a triangle mesh")
+    if not mesh.is_watertight:
+        raise SweepValidationError(f"{path.name} is not watertight; cannot voxelise a solid reference")
+    grid = mesh.voxelized(pitch_mm).fill()
+    matrix = np.asarray(grid.matrix, dtype=bool)  # indexed [x, y, z]
+    transform = np.asarray(grid.transform, dtype=np.float64)
+    if not np.allclose(transform[:3, :3], np.eye(3) * pitch_mm, atol=1e-9):
+        raise SweepValidationError("unexpected voxel grid orientation from trimesh")
+    volume_grid = VolumeGrid(
+        shape_zyx=(int(matrix.shape[2]), int(matrix.shape[1]), int(matrix.shape[0])),
+        spacing_xyz=(pitch_mm, pitch_mm, pitch_mm),
+        origin_xyz=(float(transform[0, 3]), float(transform[1, 3]), float(transform[2, 3])),
+    )
+    return Volume(
+        matrix.transpose(2, 1, 0).astype(np.uint8),
+        volume_grid,
+        kind="label",
+        labels=dict(LABELS),
+        metadata={"source": str(path), "voxel_mm": pitch_mm, "faces": len(mesh.faces)},
+    )
+
+
+def crop_volume(volume: Volume, lo_xyz: np.ndarray, hi_xyz: np.ndarray) -> Volume:
+    """Sub-volume covering world box ``[lo, hi]`` (clipped to the volume); empty overlap keeps one voxel."""
+    grid = volume.grid
+    lo_idx = np.floor((lo_xyz - np.asarray(grid.origin_xyz)) / np.asarray(grid.spacing_xyz)).astype(int)
+    hi_idx = np.ceil((hi_xyz - np.asarray(grid.origin_xyz)) / np.asarray(grid.spacing_xyz)).astype(int)
+    shape_xyz = np.asarray(grid.shape_xyz)
+    lo_idx = np.clip(lo_idx, 0, shape_xyz - 1)
+    hi_idx = np.clip(hi_idx, lo_idx + 1, shape_xyz)
+    array = volume.array[lo_idx[2] : hi_idx[2], lo_idx[1] : hi_idx[1], lo_idx[0] : hi_idx[0]]
+    origin = np.asarray(grid.origin_xyz) + lo_idx * np.asarray(grid.spacing_xyz)
+    new_grid = VolumeGrid(
+        shape_zyx=(int(array.shape[0]), int(array.shape[1]), int(array.shape[2])),
+        spacing_xyz=grid.spacing_xyz,
+        origin_xyz=(float(origin[0]), float(origin[1]), float(origin[2])),
+    )
+    return Volume(
+        np.ascontiguousarray(array), new_grid, kind=volume.kind, labels=volume.labels, metadata=dict(volume.metadata)
+    )
+
+
+class UltraBonesDataset(SweepDataset):
+    """One subject per tracked sweep record; CT bone mesh as the voxelised reference label."""
+
+    name = "ultrabones100k"
+    is_synthetic = False
+    reference_labels_trainable = True  # CC BY 4.0; per-frame bone labels are part of the release
+    labels = dict(LABELS)
+
+    def __init__(
+        self,
+        root: str | Path,
+        specimens: Sequence[str] | None = None,
+        anatomies: Sequence[str] | None = None,
+        subjects: Sequence[str] | None = None,
+        poses: PoseChoice = "tracked",
+        frame_labels: LabelChoice = "Labels",
+        downsample: int = 4,
+        frame_stride: int = 1,
+        reference: ReferenceChoice = "anatomy",
+        reference_voxel_mm: float = 0.5,
+        reference_margin_mm: float = 5.0,
+        cache_dir: str | Path | None = None,
+    ) -> None:
+        self.root = Path(root)
+        if poses not in ("tracked", "optimized"):
+            raise ValueError("poses must be 'tracked' or 'optimized'")
+        if frame_labels not in ("Labels", "Labels_full"):
+            raise ValueError("frame_labels must be 'Labels' or 'Labels_full'")
+        if reference not in ("anatomy", "merged"):
+            raise ValueError("reference must be 'anatomy' or 'merged'")
+        for name, value in (("downsample", downsample), ("frame_stride", frame_stride)):
+            if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        if not np.isfinite(reference_voxel_mm) or reference_voxel_mm <= 0 or reference_margin_mm < 0:
+            raise ValueError("reference_voxel_mm must be positive and reference_margin_mm non-negative")
+        self.poses, self.frame_labels, self.downsample, self.frame_stride = (
+            poses,
+            frame_labels,
+            downsample,
+            frame_stride,
+        )
+        self.reference, self.reference_voxel_mm = reference, float(reference_voxel_mm)
+        self.reference_margin_mm = float(reference_margin_mm)
+        self.cache_dir = None if cache_dir is None else Path(cache_dir)
+        wanted_anatomies = set(ANATOMIES if anatomies is None else anatomies)
+        if wanted_anatomies - set(ANATOMIES):
+            raise ValueError(f"anatomies must be from {ANATOMIES}")
+        discovered: list[str] = []
+        for specimen_dir in sorted(self.root.glob("specimen[0-9][0-9]")):
+            if specimens is not None and specimen_dir.name not in set(specimens):
+                continue
+            records_dir = specimen_dir / "ultrasound_records"
+            if not records_dir.is_dir():
+                raise SweepValidationError(f"{specimen_dir} has no ultrasound_records directory")
+            for anatomy in sorted(wanted_anatomies):
+                for record_dir in sorted((records_dir / anatomy).glob("record[0-9][0-9]")):
+                    if (record_dir / "tracking.csv").is_file():
+                        discovered.append(f"{specimen_dir.name}_{anatomy}_{record_dir.name}")
+        if specimens is not None and (set(specimens) - {s.split("_")[0] for s in discovered}):
+            raise KeyError(f"specimens not found under {self.root}: {sorted(set(specimens))}")
+        if subjects is not None:
+            unknown = sorted(set(subjects) - set(discovered))
+            if unknown:
+                raise KeyError(f"Unknown UltraBones subjects {unknown}")
+            discovered = sorted(set(subjects))
+        if not discovered:
+            raise SweepValidationError(
+                f"No UltraBones100k records found under {self.root} (expected specimenNN/ultrasound_records)"
+            )
+        self._subjects = discovered
+        self.groups: dict[str, str] = {s: s.split("_")[0] for s in discovered}
+
+    # ------------------------------------------------------------------ paths
+    def _parts(self, subject: str) -> tuple[str, str, str]:
+        match = SUBJECT_PATTERN.match(subject)
+        if match is None:
+            raise KeyError(subject)
+        return match["specimen"], match["anatomy"], match["record"]
+
+    def record_dir(self, subject: str) -> Path:
+        specimen, anatomy, record = self._parts(subject)
+        return self.root / specimen / "ultrasound_records" / anatomy / record
+
+    def mesh_path(self, subject: str) -> Path:
+        specimen, anatomy, _ = self._parts(subject)
+        name = f"{anatomy}.stl" if self.reference == "anatomy" else "CT_bone_model_merged.stl"
+        return self.root / specimen / "CT_bone_segmentations" / name
+
+    # ------------------------------------------------------------------ dataset API
+    @property
+    def subject_ids(self) -> list[str]:
+        return list(self._subjects)
+
+    @property
+    def specimens(self) -> list[str]:
+        return sorted(set(self.groups.values()))
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            **super().describe(),
+            "n_specimens": len(self.specimens),
+            "poses": self.poses,
+            "frame_labels": self.frame_labels,
+            "downsample": self.downsample,
+            "frame_stride": self.frame_stride,
+            "reference": self.reference,
+            "reference_voxel_mm": self.reference_voxel_mm,
+            "acquisition": "tracked_freehand",
+            "licence": LICENCE,
+            "citation": CITATION,
+            "source": SOURCE_URL,
+        }
+
+    # ------------------------------------------------------------------ frames
+    def _tracking(self, subject: str) -> tuple[list[int], np.ndarray]:
+        rows = list(csv.DictReader((self.record_dir(subject) / "tracking.csv").open()))
+        if not rows:
+            raise SweepValidationError(f"{subject}: empty tracking.csv")
+        suffix = "" if self.poses == "tracked" else "_optimized"
+        timestamps, poses = [], []
+        for row in rows:
+            factor = float(row.get("space_factor", PIXEL_MM))
+            if not np.isclose(factor, PIXEL_MM, atol=1e-6):
+                raise SweepValidationError(
+                    f"{subject}: space_factor {factor} differs from the authors' {PIXEL_MM} mm/px"
+                )
+            if (int(row["height"]), int(row["width"])) != SOURCE_SHAPE_HW:
+                raise SweepValidationError(
+                    f"{subject}: frame size {(row['height'], row['width'])} is not {SOURCE_SHAPE_HW}"
+                )
+            translation = [float(row[f"{axis}{suffix}"]) for axis in ("x", "y", "z")]
+            euler = [float(row[f"euler_{axis}{suffix}"]) for axis in ("x", "y", "z")]
+            timestamps.append(int(row["timestamp"]))
+            poses.append(frame_pose(pose_matrix(translation, euler), self.downsample))
+        return timestamps, np.stack(poses)
+
+    def _cache_path(self, subject: str) -> Path | None:
+        if self.cache_dir is None:
+            return None
+        return (
+            self.cache_dir
+            / f"{subject}_{self.poses}_{self.frame_labels}_ds{self.downsample}_stride{self.frame_stride}.npz"
+        )
+
+    def _frames(self, subject: str) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[str]]:
+        """Downsampled images [N, H, W] in [0, 1], masks [N, H, W] uint8, poses [N, 4, 4], frame ids."""
+        record = self.record_dir(subject)
+        timestamps, poses = self._tracking(subject)
+        selected = list(range(0, len(timestamps), self.frame_stride))
+        digest = hashlib.sha256((record / "tracking.csv").read_bytes()).hexdigest()
+        cache = self._cache_path(subject)
+        if cache is not None and cache.is_file():
+            with np.load(cache, allow_pickle=False) as rec:
+                if str(rec["tracking_sha256"]) == digest and int(rec["schema"]) == 1:
+                    return rec["images"], rec["masks"], rec["poses"], [str(f) for f in rec["frame_ids"]]
+        images, masks = [], []
+        for index in selected:
+            stamp = timestamps[index]
+            image = imread(record / "UltrasoundImages" / f"{stamp}.png")
+            label = imread(record / self.frame_labels / f"{stamp}_label.png")
+            if image.ndim == 3:
+                image = image[..., 0]
+            if label.ndim == 3:
+                label = label[..., 0]
+            if image.shape != SOURCE_SHAPE_HW or label.shape != SOURCE_SHAPE_HW:
+                raise SweepValidationError(
+                    f"{subject}: frame {stamp} has shape {image.shape}, expected {SOURCE_SHAPE_HW}"
+                )
+            images.append(image)
+            masks.append(label > 0)
+        stacked = block_mean(np.stack(images), self.downsample) / 255.0
+        stacked_masks = block_any(np.stack(masks), self.downsample)
+        chosen_poses = poses[selected]
+        frame_ids = [f"{timestamps[i]}" for i in selected]
+        if cache is not None:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache.with_name(cache.stem + ".tmp.npz")
+            np.savez_compressed(
+                tmp,
+                schema=np.int64(1),
+                tracking_sha256=np.str_(digest),
+                images=stacked.astype(np.float32),
+                masks=stacked_masks,
+                poses=chosen_poses,
+                frame_ids=np.asarray(frame_ids),
+            )
+            tmp.replace(cache)
+        return stacked.astype(np.float32), stacked_masks, chosen_poses, frame_ids
+
+    def _reference(self, subject: str, sweep: Sweep) -> Volume:
+        mesh = self.mesh_path(subject)
+        if not mesh.is_file():
+            raise SweepValidationError(f"{subject}: missing CT mesh {mesh}")
+        cache = (
+            None
+            if self.cache_dir is None
+            else self.cache_dir / f"{mesh.parent.parent.name}_{mesh.stem}_{self.reference_voxel_mm:g}mm.npz"
+        )
+        if cache is not None and cache.is_file():
+            with np.load(cache, allow_pickle=False) as rec:
+                shape, spacing, origin = rec["shape_zyx"], rec["spacing_xyz"], rec["origin_xyz"]
+                grid = VolumeGrid(
+                    (int(shape[0]), int(shape[1]), int(shape[2])),
+                    (float(spacing[0]), float(spacing[1]), float(spacing[2])),
+                    (float(origin[0]), float(origin[1]), float(origin[2])),
+                )
+                full = Volume(rec["labels"], grid, kind="label", labels=dict(LABELS), metadata={"source": str(mesh)})
+        else:
+            full = voxelize_mesh(mesh, self.reference_voxel_mm)
+            if cache is not None:
+                cache.parent.mkdir(parents=True, exist_ok=True)
+                tmp = cache.with_name(cache.stem + ".tmp.npz")
+                np.savez_compressed(
+                    tmp,
+                    shape_zyx=np.asarray(full.grid.shape_zyx),
+                    spacing_xyz=np.asarray(full.grid.spacing_xyz),
+                    origin_xyz=np.asarray(full.grid.origin_xyz),
+                    labels=full.array.astype(np.uint8),
+                )
+                tmp.replace(cache)
+        corners = np.concatenate(
+            [
+                frame_pixel_centers_world(pose, sweep.frame_shape_hw, sweep.spacing_rc).reshape(-1, 3)[[0, -1]]
+                for pose in sweep.poses
+            ]
+            + [
+                frame_pixel_centers_world(pose, sweep.frame_shape_hw, sweep.spacing_rc)[[0, -1], [-1, 0]]
+                for pose in sweep.poses
+            ]
+        )
+        lo, hi = corners.min(0) - self.reference_margin_mm, corners.max(0) + self.reference_margin_mm
+        cropped = crop_volume(full, lo, hi)
+        cropped.metadata.update(
+            {
+                "crop_box_mm": [lo.tolist(), hi.tolist()],
+                "reference": self.reference,
+                "voxel_mm": self.reference_voxel_mm,
+            }
+        )
+        return cropped
+
+    def load(self, subject: str) -> SweepCase:
+        if subject not in self._subjects:
+            raise KeyError(subject)
+        specimen, anatomy, record = self._parts(subject)
+        images, masks, poses, frame_ids = self._frames(subject)
+        spacing = PIXEL_MM * self.downsample
+        provenance = {
+            "specimen": specimen,
+            "anatomy": anatomy,
+            "record": record,
+            "poses": self.poses,
+            "frame_labels": self.frame_labels,
+            "downsample": self.downsample,
+            "frame_stride": self.frame_stride,
+            "source_pixel_mm": PIXEL_MM,
+            "calibration_t": list(CALIBRATION_T),
+            "calibration_euler_xyz_deg": list(CALIBRATION_EULER),
+            "citation": CITATION,
+            "licence": LICENCE,
+            "source": SOURCE_URL,
+        }
+        sweep = Sweep(
+            images,
+            poses,
+            (spacing, spacing),
+            subject,
+            masks=masks,
+            labels=dict(LABELS),
+            frame_ids=frame_ids,
+            sweep_ids=[record] * len(frame_ids),
+            pose_source="tracked",
+            metadata={
+                "dataset": self.name,
+                "synthetic": False,
+                "acquisition": "tracked_freehand",
+                "acquisition_note": (
+                    "genuine tracked freehand 2D frames of an ex-vivo lower limb (optical tracking, "
+                    "authors' probe calibration); frames carry real acoustics and may disagree between passes"
+                ),
+                **provenance,
+            },
+        )
+        return SweepCase(
+            sweep=sweep,
+            reference_label_volume=self._reference(subject, sweep),
+            reference_intensity_volume=None,
+            metadata={"synthetic": False, "acquisition": "tracked_freehand", **provenance},
+        )
