@@ -4,7 +4,7 @@
     sonovision-sync push outputs/trusted-ultragauss-test --tier checkpoints
     sonovision-sync pull trusted-ultragauss-test --tier artefacts        # -> outputs/trusted-ultragauss-test
     sonovision-sync push-cache | pull-cache                              # data/cache/reconstructions
-    sonovision-sync list                                                 # runs in the bucket
+    sonovision-sync list [prefix]                                        # one level of run names in the bucket
 
 A thin wrapper over ``aws s3 sync`` (the AWS CLI must be installed and signed in, ``aws sso login``).
 The bucket layout mirrors the local tree: ``s3://<bucket>/outputs/<run>/`` and
@@ -12,8 +12,13 @@ The bucket layout mirrors the local tree: ``s3://<bucket>/outputs/<run>/`` and
 CSV, Markdown, HTML, PNG), ``artefacts`` (+ NIfTI and NumPy volumes and frame arrays), ``checkpoints``
 (+ Lightning checkpoints and TensorBoard logs), ``all``. Nothing outside the output root or the
 reconstruction cache is ever uploaded (foundation-model weights in particular), nothing is deleted
-on either side, and ``.tmp`` files are always skipped. ``sync.after_run`` in the Hydra config pushes
-a tier automatically when a run ends; a failed push is logged and never fails the run.
+on either side, and ``.tmp`` files are always skipped. Run names are paths relative to ``outputs/``
+and nest the way ``hydra.run.dir`` nests them (``<experiment>/<timestamp>`` unless a run directory
+is given), so ``list`` shows one level at a time. The local ``outputs/aws`` mirror written by
+``instance.sh pull-outputs`` is refused, so it can never be pushed back under itself.
+``sync.after_run`` in the Hydra config pushes a tier automatically when an evaluate, reconstruct,
+segment, benchmark or train run ends (never ``synth``), within ``sync.timeout_s``; a failed or
+timed-out push is logged and never fails the run.
 """
 
 from __future__ import annotations
@@ -31,6 +36,8 @@ DEFAULT_BUCKET = "sonovision-capstone-216241083409"
 BUCKET_ENV = "SONOVISION_S3_BUCKET"
 OUTPUTS_PREFIX = "outputs"
 CACHE_PREFIX = "data/cache/reconstructions"
+MIRROR_DIR = "aws"  # instance.sh pull-outputs mirrors the whole bucket into outputs/aws
+DEFAULT_TIMEOUT_S = 600.0
 RECORD_PATTERNS: tuple[str, ...] = ("*.json", "*.yaml", "*.yml", "*.log", "*.csv", "*.md", "*.txt", "*.html", "*.png")
 ARTEFACT_PATTERNS: tuple[str, ...] = ("*.nii", "*.nii.gz", "*.npz", "*.npy", "*.svg")
 CHECKPOINT_PATTERNS: tuple[str, ...] = ("*.ckpt", "*tfevents*")
@@ -72,6 +79,11 @@ def run_name(run_dir: str | Path, root: Path) -> str:
         raise SyncError(f"{resolved} is outside the output root {root}; only run directories are synced") from exc
     if relative == Path() or relative.parts[0] in {".", ".."}:
         raise SyncError(f"{resolved} is the output root itself; name one run directory under it")
+    if relative.parts[0] == MIRROR_DIR:
+        raise SyncError(
+            f"{resolved} is inside the bucket mirror outputs/{MIRROR_DIR} (instance.sh pull-outputs); "
+            "push the original run directory, not the mirror"
+        )
     return relative.as_posix()
 
 
@@ -97,20 +109,30 @@ def sync_command(source: str, destination: str, tier: str, *, dry_run: bool = Fa
     return command
 
 
-def run_aws(command: Sequence[str]) -> int:
+def run_aws(command: Sequence[str], *, timeout: float | None = None) -> int:
+    """Run the AWS CLI; a ``timeout`` (seconds) kills it and raises ``subprocess.TimeoutExpired``."""
     executable = shutil.which(command[0])
     if executable is None:
         raise SyncError("the AWS CLI (`aws`) is not installed or not on PATH; see docs/compute.md")
     LOGGER.info("running: %s", " ".join(command))
-    return subprocess.run([executable, *command[1:]], check=False).returncode
+    return subprocess.run([executable, *command[1:]], check=False, timeout=timeout).returncode
 
 
-def push_run(run_dir: str | Path, tier: str, *, bucket: str, root: Path, dry_run: bool = False) -> int:
+def push_run(
+    run_dir: str | Path,
+    tier: str,
+    *,
+    bucket: str,
+    root: Path,
+    dry_run: bool = False,
+    timeout: float | None = None,
+) -> int:
     name = run_name(run_dir, root)
     source = Path(run_dir).resolve()
     if not source.is_dir():
         raise SyncError(f"{source} is not a directory")
-    return run_aws(sync_command(str(source), f"s3://{bucket}/{OUTPUTS_PREFIX}/{name}", tier, dry_run=dry_run))
+    command = sync_command(str(source), f"s3://{bucket}/{OUTPUTS_PREFIX}/{name}", tier, dry_run=dry_run)
+    return run_aws(command, timeout=timeout)
 
 
 def pull_run(name: str, tier: str, *, bucket: str, root: Path, dry_run: bool = False) -> int:
@@ -129,19 +151,36 @@ def pull_cache(*, bucket: str, cache_dir: Path, dry_run: bool = False) -> int:
     return run_aws(sync_command(f"s3://{bucket}/{CACHE_PREFIX}", str(cache_dir), "all", dry_run=dry_run))
 
 
-def list_runs(*, bucket: str) -> int:
-    return run_aws(["aws", "s3", "ls", f"s3://{bucket}/{OUTPUTS_PREFIX}/"])
+def list_runs(*, bucket: str, prefix: str = "") -> int:
+    """One level of names under ``outputs/<prefix>/``; run names nest like ``hydra.run.dir``."""
+    below = prefix.strip("/")
+    return run_aws(["aws", "s3", "ls", f"s3://{bucket}/{OUTPUTS_PREFIX}/" + (f"{below}/" if below else "")])
 
 
 def sync_after_run(sync_cfg: Mapping[str, Any] | None, run_dir: str | Path, root: str | Path) -> None:
-    """Post-run hook: push ``run_dir`` at the configured tier. Logs problems, never raises."""
-    tier = None if sync_cfg is None else sync_cfg.get("after_run")
+    """Post-run hook: push ``run_dir`` at the configured tier within ``timeout_s``. Logs problems, never raises."""
+    settings = dict(sync_cfg or {})
+    tier = settings.get("after_run")
     if not tier:
         return
-    bucket = bucket_from_env(None if sync_cfg is None else sync_cfg.get("bucket"))
+    bucket = bucket_from_env(settings.get("bucket"))
+    timeout = settings.get("timeout_s", DEFAULT_TIMEOUT_S)
+    for handler in logging.getLogger().handlers:  # the job log is a record: ship everything written so far
+        handler.flush()
     try:
-        code = push_run(run_dir, str(tier), bucket=bucket, root=Path(root).resolve())
-    except (SyncError, OSError) as exc:
+        code = push_run(
+            run_dir,
+            str(tier),
+            bucket=bucket,
+            root=Path(root).resolve(),
+            timeout=None if timeout is None else float(timeout),
+        )
+    except subprocess.TimeoutExpired:
+        LOGGER.warning(
+            "post-run sync of %s gave up after %s s; push it later with sonovision-sync push", run_dir, timeout
+        )
+        return
+    except (SyncError, OSError, ValueError) as exc:
         LOGGER.warning("post-run sync skipped: %s", exc)
         return
     if code != 0:
@@ -169,7 +208,8 @@ def main(argv: list[str] | None = None) -> None:
     pull.add_argument("--tier", default="records", choices=list(TIERS))
     commands.add_parser("push-cache", help="data/cache/reconstructions -> bucket")
     commands.add_parser("pull-cache", help="bucket -> data/cache/reconstructions")
-    commands.add_parser("list", help="run names in the bucket")
+    listing = commands.add_parser("list", help="one level of run names in the bucket")
+    listing.add_argument("prefix", nargs="?", default="", help="look one level below this name (default: top level)")
     args = parser.parse_args(argv)
     bucket = bucket_from_env(args.bucket)
     root = output_root(args.output_root)
@@ -185,9 +225,11 @@ def main(argv: list[str] | None = None) -> None:
         elif args.command == "pull-cache":
             codes = [pull_cache(bucket=bucket, cache_dir=cache_dir, dry_run=args.dry_run)]
         elif args.command == "list":
-            codes = [list_runs(bucket=bucket)]
+            codes = [list_runs(bucket=bucket, prefix=args.prefix)]
     except SyncError as exc:
         raise SystemExit(str(exc)) from exc
+    except OSError as exc:
+        raise SystemExit(f"the AWS CLI could not be run: {exc}") from exc
     failed = [code for code in codes if code != 0]
     if failed:
         raise SystemExit(f"aws exited with {failed[0]}")

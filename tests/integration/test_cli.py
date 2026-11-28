@@ -2,7 +2,6 @@
 
 import json
 import os
-import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -167,15 +166,9 @@ def test_evaluate_reuses_cached_reconstruction_across_runs(tmp_path):
     assert runtime(off, "reconstruction_cache_hit") == 0
 
 
-def test_evaluate_after_run_sync_pushes_records_once(tmp_path, monkeypatch):
+def test_evaluate_after_run_sync_pushes_records_once_and_synth_never(tmp_path, monkeypatch, fake_aws_installer):
     bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    stub = bin_dir / "aws"
-    stub.write_text(
-        f"#!{sys.executable}\nimport json, os, sys\n"
-        "open(os.environ['FAKE_AWS_LOG'], 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
-    )
-    stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
+    fake_aws_installer(bin_dir)
     log = tmp_path / "aws.log"
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
     monkeypatch.setenv("FAKE_AWS_LOG", str(log))
@@ -194,3 +187,12 @@ def test_evaluate_after_run_sync_pushes_records_once(tmp_path, monkeypatch):
     assert len(calls) == 1
     assert calls[0][:4] == ["s3", "sync", str(root / "smoke-run"), "s3://test-bucket/outputs/smoke-run"]
     assert "*.json" in calls[0] and "*.ckpt" not in calls[0]
+    cli(
+        "synth",
+        "+experiment=synthetic_smoke",
+        "sync.after_run=records",
+        f"paths.output_root={root}",
+        f"hydra.run.dir={root}/synth-run",
+    )
+    assert (root / "synth-run" / "dataset").is_dir()
+    assert len(log.read_text().splitlines()) == 1  # a dataset manifest is not a run

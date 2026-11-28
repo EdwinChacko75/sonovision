@@ -3,8 +3,6 @@
 import json
 import logging
 import os
-import stat
-import sys
 from pathlib import Path
 
 import pytest
@@ -24,26 +22,17 @@ from sonovision.cli.sync import (
     sync_command,
 )
 
-STUB = """#!{python}
-import json, os, sys
-with open(os.environ["FAKE_AWS_LOG"], "a") as log:
-    log.write(json.dumps(sys.argv[1:]) + "\\n")
-sys.exit(int(os.environ.get("FAKE_AWS_EXIT", "0")))
-"""
-
 
 @pytest.fixture
-def fake_aws(tmp_path, monkeypatch):
+def fake_aws(tmp_path, monkeypatch, fake_aws_installer):
     """An `aws` on PATH that records its arguments instead of talking to S3."""
     bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    stub = bin_dir / "aws"
-    stub.write_text(STUB.format(python=sys.executable))
-    stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
+    fake_aws_installer(bin_dir)
     log = tmp_path / "aws.log"
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
     monkeypatch.setenv("FAKE_AWS_LOG", str(log))
     monkeypatch.delenv("FAKE_AWS_EXIT", raising=False)
+    monkeypatch.delenv("FAKE_AWS_SLEEP", raising=False)
     monkeypatch.delenv(sync.BUCKET_ENV, raising=False)
 
     def calls():
@@ -192,6 +181,46 @@ def test_sync_after_run_logs_failures_and_never_raises(tmp_path, monkeypatch, fa
     assert "aws exit 1" in messages[2]
     assert "AWS CLI" in messages[3]
     assert len(fake_aws()) == 2  # only the two valid pushes reached aws
+
+
+def test_push_and_pull_refuse_the_pull_outputs_mirror(tmp_path, fake_aws):
+    root, run = _run_dir(tmp_path, "aws/trusted-test")
+    with pytest.raises(SyncError, match="mirror"):
+        run_name(run, root)
+    with pytest.raises(SystemExit, match="mirror"):
+        sync.main(["--output-root", str(root), "push", str(run)])
+    with pytest.raises(SystemExit, match="mirror"):
+        sync.main(["--output-root", str(root), "pull", "aws/trusted-test"])
+    assert fake_aws() == []
+
+
+def test_list_shows_one_level_under_an_optional_prefix(fake_aws):
+    sync.main(["--bucket", "b", "list"])
+    sync.main(["--bucket", "b", "list", "/trusted-dynunet-v1/"])
+    assert fake_aws() == [["s3", "ls", "s3://b/outputs/"], ["s3", "ls", "s3://b/outputs/trusted-dynunet-v1/"]]
+
+
+def test_after_run_push_gives_up_after_its_time_limit(tmp_path, monkeypatch, fake_aws, caplog):
+    root, run = _run_dir(tmp_path)
+    monkeypatch.setenv("FAKE_AWS_SLEEP", "30")
+    with caplog.at_level(logging.WARNING, logger="sonovision.cli.sync"):
+        sync_after_run({"after_run": "records", "timeout_s": 0.5}, run, root)
+    assert "gave up after 0.5 s" in caplog.text and len(fake_aws()) == 1
+    with caplog.at_level(logging.WARNING, logger="sonovision.cli.sync"):
+        sync_after_run({"after_run": "records", "timeout_s": "soon"}, run, root)  # a bad limit is logged too
+    assert "post-run sync skipped" in caplog.text and len(fake_aws()) == 1
+
+
+def test_main_reports_an_aws_that_cannot_be_executed(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "broken"
+    bin_dir.mkdir()
+    broken = bin_dir / "aws"
+    broken.write_bytes(b"\x00\x01 not a program")
+    broken.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir))
+    root, run = _run_dir(tmp_path)
+    with pytest.raises(SystemExit, match="could not be run"):
+        sync.main(["--output-root", str(root), "push", str(run)])
 
 
 def test_help_mentions_every_subcommand(capsys):

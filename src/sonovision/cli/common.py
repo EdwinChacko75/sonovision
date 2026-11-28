@@ -112,7 +112,8 @@ def run(cfg: DictConfig, *, stage: str = "evaluate") -> Path:
             )
             reports.append(result.report)
         (output / "summary.json").write_text(json.dumps(aggregate_reports(reports), indent=2, allow_nan=False))
-    sync_run_outputs(cfg, output)
+    if stage != "synth":  # a dataset manifest is not a run; see configs/sync/default.yaml
+        sync_run_outputs(cfg, output)
     print(f"{DISCLAIMER}\nOutputs: {output}")
     return output
 

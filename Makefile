@@ -75,8 +75,8 @@ sync-push-cache:    ## data/cache/reconstructions -> S3
 sync-pull-cache:    ## S3 -> data/cache/reconstructions
 	sonovision-sync pull-cache
 
-sync-list:          ## run names in the bucket
-	sonovision-sync list
+sync-list:          ## one level of run names in the bucket   (make sync-list PREFIX=<experiment> to look below it)
+	sonovision-sync list $(PREFIX)
 
 clean:
 	rm -rf build dist .pytest_cache .mypy_cache .ruff_cache htmlcov coverage.xml

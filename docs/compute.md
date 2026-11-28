@@ -68,7 +68,7 @@ by hand. The bucket mirrors the local tree:
 
 | local | bucket | command |
 |---|---|---|
-| `outputs/<run>/` | `s3://sonovision-capstone-216241083409/outputs/<run>/` | `sonovision-sync push outputs/<run> --tier records\|artefacts\|checkpoints\|all`, `sonovision-sync pull <run> --tier ...`, `sonovision-sync list` |
+| `outputs/<run>/` | `s3://sonovision-capstone-216241083409/outputs/<run>/` | `sonovision-sync push outputs/<run> --tier records\|artefacts\|checkpoints\|all`, `sonovision-sync pull <run> --tier ...`, `sonovision-sync list [prefix]` |
 | `data/cache/reconstructions/` | `s3://.../data/cache/reconstructions/` | `sonovision-sync push-cache`, `sonovision-sync pull-cache` (also carried by `make aws-upload-cache` / `aws-pull-data`) |
 
 Tiers are cumulative. `records` is `metrics.json`, `metadata.json`, configs, logs, tables and
@@ -76,14 +76,23 @@ figures: a few MB per run. `artefacts` adds the reconstructed and segmented volu
 and withheld renders (20 to 40 MB per subject). `checkpoints` adds `*.ckpt` and TensorBoard logs:
 the expensive part of a neural run, 50 to 200 MB per subject. `all` adds everything else.
 
+Run names are paths under `outputs/` and nest the way `hydra.run.dir` nests them: a run started
+without `hydra.run.dir=` lives at `<experiment>/<timestamp>`, so `sonovision-sync list` shows the
+experiments and `sonovision-sync list <experiment>` the runs below one; `pull <experiment>` would
+mirror every run under it.
+
 Every evaluate, reconstruct, segment, benchmark and train run pushes its own `records` tier when
 it finishes (`sync.after_run: records` in `configs/sync/default.yaml`; `sync.after_run=null`
-disables it, and the smoke experiments set that). A push that fails, for instance because the SSO
-token expired, is logged and does not fail the run: push it later. Volumes and checkpoints are
+disables it, and the smoke experiments set that; `synth` writes a dataset manifest, not a run, and
+never pushes). A push that fails, for instance because the SSO token expired, is logged and does
+not fail the run, and one still running after `sync.timeout_s` (600 s) is abandoned the same way:
+push it later. The job log in the bucket ends where the push started (the push's own outcome is
+only in the local log); a later `sonovision-sync push` refreshes it. Volumes and checkpoints are
 pushed on request (`make sync-push RUN=outputs/<run> TIER=checkpoints`), so decide per run what
-is worth keeping. The tool refuses paths outside the output root, never uploads `weights/`
-(MedSAM2 weights must not enter the bucket), never deletes on either side, and skips `*.tmp`.
-TRUSTED-derived outputs and cache entries stay in this private bucket under the DUA.
+is worth keeping. The tool refuses paths outside the output root and the `outputs/aws` mirror
+written by `make aws-pull-outputs` (so a mirror can never be pushed back under itself), never
+uploads `weights/` (MedSAM2 weights must not enter the bucket), never deletes on either side, and
+skips `*.tmp`. TRUSTED-derived outputs and cache entries stay in this private bucket under the DUA.
 
 ## Shared account etiquette
 
