@@ -87,6 +87,8 @@ def subject_level_split(
     """
     if len(fractions) != 3 or any(f < 0 for f in fractions) or not np.isclose(sum(fractions), 1.0):
         raise ValueError(f"fractions must be three non-negative numbers summing to 1, got {fractions}")
+    if fractions[2] == 0:
+        raise ValueError("the test fraction must be positive; nothing may be evaluated on training subjects")
     ids = sorted(set(subject_ids))
     if len(ids) != len(subject_ids):
         raise ValueError("subject_ids contains duplicates")

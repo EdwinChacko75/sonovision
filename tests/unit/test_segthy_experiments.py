@@ -196,10 +196,14 @@ def test_volumetry_script_end_to_end(segthy_root, tmp_path):
     rec = bench_volumetry.rebuild(mask, 2, "shape")
     assert rows[0]["gaps"]["2_shape"]["dice"] == pytest.approx(bench_volumetry.dice(rec, mask))
     assert rows[0]["gaps"]["2_shape"]["volume_ml"] == pytest.approx(float(rec.sum() / 1000.0))
-    # a second run resumes: the three finished cases are skipped and the fourth appended
+    # a second run resumes: the three finished cases are skipped and the fourth appended; a truncated
+    # last line from an interrupted write (no newline) is dropped and that case redone, never appended to
+    with (out / "results.jsonl").open("a") as stream:
+        stream.write('{"case": "031_P2_')
     segthy_volumetry.main(args)
-    rows = [json.loads(line) for line in (out / "results.jsonl").open()]
-    assert [r["case"] for r in rows] == sorted(EXPERT)
+    text = (out / "results.jsonl").read_text()
+    rows = [json.loads(line) for line in text.splitlines()]
+    assert [r["case"] for r in rows] == sorted(EXPERT) and text.endswith("\n")
     assert "(4 scans, labels: expert)" in (out / "VOLUMETRY.md").read_text()
 
 
@@ -308,7 +312,9 @@ def test_second_round_guards():
     from sonovision.seg.unet2d import pad_frames
 
     ids = [f"s{i}" for i in range(5)]
-    assert subject_level_split(ids, (1.0, 0.0, 0.0), seed=0)["val"] == []
+    assert subject_level_split(ids, (0.8, 0.0, 0.2), seed=0)["val"] == []
+    with _pytest.raises(ValueError, match="test fraction"):
+        subject_level_split(ids, (1.0, 0.0, 0.0), seed=0)
     assert subject_level_split(ids, (0.0, 0.0, 1.0), seed=0)["train"] == []
     with _pytest.raises(ValueError, match="exceed"):
         pad_frames(np.zeros((2, 200, 90), np.float32), 128)

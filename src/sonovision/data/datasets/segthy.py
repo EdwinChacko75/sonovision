@@ -22,7 +22,9 @@ TRUSTED-style :func:`~sonovision.data.reslice.reslice_sweep` with explicit sweep
 
 from __future__ import annotations
 
+import os
 import re
+import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
@@ -234,7 +236,7 @@ class SegThyDataset(SweepDataset):
         )
         if cache is not None:
             cache.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cache.with_name(cache.stem + ".tmp.npz")
+            tmp = cache.with_name(f"{cache.stem}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp.npz")
             g = intensity.grid
             np.savez(
                 tmp,

@@ -47,19 +47,33 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return ap.parse_args(argv)
 
 
+def read_rows(path: Path) -> list[dict]:
+    """Complete rows of a results.jsonl; a truncated or malformed line (interrupted write) is skipped."""
+    rows: list[dict] = []
+    if not path.exists():
+        return rows
+    with path.open() as stream:
+        for line in stream:
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict) and "case" in row:
+                rows.append(row)
+    return rows
+
+
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     rows_path = out / "results.jsonl"
-    done: set[str] = set()
+    kept = read_rows(rows_path)
     if rows_path.exists():
-        with rows_path.open() as stream:
-            for line in stream:
-                try:
-                    done.add(json.loads(line)["case"])
-                except (json.JSONDecodeError, KeyError):
-                    continue  # a truncated last line from an interrupted run is redone
+        # Rewrite only the complete rows so a truncated last line from an interrupted run is redone
+        # instead of being appended to.
+        rows_path.write_text("".join(json.dumps(row) + "\n" for row in kept))
+    done = {row["case"] for row in kept}
     # Only the reference label volume is scored; the sagittal sweep is the one whose frames are thinned.
     dataset = SegThyDataset(
         args.root, source=args.source, downsample=args.downsample, sweeps=["sagittal"], cache_dir=args.cache_dir
@@ -84,8 +98,7 @@ def main(argv: list[str] | None = None) -> None:
             rows.flush()
             print(f"[{i + 1}/{len(cases)}] {case}: {row['reference_ml']:.2f} mL", flush=True)
 
-    all_rows = [json.loads(line) for line in rows_path.open()]
-    (out / "VOLUMETRY.md").write_text(volumetry_report(all_rows, gaps))
+    (out / "VOLUMETRY.md").write_text(volumetry_report(read_rows(rows_path), gaps))
     print("DONE", flush=True)
 
 

@@ -215,8 +215,9 @@ def train(
                 if not np.isfinite(float(loss.detach())):
                     raise RuntimeError(f"loss became {float(loss)} at epoch {epoch}, batch {i // BATCH}")
             val = dice(predict(model, va_x, device), va_y)
-            if val > best_dice:
-                best_dice = val
+            # NaN (no validation foreground) counts as 0 so a checkpoint is always written.
+            if epoch == 0 or np.nan_to_num(val) > best_dice:
+                best_dice = float(np.nan_to_num(val))
                 torch.save(model.state_dict(), out / "unet_best.pt")
             history.append({"epoch": epoch, "train_loss": total / len(tr_x), "val_dice": val})
             gpu_mb = round(torch.cuda.max_memory_allocated() / 1e6) if device.type == "cuda" else 0
