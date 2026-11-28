@@ -153,3 +153,17 @@ def test_pose_refinement_changes_fitting_poses_only_and_reports_estimated_source
     assert result.extras["max_pose_translation_delta_mm"] > 0
     for pose in result.poses:
         np.testing.assert_allclose(pose[:3, :3] @ pose[:3, :3].T, np.eye(3), atol=1e-5)
+
+
+def test_refinement_maps_acquisition_local_frame_ids_by_position(tmp_path):
+    sweep = replace(_sweep(), frame_ids=["0", "1", "2", "3"] * 2, sweep_ids=["A"] * 4 + ["B"] * 4)
+    adapter = _adapter(tmp_path, refine_poses=True, pose_learning_rate=0.05)
+    training, validation = adapter._partition(sweep)
+    result = adapter.fit(sweep)
+    trained = ImplicitVolModule.load_from_checkpoint(result.extras["checkpoint_path"], weights_only=True)
+    fitting = np.rint(training.poses[:, 2, 3] / 2).astype(int)
+    held = np.rint(validation.poses[:, 2, 3] / 2).astype(int)
+    np.testing.assert_array_equal(training.metadata["source_frame_indices"], fitting)
+    np.testing.assert_allclose(result.poses[fitting], trained.refined_poses(training.poses), atol=1e-6)
+    np.testing.assert_array_equal(result.poses[held], sweep.poses[held])
+    assert np.abs(result.poses[fitting] - sweep.poses[fitting]).max() > 0

@@ -37,6 +37,8 @@ def coordinate_frame(sweep: Sweep) -> tuple[list[float], float]:
 
 
 class ImplicitVolReconstructor(Reconstructor):
+    CACHE_REVISION = 1
+
     info = MethodInfo(
         "implicitvol",
         IntegrationStatus.ADAPTED,
@@ -202,7 +204,7 @@ class ImplicitVolReconstructor(Reconstructor):
         pose_stats: dict[str, float] = {}
         if refine:
             fitted = module.refined_poses(training.poses)
-            fitting_index = [sweep.frame_ids.index(f) for f in training.frame_ids]  # type: ignore[union-attr]
+            fitting_index = np.asarray(training.metadata["source_frame_indices"], dtype=int)
             poses[fitting_index] = fitted
             assert module.poses is not None
             rotation_deg = np.degrees(np.abs(module.poses.rotation.detach().cpu().numpy())).max()
