@@ -267,7 +267,9 @@ every epoch. See [training diagnostics](docs/training.md#visual-error-monitoring
 Configs live in [configs/](configs/). `+experiment=...` adds an experiment; `data=...` and `seg=...`
 replace existing groups; `recon.method=...` changes a value. `+input_dir=...` adds a viewer-only key.
 Inspect the job configuration with `sonovision-evaluate +experiment=synthetic_smoke --cfg job --resolve`.
-Runtime paths, such as the logging directory, are populated when a run starts.
+Runtime paths, such as the logging directory, are populated when a run starts. Compounded volumes
+are reused from `data/cache/reconstructions/` when the inputs and parameters match exactly
+(`cache.reconstructions=off` disables it; see [architecture](docs/architecture.md#persistence-and-reproducibility)).
 
 ```bash
 # Change reconstruction settings without changing the evaluation protocol:

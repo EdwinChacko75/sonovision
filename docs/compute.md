@@ -54,6 +54,13 @@ version, so a stale cache is rebuilt rather than trusted. The cache is derived T
 and carries the same data-use agreement: it stays in the private bucket and on machines of
 people who have signed the DUA, never in Git or a public location.
 
+`data/cache/reconstructions/` is the reconstruction cache (`configs/cache/default.yaml`): one
+NPZ plus JSON sidecar per compounded volume, keyed by the exact frames and reconstructor
+parameters, so a segmenter row or a training run never recompounds a kidney that an earlier run
+already produced (about 50 s per kidney, an hour per DynUNet training). It travels with the same
+`aws-upload-cache` / `aws-pull-data` commands and the same DUA rule. Disable per run with
+`cache.reconstructions=off`; delete `data/cache/reconstructions/<method>/` to prune.
+
 ## Shared account etiquette
 
 The account is shared with other student projects; `make aws-status` shows their instances
