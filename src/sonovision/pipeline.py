@@ -15,7 +15,14 @@ from sonovision.data.datasets.base import SweepCase
 from sonovision.data.io import save_sweep, save_volume
 from sonovision.data.types import Sweep, Volume
 from sonovision.eval.metrics import coverage_metrics, dice, image_similarity, per_class_dice, surface_distances
-from sonovision.eval.protocols import evaluate_withheld, gap_diagnostics, split_block, split_withheld
+from sonovision.eval.protocols import (
+    evaluate_withheld,
+    fitting_subset_metrics,
+    gap_diagnostics,
+    internal_validation_indices,
+    split_block,
+    split_withheld,
+)
 from sonovision.eval.report import aggregate_reports as aggregate_metrics
 from sonovision.eval.types import MetricReport, MetricValue
 from sonovision.geometry.resample import resample_reference, resample_volume
@@ -25,6 +32,8 @@ from sonovision.seg.base import SegmentationResult, Segmenter
 from sonovision.seg.prompts import describe_prompts, prompts_from_options
 
 DISCLAIMER = "Educational research prototype only. Not clinically validated. Never for diagnosis or commercial use."
+#: Metric-name prefixes of per-frame scores (one family per ``role`` passed to ``evaluate_withheld``).
+PER_FRAME_PREFIXES = ("withheld/", "fitting/")
 
 
 @dataclass
@@ -179,10 +188,14 @@ def run_case(
         )
     if images_enabled and bool(reconstruction_options.get("fitting_planes", False)):
         # "Training" similarity of the reconstruction papers: the planes the model was fitted on.
+        fitting_scores = evaluate_withheld(
+            reconstruction, fitting, None, window_size=ssim_window, mask_metrics=False, role="fitting"
+        )
+        report.extend(fitting_scores)
+        # fitting_* covers every frame given to the method, including the planes a neural method holds
+        # out for its own validation; these report the optimised and the held-out planes separately.
         report.extend(
-            evaluate_withheld(
-                reconstruction, fitting, None, window_size=ssim_window, mask_metrics=False, role="fitting"
-            )
+            fitting_subset_metrics(fitting_scores, internal_validation_indices(reconstruction.extras, fitting))
         )
     # A 3D intensity reference is comparable only when it generated the frames: synthetic phantoms
     # and real volumes resliced into sweeps. Independently acquired references are not.
@@ -280,9 +293,14 @@ def run_case(
 
 
 def aggregate_reports(reports: list[MetricReport]) -> dict[str, Any]:
-    """Aggregate each metric with explicit defined/undefined subject counts."""
+    """Aggregate each metric with explicit defined/undefined subject counts.
+
+    Per-frame scores (``withheld/<frame>/...`` and ``fitting/<frame>/...``) stay in each subject's
+    ``metrics.json``; frame names differ between subjects, so they are not cross-subject metrics.
+    """
     filtered = [
-        replace(report, metrics=[m for m in report.metrics if not m.name.startswith("withheld/")]) for report in reports
+        replace(report, metrics=[m for m in report.metrics if not m.name.startswith(PER_FRAME_PREFIXES)])
+        for report in reports
     ]
     aggregate = aggregate_metrics(filtered)
     return {"subjects": [r.subject_id for r in reports], "metrics": aggregate, "disclaimer": DISCLAIMER}

@@ -22,9 +22,7 @@ TRUSTED-style :func:`~sonovision.data.reslice.reslice_sweep` with explicit sweep
 
 from __future__ import annotations
 
-import os
 import re
-import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
@@ -33,7 +31,7 @@ from typing import Any, Literal
 import nibabel as nib
 import numpy as np
 
-from sonovision.data.datasets.base import SweepCase, SweepDataset
+from sonovision.data.datasets.base import SweepCase, SweepDataset, save_npz_atomically
 from sonovision.data.datasets.trusted import _plain, _source_hashes, downsample_volume
 from sonovision.data.reslice import ACQUISITION, FrameSpec, _read_nifti, reslice_sweep
 from sonovision.data.synthetic import SweepSpec
@@ -237,10 +235,9 @@ class SegThyDataset(SweepDataset):
         )
         if cache is not None:
             cache.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cache.with_name(f"{cache.stem}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp.npz")
             g = intensity.grid
-            np.savez(
-                tmp,
+            save_npz_atomically(
+                cache,
                 schema=np.int64(3),
                 source_sizes=np.asarray(sizes, dtype=np.int64),
                 source_sha256=np.asarray(hashes),
@@ -251,7 +248,6 @@ class SegThyDataset(SweepDataset):
                 intensity=intensity.array.astype(np.float32),
                 labels=labels.array.astype(np.uint8),
             )
-            tmp.replace(cache)
         grid = self._grid(intensity.grid)
         return (
             Volume(intensity.array, grid, kind="intensity", metadata=intensity.metadata),

@@ -111,6 +111,10 @@ class StudioReconstructor(Reconstructor):
             "input_sha256": digest,
             "fitting_frame_ids": training.frame_ids,
             "validation_frame_ids": validation.frame_ids,
+            # Positions in the sweep given to fit(): frame ids alone can repeat between acquisition sweeps.
+            "validation_frame_indices": sorted(
+                set(range(len(sweep))) - {int(i) for i in training.metadata["source_frame_indices"]}
+            ),
             "grid_source": "training frames only",
             "source_revision": SOURCE_REVISION,
             "source_repository": SOURCE_URL,

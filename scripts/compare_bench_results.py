@@ -32,7 +32,7 @@ COMPOUNDING = "sonovision.recon.compounding.CompoundingReconstructor"
 DETERMINISTIC = {"nearest", "idw", "compounding_gaussian", "compounding_idw"}
 #: Learned methods ran on a different GPU (his GB10, our RTX), so their rows agree only to floating-point
 #: order; they pass when the difference is within --learned-tol or within his own seed-to-seed spread.
-LEARNED_COLUMNS = {"mean_psnr_db", "mean_ssim", "oracle_gain_psnr_db", "oracle_gain_ssim"}
+LEARNED_COLUMNS = {"mean_psnr_db", "mean_ssim", "fov_psnr_db", "oracle_gain_psnr_db", "oracle_gain_ssim"}
 # (bench column, our metric name, tolerance)
 COLUMNS = [
     ("mean_psnr_db", "withheld_psnr", 0.01),
@@ -139,7 +139,9 @@ def main(argv: list[str] | None = None) -> int:
             continue
         family = spread.setdefault(key[:6], {})
         for column in LEARNED_COLUMNS:
-            if row.get(column) is not None:
+            # A nonfinite seed (the legacy PSNR is infinite at zero error) must not widen the spread:
+            # an infinite range would accept any difference for the family's other seeds.
+            if row.get(column) is not None and math.isfinite(float(row[column])):
                 values = family.setdefault(column, [float("inf"), float("-inf")])
                 values[0], values[1] = min(values[0], float(row[column])), max(values[1], float(row[column]))
     if not ours:

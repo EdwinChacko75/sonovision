@@ -1,10 +1,19 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
 from sonovision.data.types import Sweep, Volume, VolumeGrid
-from sonovision.eval.protocols import evaluate_withheld, split_withheld
+from sonovision.eval.protocols import (
+    evaluate_withheld,
+    fitting_subset_metrics,
+    internal_validation_indices,
+    split_withheld,
+)
+from sonovision.eval.types import MetricReport
 from sonovision.geometry.resample import resample_reference, resample_volume
 from sonovision.geometry.transforms import rotation_matrix
+from sonovision.pipeline import aggregate_reports
 from sonovision.recon.base import IntegrationStatus, MethodInfo, ReconstructionResult
 
 
@@ -122,3 +131,86 @@ def test_whole_sweep_withholding_requires_explicit_permission_and_names_role():
     names = {m.name for m in evaluate_withheld(result, held, None, mask_metrics=False, role="fitting")}
     assert {"fitting_psnr", "fitting_ssim", "fitting_psnr_defined_count"} <= names
     assert not any(n.startswith("withheld") for n in names)
+
+
+def test_summary_mixes_subjects_with_and_without_withheld_frames_and_omits_per_frame_scores():
+    sweep = _sweep()
+    fit, held = split_withheld(sweep, indices=[1, 4])
+    result = ReconstructionResult(
+        Volume(np.zeros((4, 8, 8), np.float32), VolumeGrid((4, 8, 8), (1, 1, 1))),
+        MethodInfo("m", IntegrationStatus.SIMPLIFIED, "ref"),
+        0.0,
+        fit.poses,
+        "simulated",
+    )
+    scored = evaluate_withheld(result, held, None)
+    scored += evaluate_withheld(result, fit, None, mask_metrics=False, role="fitting")
+    empty = evaluate_withheld(result, None, None)  # a subject whose sweeps cannot spare a frame
+    family = {m.name: m.unit for m in scored if m.name.startswith("withheld_")}
+    assert {m.name: m.unit for m in empty} == family and family["withheld_psnr"] == "dB"
+    assert not next(m for m in empty if m.name == "withheld_psnr").defined
+    assert next(m for m in empty if m.name == "withheld_psnr_undefined_count").value == 0
+
+    summary = aggregate_reports([MetricReport("scored", "m", scored), MetricReport("empty", "m", empty)])["metrics"]
+    psnr = summary["withheld_psnr"]
+    assert (psnr["unit"], psnr["defined_count"], psnr["undefined_count"], psnr["missing_count"]) == ("dB", 1, 1, 0)
+    assert summary["fitting_psnr"]["defined_count"] == 1 and summary["fitting_psnr"]["missing_count"] == 1
+    # Per-frame scores of both roles stay in each subject's metrics.json.
+    assert sum(m.name.startswith("fitting/") for m in scored) == 2 * len(fit)
+    assert not [name for name in summary if name.startswith(("withheld/", "fitting/"))]
+
+
+def test_fitting_scores_split_into_optimised_and_internal_validation_planes():
+    sweep = _sweep()
+    for index in range(len(sweep)):
+        sweep.poses[index, 2, 3] = index
+
+    def renderer(pose, shape_hw, spacing_rc):  # error grows with the frame index: 0.01 * index
+        index = pose[2, 3]
+        return np.full(shape_hw, index / 10 + 0.01 * index, np.float32)
+
+    grid = VolumeGrid((7, 7, 7), (1, 1, 1))
+    result = ReconstructionResult(
+        Volume(np.zeros(grid.shape_zyx, np.float32), grid),
+        MethodInfo("test", IntegrationStatus.SIMPLIFIED, "analytic fixture"),
+        0,
+        sweep.poses,
+        sweep.pose_source,
+        plane_renderer=renderer,
+    )
+    scores = evaluate_withheld(result, sweep, None, mask_metrics=False, role="fitting")
+    by_name = {m.name: m for m in scores}
+    per_frame = [by_name[f"fitting/{i:04d}_{i:04d}/psnr"].value for i in range(1, 7)]  # frame 0 is exact: undefined
+    split = {m.name: m for m in fitting_subset_metrics(scores, [2, 5])}
+    assert split["fitting_validation_psnr"].value == pytest.approx(np.mean([per_frame[1], per_frame[4]]))
+    assert split["fitting_optimised_psnr"].value == pytest.approx(np.mean([per_frame[i] for i in (0, 2, 3, 5)]))
+    assert split["fitting_optimised_psnr"].unit == split["fitting_validation_psnr"].unit == "dB"
+    assert split["fitting_optimised_psnr_defined_count"].value == 4
+    assert split["fitting_optimised_psnr_undefined_count"].value == 1  # the exact frame 0
+    assert split["fitting_validation_ssim_defined_count"].value == 2
+    # The existing family is untouched and no per-frame score is duplicated under a new name.
+    assert by_name["fitting_psnr"].value == pytest.approx(np.mean(per_frame))
+    assert not set(split) & set(by_name) and not [name for name in split if "/" in name]
+
+    # A method without an internal split: the optimised family is the whole fitting family.
+    whole = {m.name: m for m in fitting_subset_metrics(scores, [])}
+    assert whole["fitting_optimised_psnr"].value == pytest.approx(by_name["fitting_psnr"].value)
+    assert whole["fitting_optimised_ssim"].value == pytest.approx(by_name["fitting_ssim"].value)
+    assert not whole["fitting_validation_psnr"].defined and whole["fitting_validation_psnr"].unit == "dB"
+    # An unknown split defines neither, with the same names and units so subjects still aggregate.
+    unknown = {m.name: m for m in fitting_subset_metrics(scores, None)}
+    assert set(unknown) == set(split) and not unknown["fitting_optimised_psnr"].defined
+    assert {name: m.unit for name, m in unknown.items()} == {name: m.unit for name, m in split.items()}
+
+
+def test_internal_validation_frames_are_located_by_position_or_by_unique_ids():
+    sweep = _sweep()
+    assert sweep.frame_ids == [f"{i:04d}" for i in range(7)]
+    assert internal_validation_indices({}, sweep) == []  # compounding and other methods without a split
+    assert internal_validation_indices({"validation_frame_indices": [5, 2]}, sweep) == [5, 2]
+    assert internal_validation_indices({"validation_frame_ids": ["0005", "0002"]}, sweep) == [2, 5]  # older results
+    repeated = replace(sweep, frame_ids=["0", "1", "2"] * 2 + ["0"])
+    assert internal_validation_indices({"validation_frame_ids": ["1"]}, repeated) is None
+    both = {"validation_frame_ids": ["1"], "validation_frame_indices": [4]}
+    assert internal_validation_indices(both, repeated) == [4]
+    assert internal_validation_indices({"validation_frame_ids": ["missing"]}, sweep) is None

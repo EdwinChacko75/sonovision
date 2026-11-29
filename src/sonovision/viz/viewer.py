@@ -44,9 +44,14 @@ def label_surface(segmentation: Volume, label: int) -> Any:
         raise ValueError("segmentation must be a label volume")
     if min(segmentation.shape_zyx) < 2:
         return pv.PolyData()
-    grid = volume_to_pyvista(segmentation)
-    grid.point_data["foreground"] = (segmentation.array == label).astype(np.float32).ravel()
-    return grid.contour([0.5], scalars="foreground")
+    # Contour in voxel-index space and place the vertices with the grid's own index-to-world map.
+    # Contouring the oriented image itself does not apply its direction matrix, which misplaces the
+    # surface of any grid whose axes are rotated against world.
+    index_grid = pv.ImageData(dimensions=segmentation.grid.shape_xyz)
+    index_grid.point_data["foreground"] = (segmentation.array == label).astype(np.float32).ravel(order="C")
+    surface = index_grid.contour([0.5], scalars="foreground")
+    surface.points = segmentation.grid.index_to_world(np.asarray(surface.points, dtype=np.float64))
+    return surface
 
 
 class EducationalViewer:

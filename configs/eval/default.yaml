@@ -3,7 +3,8 @@ reconstruction:
   image_similarity: true        # SSIM / PSNR on withheld and input planes
   geometric_accuracy: true      # Dice / MSSD vs reference labels (if available)
   consistency: true             # input-plane / withheld-plane organ-outline Dice (needs frame masks)
-  fitting_planes: false         # also score the planes the model was fitted on ("training" PSNR/SSIM)
+  fitting_planes: false         # also score the planes the model was fitted on ("training" PSNR/SSIM), plus
+                                # fitting_optimised_* / fitting_validation_* for a method's internal split
   gap_diagnostics: false        # nearest fitting-pixel distance, in-scan PSNR, label-transfer Dice, oracle gain
   ssim_window: 7
   surface_distance_percentile: 95

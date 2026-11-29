@@ -14,13 +14,14 @@ reconstructed from that subject's 2D frames and calibrated poses using the suppl
 The reconstruction grid is derived from the sweep. Frame masks and synthetic phantom parameters
 are stripped before reconstruction, and reference intensity volumes are never used.
 
-This data module accepts **synthetic datasets only**. Their simulated labels are explicitly
-supervised software-fixture targets, with `target_source: simulated_training_labels` and
-`synthetic_supervision: true` recorded in the manifest. Simulated validation labels monitor
-held-out synthetic subjects; simulated test labels are reserved for final software evaluation.
-Real `SweepCase` reference volumes remain evaluation-only and cannot be repurposed for
-supervision by this adapter. Enabling real-data training requires a separate authorized
-training-target dataset and an explicit supervision protocol; it is not implemented here.
+This data module accepts **synthetic datasets**, and real datasets whose adapter declares
+`reference_labels_trainable = True` (TRUSTED, SegThy and UltraBones100k, each released for supervised
+segmentation research). The manifest (`training_data.json`) records which kind supervised the run.
+Simulated labels are software-fixture targets, recorded as `target_source: simulated_training_labels`
+with `synthetic_supervision: true`; a real dataset's reference labels are recorded as
+`target_source: dataset_reference_labels` with `synthetic_supervision: false`. Validation labels
+monitor held-out subjects; test labels are reserved for final evaluation. The reference volumes of
+any other real `SweepCase` remain evaluation-only and are refused as supervision by this adapter.
 Labels never select a reconstruction grid or tune/reconstruct an individual subject.
 Nearest-neighbour physical resampling places simulated labels on the already reconstructed
 grid. Missing reference support and patch padding receive ignore value `-1`.

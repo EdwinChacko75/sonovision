@@ -30,7 +30,7 @@ from typing import Any
 import numpy as np
 from omegaconf import OmegaConf
 
-from sonovision.data.datasets.base import SweepCase, SweepDataset
+from sonovision.data.datasets.base import SweepCase, SweepDataset, save_npz_atomically
 from sonovision.data.reslice import FrameSpec, load_nifti_intensity, load_nifti_labels, reslice_sweep
 from sonovision.data.synthetic import SweepSpec
 from sonovision.data.types import SweepValidationError, Volume, VolumeGrid
@@ -229,9 +229,8 @@ class TrustedKidneyDataset(SweepDataset):
         if cache is not None:
             cache.parent.mkdir(parents=True, exist_ok=True)
             grid = intensity.grid
-            tmp = cache.with_name(cache.stem + ".tmp.npz")
-            np.savez(
-                tmp,
+            save_npz_atomically(
+                cache,
                 schema=np.int64(2),
                 source_sizes=np.asarray(sizes, dtype=np.int64),
                 source_sha256=np.asarray(hashes),
@@ -242,7 +241,6 @@ class TrustedKidneyDataset(SweepDataset):
                 intensity=intensity.array.astype(np.float32),
                 labels=labels.array.astype(np.uint8),
             )
-            tmp.replace(cache)
         return intensity, labels
 
     def load(self, subject_id: str) -> SweepCase:

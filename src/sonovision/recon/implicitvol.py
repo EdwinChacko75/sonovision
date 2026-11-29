@@ -37,7 +37,7 @@ def coordinate_frame(sweep: Sweep) -> tuple[list[float], float]:
 
 
 class ImplicitVolReconstructor(Reconstructor):
-    CACHE_REVISION = 1
+    CACHE_REVISION = 2  # 2: a checkpoint render reports the checkpoint's own pose refinement
 
     info = MethodInfo(
         "implicitvol",
@@ -126,13 +126,37 @@ class ImplicitVolReconstructor(Reconstructor):
         centre_mm, scale_mm = coordinate_frame(training)
         destination = self.output_dir / sweep.subject_id
         destination.mkdir(parents=True, exist_ok=True)
-        refine = bool(self.model.get("refine_poses", False))
+        path = self.checkpoint_path
+        if path is None:
+            pl.seed_everything(self.seed, workers=True)  # before a new field draws its initial weights
+        source = path if path is not None else self.resume_from
+        module = (
+            self._checkpoint(source, digest, training, validation)
+            if source is not None
+            else ImplicitVolModule(
+                list(sweep.frame_shape_hw),
+                list(sweep.spacing_rc),
+                digest,
+                centre_mm,
+                scale_mm,
+                len(training),
+                **self.model,
+            )
+        )
+        # Whether poses are refined belongs to the model being rendered. A checkpoint carries its own
+        # setting, which the caller's ``model`` overrides may omit; reading it from them would return
+        # the unrefined input poses, labelled as tracked, for a checkpoint trained with refinement.
+        refine = module.poses is not None
         membership = {
             "subject_id": sweep.subject_id,
             "synthetic": sweep.metadata.get("synthetic", False),
             "input_sha256": digest,
             "fitting_frame_ids": training.frame_ids,
             "validation_frame_ids": validation.frame_ids,
+            # Positions in the sweep given to fit(): frame ids alone can repeat between acquisition sweeps.
+            "validation_frame_indices": sorted(
+                set(range(len(sweep))) - {int(i) for i in training.metadata["source_frame_indices"]}
+            ),
             "grid_source": "training frames only",
             "source_revision": SOURCE_REVISION,
             "source_repository": SOURCE_URL,
@@ -156,24 +180,7 @@ class ImplicitVolReconstructor(Reconstructor):
             ],
         }
         write_json(destination / "membership.json", membership)
-        path = self.checkpoint_path
-        if path is not None:
-            module = self._checkpoint(path, digest, training, validation)
-        else:
-            pl.seed_everything(self.seed, workers=True)
-            module = (
-                self._checkpoint(self.resume_from, digest, training, validation)
-                if self.resume_from is not None
-                else ImplicitVolModule(
-                    list(sweep.frame_shape_hw),
-                    list(sweep.spacing_rc),
-                    digest,
-                    centre_mm,
-                    scale_mm,
-                    len(training),
-                    **self.model,
-                )
-            )
+        if path is None:
             module.membership = membership
             data = ReconstructionDataModule(training, validation, self.steps_per_epoch, self.seed)
             path = fit_per_case(module, data, self.trainer_options, destination, resume_from=self.resume_from)

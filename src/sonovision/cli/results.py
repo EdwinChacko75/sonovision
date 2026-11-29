@@ -22,6 +22,18 @@ def _subjects_from_split(spec: str) -> set[str]:
     return set(splits[name])
 
 
+def _split_run(item: str) -> tuple[str, str | None]:
+    """``(path, label)`` of one RUN argument: a run directory, optionally written ``LABEL=path``.
+
+    Hydra sweep directories carry ``=`` in their own names (``outputs/sweep/recon=idw``), so an
+    argument that is itself a directory is a path; otherwise the label ends at the first ``=``.
+    """
+    if "=" not in item or Path(item).is_dir():
+        return item, None
+    label, _, path = item.partition("=")
+    return path, label or None
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("runs", nargs="+", help="run directories, optionally LABEL=path")
@@ -33,8 +45,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     runs = []
     for item in args.runs:
-        label, _, path = item.rpartition("=") if "=" in item else ("", "", item)
-        runs.append(load_run(path, label or None))
+        runs.append(load_run(*_split_run(item)))
     subjects: set[str] | None = None
     if args.subjects:
         subjects = {s for s in args.subjects.split(",") if s}

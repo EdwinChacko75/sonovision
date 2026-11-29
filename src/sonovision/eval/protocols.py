@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from typing import Any
 
 import numpy as np
 from scipy.spatial import cKDTree
@@ -264,9 +265,13 @@ def evaluate_withheld(
     if mask_metrics:
         families["dice"] = []
     if withheld is None:
-        return [
-            MetricValue.undefined(f"{role}_{name}", f"no {role} frames", category="consistency") for name in families
-        ]
+        # Same names and units as a scored subject, so a run that mixes both still aggregates.
+        for key in families:
+            unit = "dB" if key == "psnr" else ""
+            metrics.append(MetricValue.undefined(f"{role}_{key}", f"no {role} frames", unit, "consistency"))
+            for count in ("defined_count", "undefined_count"):
+                metrics.append(MetricValue(f"{role}_{key}_{count}", 0.0, category="consistency"))
+        return metrics
     for index, pose in enumerate(withheld.poses):
         frame_id = withheld.frame_ids[index] if withheld.frame_ids is not None else str(index)
         # Acquisition sources may repeat frame names; the stable positional index disambiguates.
@@ -295,4 +300,67 @@ def evaluate_withheld(
                 f"{role}_{key}_undefined_count", float(sum(not v.defined for v in values)), category="consistency"
             )
         )
+    return metrics
+
+
+def internal_validation_indices(extras: Mapping[str, Any], fitting: Sweep) -> list[int] | None:
+    """Positions in ``fitting`` of the frames a reconstructor held out for its own validation.
+
+    Neural reconstructors optimise on most of the frames they are given and keep the rest for
+    early diagnostics; they record the split in their extras. Returns ``[]`` for a method that
+    optimises on every frame and ``None`` when the split cannot be recovered: a result that
+    records frame ids only (written before positions were recorded) for a sweep whose ids repeat.
+    """
+    if "validation_frame_indices" in extras:
+        return [int(i) for i in extras["validation_frame_indices"]]
+    if "validation_frame_ids" not in extras:
+        return []
+    ids = fitting.frame_ids
+    if ids is None or len(set(ids)) != len(ids) or not set(extras["validation_frame_ids"]) <= set(ids):
+        return None
+    position = {frame_id: index for index, frame_id in enumerate(ids)}
+    return sorted(position[frame_id] for frame_id in extras["validation_frame_ids"])
+
+
+def fitting_subset_metrics(
+    fitting_scores: Sequence[MetricValue], validation_indices: Sequence[int] | None, *, role: str = "fitting"
+) -> list[MetricValue]:
+    """Split the per-frame ``role`` scores into the planes optimised on and the internal-validation planes.
+
+    ``{role}_psnr`` / ``{role}_ssim`` average every frame handed to the reconstructor, which for a
+    neural method includes the planes it held out for its own validation. These two families report
+    the parts separately, from the per-frame scores already computed (no plane is rendered twice):
+    ``{role}_optimised_*`` over the planes the optimiser saw, the papers' "train" quantity, and
+    ``{role}_validation_*`` over the held-out ones, which the optimiser never saw. For a method
+    without an internal split the optimised family equals ``{role}_*`` and the validation family
+    is undefined. ``validation_indices`` comes from :func:`internal_validation_indices`.
+    """
+    per_frame: dict[str, dict[int, MetricValue]] = {"psnr": {}, "ssim": {}}
+    for metric in fitting_scores:
+        parts = metric.name.split("/")
+        if len(parts) >= 3 and parts[0] == role and parts[-1] in per_frame:  # "<role>/<index>_<frame id>/<key>"
+            per_frame[parts[-1]][int(parts[1].split("_", 1)[0])] = metric
+    held = None if validation_indices is None else set(validation_indices)
+    metrics: list[MetricValue] = []
+    for subset in ("optimised", "validation"):
+        for key, scores in per_frame.items():
+            name, unit = f"{role}_{subset}_{key}", "dB" if key == "psnr" else ""
+            if held is None:
+                reason = "internal-validation frames unknown: frame ids repeat and the result records no positions"
+                chosen: list[MetricValue] = []
+            else:
+                reason = "the method holds out no internal-validation planes"
+                chosen = [
+                    score for index, score in sorted(scores.items()) if (index in held) == (subset == "validation")
+                ]
+            if chosen:
+                metrics.append(mean_defined(chosen, name, category="consistency", unit=unit))
+            else:
+                metrics.append(MetricValue.undefined(name, reason, unit, "consistency"))
+            for count, defined in (("defined_count", True), ("undefined_count", False)):
+                metrics.append(
+                    MetricValue(
+                        f"{name}_{count}", float(sum(v.defined == defined for v in chosen)), category="consistency"
+                    )
+                )
     return metrics

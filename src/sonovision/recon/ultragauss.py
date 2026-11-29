@@ -20,7 +20,7 @@ from sonovision.recon.implicitvol import coordinate_frame
 from sonovision.recon.ultragauss_core import PAPER_CITATION, PAPER_URL, SOURCE_REVISION
 from sonovision.training.percase import fit_per_case
 from sonovision.training.recon_module import ReconstructionDataModule
-from sonovision.training.ultragauss_module import UltraGaussModule, WallClockSnapshot
+from sonovision.training.ultragauss_module import UltraGaussModule, WallClockSnapshot, snapshot_names
 
 
 def _plain(value: Any) -> Any:
@@ -115,6 +115,7 @@ class UltraGaussReconstructor(Reconstructor):
         self.validation_seed, self.seed = validation_seed, seed
         self.checkpoint_path, self.resume_from = checkpoint_path, resume_from
         self.snapshot_minutes = [float(m) for m in (snapshot_minutes or [])]
+        snapshot_names(self.snapshot_minutes)  # reject budgets that would share a checkpoint name before fitting
         self.device = device
 
     def cache_params(self) -> dict[str, Any] | None:
@@ -218,6 +219,10 @@ class UltraGaussReconstructor(Reconstructor):
             "input_sha256": digest,
             "fitting_frame_ids": training.frame_ids,
             "validation_frame_ids": validation.frame_ids,
+            # Positions in the sweep given to fit(): frame ids alone can repeat between acquisition sweeps.
+            "validation_frame_indices": sorted(
+                set(range(len(sweep))) - {int(i) for i in training.metadata["source_frame_indices"]}
+            ),
             "grid_source": "training frames only",
             "source_revision": SOURCE_REVISION,
             "source_repository": PAPER_URL,

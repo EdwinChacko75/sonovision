@@ -8,14 +8,33 @@ segmentation inputs (constraint C3).
 
 from __future__ import annotations
 
+import os
+import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from sonovision.data.types import Sweep, Volume
+
+
+def save_npz_atomically(path: Path, *, compressed: bool = False, **arrays: Any) -> None:
+    """Write an NPZ cache entry through a writer-unique temporary file and rename it into place.
+
+    Two processes filling the same entry on a cold cache each write their own temporary file, so
+    neither can rename or remove the other's; the last complete entry wins. The temporary file is
+    removed when the write fails.
+    """
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        with tmp.open("wb") as stream:
+            (np.savez_compressed if compressed else np.savez)(stream, **arrays)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 @dataclass

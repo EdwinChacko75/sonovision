@@ -193,6 +193,52 @@ def test_plane_bounds_match_brute_force_ellipsoid_extent():
         assert torch.all((rows[inside] >= r0) & (rows[inside] <= r1) & (cols[inside] >= c0) & (cols[inside] <= c1))
 
 
+def test_plane_bounds_follow_a_frame_whose_axes_are_not_orthonormal():
+    # Small Gaussians (boxes of a few pixels) on a frame with scaled and sheared axes: any error in
+    # the plane coordinates moves a box off the pixels its Gaussian actually reaches.
+    store, base = _store(400, l_init=(3.5, 5.0)), _plane()
+    skew = torch.tensor([[1.08, 0.06, 0.0], [0.0, 0.94, 0.05], [0.03, 0.0, 1.0]], dtype=torch.float64)
+    plane = PlaneFrame(base.origin, base.rotation @ skew, base.spacing_rc, base.shape_hw)
+    bounds = plane_bounds(store, plane, CHI2_3_95)
+    assert 20 < bounds.n_accepted < store.n
+    # The reported coordinates are coefficients of the frame's own axes.
+    torch.testing.assert_close(plane.origin + bounds.mu_plane @ plane.rotation.T, store.mu[bounds.index])
+    # Every pixel inside a Gaussian's 95% ellipsoid lies inside its box, and no rejected Gaussian reaches a pixel.
+    points = plane.all_points().reshape(-1, 3)
+    rows, cols = torch.arange(12).repeat_interleave(16), torch.arange(16).repeat(12)
+    delta = points[None] - store.mu[:, None]
+    inside = torch.einsum("npi,nij,npj->np", delta, store.precision(), delta) <= CHI2_3_95
+    accepted = torch.zeros(store.n, dtype=torch.bool)
+    accepted[bounds.index] = True
+    assert inside.any(dim=1).sum() > 20 and not inside[~accepted].any()
+    for k, i in enumerate(bounds.index.tolist()):
+        r0, r1, c0, c1 = bounds.boxes[k].tolist()
+        hit = inside[i]
+        assert torch.all((rows[hit] >= r0) & (rows[hit] <= r1) & (cols[hit] >= c0) & (cols[hit] <= c1))
+    # With the truncation switched off the culled render is the dense one.
+    wide = plane_bounds(store, plane, 1e6)
+    wide_alpha, wide_colour, _ = rasterise_pairs(store, plane, wide, use_checkpoint=False)
+    full_alpha, full_colour, _ = rasterise_dense(store, plane)
+    torch.testing.assert_close(wide_alpha, full_alpha, atol=1e-10, rtol=1e-10)
+    torch.testing.assert_close(wide_colour, full_colour, atol=1e-10, rtol=1e-10)
+
+
+def test_gaussian_on_the_far_pixel_of_an_admitted_non_rigid_frame_is_rendered():
+    # The l2 sweep of ultra_nerf_bench is admitted with rigid_atol=0.02; this frame's Gram error is 0.008.
+    pose = torch.eye(4)
+    pose[0, 0] = 1.004
+    plane = PlaneFrame.from_pose(pose, (4, 100), (1.0, 1.0))
+    mu = plane.points(torch.tensor([1.0]), torch.tensor([99.0]))  # exactly on pixel (1, 99)
+    l_raw = torch.tensor([[10.0, 10.0, 10.0, 0.0, 0.0, 0.0]])
+    store = GaussianStore(mu, l_raw, torch.tensor([4.0]), torch.tensor([4.0]), beta=1e-4)
+    bounds = plane_bounds(store, plane)
+    assert bounds.n_accepted == 1 and bounds.boxes[0].tolist() == [1, 1, 99, 99]
+    sparse_alpha, _, _ = rasterise_pairs(store, plane, bounds, use_checkpoint=False)
+    dense_alpha, _, _ = rasterise_dense(store, plane)
+    assert dense_alpha[1, 99] > 0.9
+    torch.testing.assert_close(sparse_alpha, dense_alpha, atol=1e-6, rtol=0)
+
+
 def test_sparse_pairs_equal_box_masked_dense_exactly_and_full_dense_loosely():
     store, plane = _store(50), _plane()
     bounds = plane_bounds(store, plane, CHI2_3_95)
@@ -378,7 +424,11 @@ from sonovision.data.types import Sweep  # noqa: E402
 from sonovision.geometry.transforms import grid_from_sweep, make_pose, rotation_matrix  # noqa: E402
 from sonovision.recon.base import IntegrationStatus  # noqa: E402
 from sonovision.recon.ultragauss import UltraGaussReconstructor, dominant_beam_axis  # noqa: E402
-from sonovision.training.ultragauss_module import UltraGaussModule, WallClockSnapshot  # noqa: E402
+from sonovision.training.ultragauss_module import (  # noqa: E402
+    UltraGaussModule,
+    WallClockSnapshot,
+    snapshot_names,
+)
 
 
 def _sweep(n: int = 8):
@@ -583,8 +633,23 @@ def test_wall_clock_snapshots_are_written_once_per_budget(tmp_path):
     result = adapter.fit(sweep)
     saved = result.extras["snapshots"]
     assert len(saved) == 2 and all(Path(path).is_file() for path in saved.values())
+    assert len(set(saved.values())) == 2  # one file per budget, not one file written twice
     callback = WallClockSnapshot(tmp_path, [0.0, -1.0])
     assert callback.pending == []
+
+
+def test_snapshot_budgets_map_to_distinct_checkpoint_names(tmp_path):
+    assert snapshot_names([20, 5]) == {5.0: "snapshot_t05min.ckpt", 20.0: "snapshot_t20min.ckpt"}
+    assert list(snapshot_names([5, 5.4, 0.07, 0.02, 0, -1, 5.0]).values()) == [
+        "snapshot_t0.02min.ckpt",
+        "snapshot_t0.07min.ckpt",
+        "snapshot_t05min.ckpt",
+        "snapshot_t5.4min.ckpt",
+    ]
+    with pytest.raises(ValueError, match="distinct checkpoint names"):
+        snapshot_names([5.0000001, 5.0000002])
+    with pytest.raises(ValueError, match="distinct checkpoint names"):
+        UltraGaussReconstructor(tmp_path, snapshot_minutes=[5.0000001, 5.0000002])
 
 
 def test_checkpoint_restores_the_next_random_density_split(tmp_path):

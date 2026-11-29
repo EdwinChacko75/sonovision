@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 import time
 import warnings
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -334,12 +335,29 @@ class UltraGaussModule(pl.LightningModule):
             )
 
 
+def snapshot_names(minutes: Sequence[float]) -> dict[float, str]:
+    """Checkpoint file name for each positive wall-clock budget, in ascending order of budget.
+
+    Whole minutes keep the two-digit form (``snapshot_t05min.ckpt``); any other budget is written
+    out (``snapshot_t5.4min.ckpt``) instead of being rounded onto a neighbour's name. Budgets that
+    would still share a name are rejected rather than letting one checkpoint overwrite another.
+    """
+    names: dict[float, str] = {}
+    for budget in sorted({float(m) for m in minutes if m > 0}):
+        label = f"{int(budget):02d}" if budget.is_integer() else f"{budget:g}"
+        names[budget] = f"snapshot_t{label}min.ckpt"
+    if len(set(names.values())) != len(names):
+        raise ValueError(f"snapshot_minutes {sorted(names)} do not map to distinct checkpoint names")
+    return names
+
+
 class WallClockSnapshot(pl.Callback):
     """Save checkpoints when wall-clock budgets elapse (the paper reports t = 5 and t = 20 minutes)."""
 
-    def __init__(self, directory: Path, minutes: list[float]) -> None:
+    def __init__(self, directory: Path, minutes: Sequence[float]) -> None:
         self.directory = Path(directory)
-        self.pending = sorted(float(m) for m in minutes if m > 0)
+        self.names = snapshot_names(minutes)
+        self.pending = list(self.names)
         self.saved: dict[str, str] = {}
         self.started: float | None = None
 
@@ -354,6 +372,6 @@ class WallClockSnapshot(pl.Callback):
         elapsed = (time.perf_counter() - self.started) / 60
         while self.pending and elapsed >= self.pending[0]:
             minutes = self.pending.pop(0)
-            name = f"snapshot_t{round(minutes):02d}min.ckpt"
+            name = self.names[minutes]
             trainer.save_checkpoint(self.directory / name)
             self.saved[f"{minutes:g}"] = str(self.directory / name)
