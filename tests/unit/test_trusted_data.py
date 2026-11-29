@@ -1,6 +1,8 @@
 """TRUSTED adapter on an invented miniature layout (no real patient data in Git)."""
 
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import nibabel as nib
@@ -9,7 +11,7 @@ import pytest
 from hydra import compose, initialize_config_dir
 from hydra.utils import instantiate
 
-from sonovision.data.datasets.base import subject_level_split
+from sonovision.data.datasets.base import save_npz_atomically, subject_level_split
 from sonovision.data.datasets.trusted import TrustedKidneyDataset, downsample_volume
 from sonovision.data.synthetic import SweepSpec
 from sonovision.data.types import SweepValidationError, Volume, VolumeGrid
@@ -239,3 +241,34 @@ def test_zero_fractions_send_every_group_to_test(trusted_root):
     assert split["train"] == [] and split["val"] == [] and sorted(split["test"]) == dataset.subject_ids
     split = subject_level_split(dataset.subject_ids, (0.5, 0.0, 0.5), seed=0, groups=dataset.groups)
     assert split["val"] == [] and split["train"] and split["test"]
+
+
+def test_two_writers_of_one_cold_cache_entry_both_succeed(trusted_root, tmp_path, monkeypatch):
+    cache = tmp_path / "cache"
+    barrier = threading.Barrier(2, timeout=60)
+    savez = np.savez
+
+    def savez_then_wait(*args, **kwargs):
+        savez(*args, **kwargs)
+        barrier.wait()  # both writers now hold a finished temporary file; neither has renamed it yet
+
+    monkeypatch.setattr(np, "savez", savez_then_wait)
+    with ThreadPoolExecutor(2) as pool:
+        futures = [pool.submit(_dataset(trusted_root, cache_dir=cache).load, "263R") for _ in range(2)]
+        cases = [future.result() for future in futures]
+    assert [p.name for p in cache.iterdir()] == ["263R_GT_estimated_masksUS_ds1.npz"]
+    assert np.array_equal(cases[0].sweep.images, cases[1].sweep.images)
+    monkeypatch.undo()
+    cached = _dataset(trusted_root, cache_dir=cache).load("263R")
+    assert "cache" in cached.reference_intensity_volume.metadata
+    assert np.array_equal(cached.sweep.images, cases[0].sweep.images)
+
+
+def test_failed_cache_write_leaves_no_partial_entry(tmp_path, monkeypatch):
+    def fail(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", fail)
+    with pytest.raises(OSError, match="disk full"):
+        save_npz_atomically(tmp_path / "entry.npz", values=np.arange(3))
+    assert not list(tmp_path.iterdir())
