@@ -13,9 +13,10 @@ from sonovision.eval.types import MetricReport, MetricValue
 def aggregate_reports(reports: list[MetricReport]) -> dict[str, dict[str, Any]]:
     """Summarize each metric over subjects, counting absent metrics as missing.
 
-    Means and population standard deviations use defined values only. The report exposes
-    the contributing count alongside undefined and missing counts; undefined observations
-    are never imputed as zeros or silently included in the denominator.
+    Means and sample standard deviations (ddof=1, undefined below two values) use defined
+    values only. The report exposes the contributing count alongside undefined and missing
+    counts; undefined observations are never imputed as zeros or silently included in the
+    denominator.
     """
     grouped: dict[str, list[MetricValue]] = defaultdict(list)
     for report in reports:
@@ -33,7 +34,7 @@ def aggregate_reports(reports: list[MetricReport]) -> dict[str, dict[str, Any]]:
             raise ValueError(f"inconsistent units for metric {name!r}")
         result[name] = {
             "mean": float(np.mean(values)) if values else None,
-            "std": float(np.std(values)) if values else None,
+            "std": float(np.std(values, ddof=1)) if len(values) >= 2 else None,  # sample std
             "defined_count": len(values),
             "undefined_count": len(metrics) - len(values),
             "missing_count": len(reports) - len(metrics),

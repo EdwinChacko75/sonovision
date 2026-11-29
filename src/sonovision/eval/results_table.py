@@ -67,6 +67,12 @@ def load_run(directory: str | Path, label: str | None = None) -> RunRecord:
     return run
 
 
+def sample_std(values: np.ndarray | list[float]) -> float | None:
+    """Sample standard deviation (``ddof=1``); ``None`` with fewer than two values."""
+    arr = np.asarray(values, dtype=np.float64)
+    return float(arr.std(ddof=1)) if arr.size >= 2 else None
+
+
 @dataclass
 class Cell:
     n: int
@@ -78,7 +84,8 @@ class Cell:
         if self.mean is None:
             return f"undefined ({self.undefined})"
         note = f", {self.undefined} undefined" if self.undefined else ""
-        return f"{self.mean:.{digits}f} ± {self.std:.{digits}f} (n={self.n}{note})"
+        spread = "n/a" if self.std is None else f"{self.std:.{digits}f}"
+        return f"{self.mean:.{digits}f} ± {spread} (n={self.n}{note})"
 
 
 def summarise(run: RunRecord, metric: str, subjects: set[str]) -> Cell:
@@ -95,7 +102,8 @@ def summarise(run: RunRecord, metric: str, subjects: set[str]) -> Cell:
     if not values:
         return Cell(0, undefined, None, None)
     arr = np.asarray(values, dtype=np.float64)
-    return Cell(len(values), undefined, float(arr.mean()), float(arr.std(ddof=0)))
+    # Sample standard deviation (ddof=1): the spread of the subjects as a sample of the population.
+    return Cell(len(values), undefined, float(arr.mean()), sample_std(arr))
 
 
 def build_table(
@@ -128,7 +136,7 @@ def to_markdown(table: dict[str, Any]) -> str:
     metrics = table["metrics"]
     lines = [
         f"Subjects: {len(table['subjects'])} ({'common to all runs' if table['common_only'] else 'union of runs'}). "
-        "Cells are mean ± std over defined subjects (n); undefined metrics are counted, not imputed.",
+        "Cells are mean ± sample std (ddof=1) over defined subjects (n); undefined metrics are counted, not imputed.",
         "",
         "| run | methods | " + " | ".join(metrics) + " |",
         "|---|---|" + "---|" * len(metrics),

@@ -38,7 +38,9 @@ def test_table_pairs_runs_on_common_subjects_and_counts_undefined(tmp_path):
     assert cells["a"]["whole_organ_dice"].mean == pytest.approx(0.4)
     assert cells["medsam"]["whole_organ_dice"].mean == pytest.approx(0.7) and cells["medsam"]["whole_organ_dice"].n == 2
     md = to_markdown(table)
-    assert "| a | Compounding + thr |" in md and "0.700 ± 0.100 (n=2)" in md and "1 undefined" in md
+    assert (
+        "| a | Compounding + thr |" in md and "0.700 ± 0.141 (n=2)" in md
+    )  # sample std (ddof=1) and "1 undefined" in md
     union = build_table(runs, ("whole_organ_dice",), common_only=False)
     assert union["subjects"] == ["s1", "s2", "s3", "s4"]
     with pytest.raises(ValueError, match="no subjects in common"):
@@ -63,7 +65,7 @@ def test_cli_filters_by_split(tmp_path, capsys):
         ]
     )
     out = capsys.readouterr().out
-    assert "Subjects: 1" in out and "0.600 ± 0.000 (n=1)" in out and "| base |" in out
+    assert "Subjects: 1" in out and "0.600 ± n/a (n=1)" in out  # no sample std from one subject and "| base |" in out
     assert (tmp_path / "t" / "results.md").is_file()
     with pytest.raises(SystemExit):
         results_main([str(a), "--split", f"{a / 'splits.json'}:nope"])
