@@ -1,11 +1,15 @@
 # 2D-to-3D ultrasound reconstruction: onboarding briefing
 
-Written 2026-11-26 for an ML engineer joining the SonoVision team. It assumes a strong
-background in supervised deep learning and none in reconstruction, ultrasound physics or the
-methods this repository runs. Everything is grounded in the code, configs and runs in this
-repository as they stand today; numbers that are still being produced are marked as such in
-the final table. Where a method is our adaptation rather than the published method, the text
-says so, and `docs/research_methods.md` is the authoritative provenance record.
+Written 2026-11-26 for an ML engineer joining the SonoVision team; updated 2026-11-28 for the
+code merged since (UltraGauss from the paper, Tanish's benchmark inside the package, the
+coverage-gap protocol, the SegThy and UltraBones100k adapters, the reconstruction cache and
+`sonovision-sync`) and for the finished test-split runs. It assumes a strong background in
+supervised deep learning and none in reconstruction, ultrasound physics or the methods this
+repository runs. Everything is grounded in the code, configs and runs in this repository at
+`main` e4b5e10; experiments that have run but are not yet written up in
+`docs/results_trusted.md` are marked as such in the final table, without numbers. Where a method
+is our adaptation rather than the published method, the text says so, and
+`docs/research_methods.md` is the authoritative provenance record.
 
 Educational research prototype only. Not clinically validated. Never for diagnosis.
 
@@ -39,9 +43,12 @@ frames, and throw it away afterwards. Three consequences follow and they shape e
 downstream.
 
 - **Fit time is inference time.** The proposal's objective O4 is "minutes per US subject".
-  Compounding takes about 50 s per kidney on CPU; the adapted Ultra-NeRF takes 16 minutes at
-  its chosen budget and ImplicitVol about 37 minutes, both on one RTX 2070. These are recorded
-  as `reconstruction_fit_seconds` in every `metrics.json`.
+  Compounding takes about 50 s per kidney on CPU; at their chosen budgets the adapted Ultra-NeRF
+  takes about 19 minutes and ImplicitVol about 39 minutes per kidney (test-split means on one
+  RTX 2070), and UltraGauss runs to a fixed one-hour wall-clock budget with snapshots at 5 and
+  20 minutes. These are recorded as `reconstruction_fit_seconds` in every `metrics.json`; when a
+  run reuses a cached reconstruction (section 6.6) the field keeps the original fit's time and
+  `reconstruction_cache_hit` is 1.
 - **"Epoch" and "validation" mean something different.** An epoch is `steps_per_epoch`
   random draws of whole frames with replacement, not a pass over a dataset (section 6.2).
   Validation frames are frames of the same kidney held out from the fit, used only to watch
@@ -51,8 +58,11 @@ downstream.
 
 ### 1.3 Known-pose versus sensorless, and constraint C3
 
-Every frame in our data has an exact pose because we create the frames by reslicing a real 3D
-volume (section 5.1). That is the known-pose setting. The sensorless setting, which is what
+Every TRUSTED and SegThy frame has an exact pose because we create the frames by reslicing a
+real 3D volume (section 5.1). That is the known-pose setting. UltraBones100k (section 5.6) is
+the one dataset we hold with real tracked freehand frames: its poses come from an optical
+tracker and carry real tracking error, with the authors' intensity-refined poses available as
+`data.poses=optimized`. The sensorless setting, which is what
 ImplicitVol's paper is about, has no tracking: poses are predicted from the images by a
 separate network (PlaneInVol) and then refined jointly with the volume. We do not run that
 pipeline; its pose predictor is trained on fetal brains and is not available for kidneys. Our
@@ -106,7 +116,8 @@ Tanish's cross-sweep experiment is the cleanest evidence we have for the first t
 On the UltraNeRF-Studio simulated liver, sweep `r2` covers the same region as `l2` with the
 beam tilted 13 degrees differently. Fitting on all of `l2` and predicting `r2` costs every
 method 6 to 8 dB even though the nearest observed point is on average 1 mm away
-(`results/SUMMARY.md` in his fork):
+(`results/SUMMARY.md`, merged into this repository with the rest of his benchmark; the package
+runs the same split with `+experiment=bench_e3_cross`):
 
 | method | within-sweep, 1.7 mm gaps | cross-sweep `l2` to `r2` | after an oracle brightness correction |
 |---|---|---|---|
@@ -116,7 +127,7 @@ method 6 to 8 dB even though the nearest observed point is on average 1 mm away
 | Fourier MLP | 30.7 dB | 25.6 dB | 26.7 dB |
 
 A global gain recovers one decibel; the rest is view dependence. This is the regime
-Ultra-NeRF was designed for, and the paper's own numbers (section 3.3) show how hard it is.
+Ultra-NeRF was designed for, and the paper's own numbers (section 4.3) show how hard it is.
 
 Our TRUSTED frames are the opposite case. Each kidney is one real 3D volume that the scanner
 already compounded; we cut planes out of it (`src/sonovision/data/reslice.py`). Every artefact
@@ -130,9 +141,10 @@ protocol states this caveat on every result (`docs/evaluation.md`).
 
 | data | frames disagree? | what wins | evidence |
 |---|---|---|---|
-| resliced 3D volumes (TRUSTED, SegThy, UltraGauss "Dataset A") | no | explicit interpolation or a high-frequency intensity field | compounding 34 dB on TRUSTED; UltraGauss 0.99 SSIM on fetal volumes; our ImplicitVol approaching compounding |
+| resliced 3D volumes (TRUSTED, SegThy, UltraGauss "Dataset A") | no | explicit interpolation or a high-frequency intensity field | on the TRUSTED test split compounding 34.1 dB, our ImplicitVol 33.8 dB, our UltraGauss 35.2 to 35.4 dB at one hour; UltraGauss 0.99 SSIM on fetal volumes in its paper |
 | dense single sweep of real freehand frames | mildly, within a sweep | interpolation while gaps are smaller than the kernel, fields beyond | Tanish's gap benchmark: compounding 31.8 dB at 1.7 mm, 14 dB at 10.5 mm; IDW 31.5 to 24.6 dB |
-| multiple sweeps from different angles | yes | a model with beam direction in it, in principle | Ultra-NeRF paper, 0.45 to 0.58 SSIM; nothing we run beats 26 dB cross-sweep |
+| real tracked freehand sweeps of a real specimen (UltraBones100k) | yes, between passes and with tracking error | not measured yet | first compounding smoke on one fibula sweep: 21.6 dB, 0.56 SSIM on withheld planes, against 34 dB, 0.87 for the same compounder on resliced kidneys (`docs/datasets.md`) |
+| multiple sweeps from different angles | yes | a model with beam direction in it, in principle | Ultra-NeRF paper, 0.45 to 0.58 SSIM; nothing we run beats 26 dB cross-sweep on the simulated liver |
 
 ---
 
@@ -151,12 +163,16 @@ divides by the accumulated weight. Voxels no pixel touched stay zero unless the 
 filling reaches them (`hole_fill_radius_vox: 2`, one pass, an unweighted neighbour mean in
 index space). There are no parameters and nothing is optimised. Planes are rendered by
 trilinear resampling of the volume. It is neither UltraGauss nor a validated clinical
-compounding package.
+compounding package. Two variants carry Tanish's benchmark kernels (`recon=compounding_gaussian`,
+`recon=compounding_idw`), and `grid_spacing_cap_mm` replaces the fixed grid with his per-sweep
+rule `min(cap, pixel spacing)`, which his SegThy rows need. Compounding is deterministic, so it
+is the method the reconstruction cache serves in full (section 6.6).
 
-**Inverse-distance weighting** (Tanish, `bench/methods/idw.py`) skips the grid: for each
-query pixel it finds the 4 nearest training pixels in a KD-tree and averages them with
-inverse-squared-distance weights. `nearest` is the same with one neighbour. Both run in under
-a second.
+**Inverse-distance weighting** (Tanish's `bench/methods/idw.py`, now `recon=idw` and
+`recon=nearest` through `src/sonovision/recon/idw.py`, bitwise equal to his code) skips the
+grid: for each query pixel it finds the 4 nearest training pixels in a KD-tree and averages them
+with inverse-squared-distance weights (`k: 4`, distance floor 1e-6 mm). `nearest` is the same
+with one neighbour. Both run in one to five seconds per kidney.
 
 What the benchmark says about them matters for our default config. Our compounding is the
 best method at 1.7 mm gaps on the simulated liver (31.7 to 31.8 dB) and drops to 14 dB at 10.5 mm
@@ -165,7 +181,8 @@ because unobserved voxels stay empty beyond the 1.5 mm kernel; IDW degrades grac
 at 1 mm, the same ordering holds: IDW 24.8 to 18.9 dB from 2.4 to 11.6 mm gaps, compounding
 21.1 dB then about 16 dB once the gap exceeds the kernel. Our TRUSTED reslices are 1.35 mm
 apart along the linear sweeps, inside the kernel, which is why the default never hurt us
-there. On real freehand data it would.
+there. On real freehand data it would. `+experiment=gap_trusted` now runs the same gap test on
+resliced kidneys for every reconstructor (section 5.5).
 
 ### 3.2 Ultra-NeRF, via our UltraNeRF-Studio adaptation
 
@@ -206,12 +223,16 @@ documented deviations; a loss ablation is on the open list.
 ray samples; the 206L convergence sweep (`outputs/trusted-ultranerf-sweep-206L`) plateaued at
 about 26 dB from 100,000 steps (25.9 dB at 100k, best 26.25 dB at 175k of 200k), so the TRUSTED
 config uses 100,000 steps: 1,000 draws per epoch for 100 epochs, about 9 s per epoch on an
-RTX 2070 and 16 minutes per kidney including evaluation. Peak GPU memory is 203 MB.
+idle RTX 2070. The test split averaged 19 minutes per kidney including evaluation, on a shared
+machine. Peak GPU memory is 203 MB.
 
 **Exported volume.** An acoustic field is not a unique B-mode volume, so the reconstructor
 renders the fitting planes from the model, compounds them with nearest splatting, and labels
 the result a display surrogate (`volume_semantics` in `membership.json`). Withheld planes are
-scored from the model renderer, never from that surrogate.
+scored from the model renderer, never from that surrogate. The fitting planes are 1.35 mm apart
+and the grid is 1 mm, so the surrogate shows stripes; its 3D SSIM (0.32 on the test split) is
+partly that export, not only the renderer (`scripts/recon_figures.py volume` shows it).
+Rendering a denser plane set at export is the open fix.
 
 ### 3.3 ImplicitVol, our known-pose adaptation
 
@@ -249,7 +270,9 @@ matters with trainable poses). The 206L sweep reached about 30 dB and 0.77 SSIM 
 then drifted between 22 and 32 dB for the next 60,000 while SSIM stayed near 0.75, and jumped
 above 32 dB and 0.87 SSIM between 120,000 and 140,000 steps as the learning rate decayed,
 reaching 33.6 dB and 0.879 by 182,000. The TRUSTED and paper-protocol configs therefore use 200,000
-steps, about 11 s per 1,000 steps and 37 minutes per kidney on an RTX 2070.
+steps, about 11 s per 1,000 steps: 37 minutes on 206L and 39 minutes per kidney averaged over
+the test split, on an RTX 2070. Section 5.3 shows why its high scores under the paper-style
+protocol are memorisation of the fitted lattice, not interpolation.
 
 ### 3.4 Positional encoding, and why bands in metres cap the texture
 
@@ -285,16 +308,47 @@ Beer-Lambert shadowing, 3DGS-style densification) in pure PyTorch, with a sparse
 (pixel, Gaussian)-pair rasteriser and autograd instead of the custom CUDA kernels. Every
 choice the paper leaves open (loss, densification thresholds, background term) is listed in
 `docs/research_methods.md` and in each run's `membership.json` as `paper_unspecified`.
-`+experiment=trusted_ultragauss` runs the locked protocol with snapshots at t = 5 and t = 20
-minutes and a one-hour budget, so one fit yields the paper's three reporting points;
-`paper_protocol_ultragauss` runs the Dataset A geometry of section 5.3. The 3DGS
-densification threshold had to be recalibrated for 20k-pixel frames (`docs/research_methods.md`).
-The exported 3D volume applies the Beer-Lambert shadow along the sweep's mean beam direction
-(`volume_shadow: auto`): the learned colours are meaningful only through the shadowed render, and
-the plain colour volume scored 8.5 dB against the source on 263L where the shadowed one scores
-23.0 dB (`docs/research_methods.md`). Withheld-plane scores do not depend on this choice.
+`+experiment=trusted_ultragauss` (N = 100k) and `trusted_ultragauss_300k` run the locked
+protocol with a one-hour budget (`trainer.max_time`) and snapshots at t = 5 and t = 20 minutes
+(`snapshot_minutes: [5, 20]`, scored afterwards with `recon.checkpoint_path`), so one fit yields
+the paper's three reporting points; `paper_protocol_ultragauss` runs the Dataset A geometry of
+section 5.3. Like the other neural methods it is fp32 only.
 
-### 3.6 Tanish's reference methods (`bench/methods/` in his fork)
+The 206L convergence sweeps changed three 3DGS defaults, each with its evidence in
+`docs/research_methods.md` and `configs/recon/ultragauss.yaml`:
+
+- the densification gradient threshold is 0.0025 instead of 2e-4, recalibrated for 20k-pixel
+  frames so each event selects 2 to 3 % of Gaussians;
+- the periodic opacity reset is off (`opacity_reset_interval: 0`): under the normalised mixture
+  of Eq 7 every reset collapsed withheld PSNR from 27 dB to 11 to 19 dB, and each recovery was
+  worse;
+- Gaussian size is capped through the paper's own `Lambda = L L^T + epsilon I` (Sec 4.6), with
+  epsilon chosen so no marginal sigma exceeds 10 % of the acquisition extent
+  (`sigma_max_fraction: 0.1`). Without the cap about 1,000 Gaussians per run grew to whole-frame
+  size and the 3DGS size prune then deleted the background at every event. Lambda is factorised
+  in float64 so the epsilon term survives thin Gaussians.
+
+The exported 3D volume applies the Beer-Lambert shadow along the sweep's mean beam direction
+(`volume_shadow: auto`, falling back to the plain colour when that direction is more than
+`beam_axis_tolerance_deg: 5` from every grid axis). The learned colours are meaningful only
+through the shadowed render: the plain colour volume scored 8.5 dB against the source on 263L
+where the shadowed one scores 23.0 dB (`docs/research_methods.md`). A model fitted with
+`recon.model.shadow=false` (the ablation) exports its plain render, which is then its full model.
+Withheld-plane scores do not depend on this choice.
+
+It is the first method to beat compounding on withheld planes of the locked protocol: on the
+test split, 35.15 dB and 0.901 SSIM at one hour for N = 100k and 35.44 dB and 0.913 for
+N = 300k, against 34.06 dB and 0.873 for compounding. Its 3D agreement with the source does not
+follow (0.832 and 0.817 SSIM against compounding's 0.842), because the 40 to 45 % of grid voxels
+that no frame touches keep the initial Gaussians (`docs/results_trusted.md`).
+
+### 3.6 Tanish's reference methods (`recon=fourier_mlp|hashgrid|gaussian_field`)
+
+Merged from his `bench/methods/` into `src/sonovision/recon/{fourier_mlp,hashgrid,gaussian_field}.py`
+(PR #6, status `simplified_baseline`). The Fourier MLP is bitwise equal to his code on CPU; the
+hash grid and the Gaussian field agree within one float32 ulp on the same device. Each runs its
+own short Adam loop as in his harness, not the Lightning per-case fit of section 6.1. The
+numbers below are his.
 
 | method | representation | loss and schedule | parameters | fit time | simulated 1.7 mm gaps | SegThy 2.4 mm gaps |
 |---|---|---|---|---|---|---|
@@ -303,8 +357,9 @@ the plain colour volume scored 8.5 dB against the source on 263L where the shado
 | Gaussian field | 2,048 axis-aligned anisotropic Gaussians plus a bias, centres initialised at training pixels | MSE, Adam 5e-4, 10,000 steps of 2,048 | 14 k | 25 s | 31.1 dB | 20.9 dB |
 
 None of them beats IDW on either dataset, and none has beam direction or physics in it. They
-are useful as calibrated reference points for how much an intensity-only field buys, and as
-were the stand-in for a Gaussian row before UltraGauss was implemented.
+are useful as calibrated reference points for how much an intensity-only field buys, and the
+Gaussian field was the stand-in for a Gaussian row before UltraGauss was implemented. It is not
+UltraGauss: it has no probe-plane rendering model.
 
 ---
 
@@ -323,11 +378,14 @@ is zero and the error counts, so holes are penalised rather than excluded.
 | where | window | weighting | covariance | border and support | used for |
 |---|---|---|---|---|---|
 | ours, `metrics.ssim` | 7 by 7 (`eval.reconstruction.ssim_window`) | uniform | sample, `N-1` | only windows fully inside the supported region count; no padding | every reported SSIM in this repo |
-| Tanish's `bench/metrics.py` | 7 by 7 | uniform | sample, `49/48` | 3-pixel border cropped; whole frame otherwise | his benchmark tables |
+| Tanish's `bench/metrics.py` (kept in `bench/` until it is deleted) | 7 by 7 | uniform | sample, `49/48` | 3-pixel border cropped; whole frame otherwise | his benchmark tables |
 | ImplicitVol loss, `implicitvol_core.ssim` | 5 by 5 | Gaussian, sigma 1.5 | population | zero-padded `same` convolution, mean over all pixels | training loss and `val/ssim` only |
 
-The first two are the same statistic up to border handling. The third is a different window
-and must not be compared with reported SSIM. Neither UltraGauss nor ImplicitVol states which
+The first two give the same number on a fully supported frame: keeping only full 7 by 7
+windows is the same as cropping a 3-pixel border. The package reproduces his deterministic
+benchmark rows with zero SSIM difference (`docs/results_bench.md`), so his tables and ours share
+one SSIM definition. The third is a different window and must not be compared with reported
+SSIM. Neither UltraGauss nor ImplicitVol states which
 implementation their published SSIM uses.
 
 ### 4.2 Metric families and the proposal objectives
@@ -337,10 +395,11 @@ implementation their published SSIM uses.
 | withheld planes | `withheld_psnr`, `withheld_ssim`, per-plane `withheld/<i>_<frame>/...` | model render at a withheld pose versus the real frame there | O2 consistency with inputs |
 | withheld outline | `withheld_dice` | segmentation resampled at the withheld pose versus the frame mask | O2 |
 | fitting planes | `fitting_psnr`, `fitting_ssim` (`eval.reconstruction.fitting_planes: true`) | model render at a fitted pose versus that frame; the papers' "train" column | diagnostic |
-| 3D reference | `reference/psnr`, `reference/ssim`, `reference_observed/...` | exported volume versus the source volume over its support, or over observed voxels only; defined only when the frames were resliced from that volume | diagnostic for geometry |
+| 3D reference | `reference/psnr`, `reference/ssim`, `reference_observed/...` | exported volume versus the source volume over its support, or over observed voxels only; defined only when the frames were resliced from that volume (undefined by design on UltraBones100k) | diagnostic for geometry |
+| gap evidence | `withheld_nearest_training_mm` (and `_p95`), `withheld_fov_psnr`, `withheld_label_transfer_dice`, `withheld_oracle_gain_{a,b,psnr,ssim}` (`eval.reconstruction.gap_diagnostics: true`) | distance from withheld pixels to the nearest fitted pixel; PSNR only where the measured frame is non-zero; nearest-neighbour label transfer; the best global brightness correction, fitted on the withheld frames themselves | explains why a withheld score is low; never a reported score (section 5.5) |
 | coverage | `observed_coverage`, `filled_coverage` | fraction of grid voxels any pixel touched, and filled by hole filling | explains holes |
 | anatomy | `whole_organ_dice`, `mssd_mm`, `hd95_mm` | the segmentation of the reconstruction versus the expert 3D mask on the reference grid | O1, and O3 per class |
-| runtime | `reconstruction_fit_seconds`, `segmentation_inference_seconds` | wall clock | O4 |
+| runtime | `reconstruction_fit_seconds`, `segmentation_inference_seconds`, `reconstruction_cache_hit` | wall clock; on a cache hit the fit time is the original fit's | O4 |
 
 O1 and O3 are measured after segmentation because the deliverable is a labelled organ, not an
 intensity volume. For a reconstruction comparison you hold the segmenter fixed and read the
@@ -359,9 +418,11 @@ The stochastic speckle floor is the second artefact. Ultra-NeRF's renderer draws
 scatter field on every render, so even a perfect tissue-parameter fit leaves an irreducible
 mean-squared error against any specific real frame. On 206L the fitted frames score 26.5 dB
 and the validation frames 26.0 dB: train and validation are flat and half a decibel apart,
-which is a model floor, not under-training. SSIM is hit too (0.49 against 0.87 for
-compounding) because speckle is structure at the 7-pixel scale. The paper reports 0.45 to
-0.58 SSIM on its own data (section 3.3), so our 0.49 is the method behaving as published.
+which is a model floor, not under-training. The test split shows the same thing: fitted and
+withheld planes agree within 0.5 dB on every kidney. SSIM is hit too (0.49 on 206L and
+0.58 ± 0.06 on the test split, against 0.87 for compounding) because speckle is structure at
+the 7-pixel scale. The paper reports similar novel-view SSIM on its own data, so this is the
+method behaving as published.
 
 ### 4.4 What we rank by
 
@@ -413,19 +474,32 @@ around the kidney), one linear sweep of 160 frames at 0.6 mm spacing for fitting
 orthogonal one for testing. Two pipeline features support it, both in commit `fce0527`:
 `withheld_sweep_ids=[linear1]` withholds the whole orthogonal sweep (recorded as
 `withheld_policy` in each report), and `eval.reconstruction.fitting_planes=true` scores the
-fitted planes as the papers' "train" column.
+fitted planes as the papers' "train" column. `data=trusted_paper_protocol_offlattice` (commit
+`3ee4663`) shifts the orthogonal test sweep by half a slice, 0.3 mm, so its pixels fall between
+the fitted slices; the neural off-lattice rows are scored from the on-lattice checkpoints.
 
-| | fitted "axial" planes | withheld orthogonal planes |
-|---|---|---|
-| UltraGauss paper, ImplicitVol at convergence | 0.960 SSIM, 39.4 dB | 0.685 SSIM, 26.8 dB (sagittal) |
-| UltraGauss paper, UltraGauss 2M at convergence | 1.000 SSIM | 0.990 SSIM (sagittal) |
-| ours, compounding, 263L / 443R / 711L | 0.89 / 0.91 / 0.91 SSIM, 35.1 / 36.2 / 36.2 dB | 0.90 / 0.91 / 0.92 SSIM, 35.0 / 36.3 / 36.2 dB |
-| ours, ImplicitVol and Ultra-NeRF | running | running |
+Mean over 263L, 443R and 711L (`docs/results_trusted.md`):
 
-What remains non-comparable: the organ (kidney versus fetal brain), a kidney that may extend
-past the 96 mm cube, the papers' unstated SSIM implementation, and the coronal family, which
-our probe-above-organ geometry cannot express. The UltraGauss appendix reports PSNR divided
-by ten; the values above are converted.
+| | fitted "axial" planes | orthogonal planes, on the lattice | orthogonal planes, 0.3 mm off | 3D SSIM |
+|---|---|---|---|---|
+| UltraGauss paper, ImplicitVol at convergence | 0.960 SSIM, 39.4 dB | 0.685 SSIM, 26.8 dB (sagittal) | not reported | not reported |
+| UltraGauss paper, UltraGauss 2M at convergence | 1.000 SSIM | 0.990 SSIM (sagittal) | not reported | not reported |
+| ours, compounding | 35.9 dB, 0.905 | 35.9 dB, 0.907 | 35.6 dB, 0.904 | 0.938 |
+| ours, Ultra-NeRF (100k steps) | 28.6 dB, 0.659 | 28.4 dB, 0.651 | 28.3 dB, 0.648 | 0.573 |
+| ours, ImplicitVol (200k steps) | 36.9 dB, 0.944 | 36.9 dB, 0.934 | 23.7 dB, 0.528 | 0.383 |
+| ours, UltraGauss | run 2026-11-28, not yet in `docs/results_trusted.md` | | | |
+
+**Memorisation, not interpolation.** With 0.6 mm slices in every family, the on-lattice test
+planes sample exactly the positions the model was fitted on. ImplicitVol's on-lattice 0.934 is
+at or above the published 0.685 and 0.960, but half a slice away it drops to 0.528 on all three
+kidneys, and its 1 mm volume reaches only 0.38 SSIM against the source. Compounding and
+Ultra-NeRF move by less than 0.01. The published protocol cannot tell storage from
+reconstruction, so the off-lattice column and the 3D SSIM are the numbers to quote.
+
+What else remains non-comparable: the organ (kidney versus fetal brain), a kidney that may
+extend past the 96 mm cube, the papers' unstated SSIM implementation, and the coronal family,
+which our probe-above-organ geometry cannot express. The UltraGauss appendix reports PSNR
+divided by ten; the values above are converted.
 
 ### 5.4 Leakage guards in the code
 
@@ -435,12 +509,56 @@ by ten; the values above are converted.
   (`validation_fraction: 0.125`, `validation_seed: 1`) and build their grid from the fit part
   only (`default_grid` override), so even the lattice does not see validation poses.
 - Checkpoints store `input_sha256`, a digest of the exact images, poses, spacing and frame
-  IDs (`sweep_digest` in `studio.py`); inference from a checkpoint on different input, or with
-  different model hyperparameters or fit/validation membership, is refused.
+  IDs (`sweep_digest`, now in `src/sonovision/recon/digest.py`); inference from a checkpoint on
+  different input, or with different model hyperparameters or fit/validation membership, is
+  refused.
 - Sweep metadata is not forwarded to the model (`test_implicitvol.py` and
-  `test_studio_reconstruction.py` assert a planted key never reaches `membership.json`).
+  `test_studio_reconstruction.py` assert a planted key never reaches `membership.json`). The
+  one key the pipeline passes on is `rigid_atol`, a pose-validation tolerance that an adapter
+  sets when it knowingly admits slightly non-orthonormal source poses (the simulated liver's
+  `l2` sweep under `data=ultra_nerf_bench`); it carries no reference information.
+- The reconstruction cache keys every entry on the same sweep digest, so an evaluation's
+  fitting subset and a training run's full sweep never share an entry, and any mismatch or
+  unreadable entry is a miss, never a wrong hit. Neural entries are volume-only and are never
+  served to evaluation (section 6.6).
 - Real reference labels cannot become segmentation training targets unless the dataset opts
   in (`reference_labels_trainable`); TRUSTED does, and the training config records it.
+
+### 5.5 The coverage-gap protocol (Tanish's benchmark, now in the pipeline)
+
+The third withholding mode asks how fast a reconstructor degrades as the nearest fitted frame
+moves away. `withheld_block: {sweep_id, test_start | test_frac, test_len, buffer, n_train}`
+withholds a contiguous block of `test_len` frames of one sweep, drops `buffer` further frames on
+each side, and fits on `n_train` evenly spaced frames of what is left of that sweep (all of them
+when null). Frames of other sweeps are dropped so the block is a genuine gap. The split
+(`split_block` in `src/sonovision/eval/protocols.py`) is frame-for-frame equal to his
+`bench/splits.py` and is recorded as `withheld_policy` with `mode: block`. Turn on
+`eval.reconstruction.gap_diagnostics` to get the gap-evidence metrics of section 4.2.
+
+| experiment | data | what it reproduces |
+|---|---|---|
+| `bench_e1_simulated` | `data=ultra_nerf_bench` (simulated liver, his loader options) | his `results/e1_benchmark`; deterministic rows equal to 3e-6 dB |
+| `bench_e1_segthy` | `data=segthy` | his `results/e1_segthy` on 8 scans; deterministic rows equal |
+| `bench_e3_cross` | `data=ultra_nerf_bench`, `withheld_sweep_ids` | his cross-sweep mode |
+| `gap_trusted` | `data=trusted`, test split, block of 10 frames of `linear0`, buffers 0, 2, 5, 10 | new: the gap test on resliced kidneys for compounding, IDW and the neural methods, which his harness could not run |
+
+`docs/results_bench.md` has the reproduction tables and `scripts/compare_bench_results.py`
+checks a pipeline multirun against his `results/*/results.jsonl`. Buffer `b` on `gap_trusted`
+puts the nearest fitted frame `(b + 1) * 1.35 mm` from the block edge.
+
+### 5.6 Data beyond TRUSTED
+
+| adapter | what it is | frames | reference | status |
+|---|---|---|---|---|
+| `data=ultra_nerf` / `ultra_nerf_bench` | UltraNeRF-Studio simulated liver | simulated B-mode sweeps `l2`, `r2` | none | strict default quarantines the sheared `l2` sweep; the bench view admits it (`rigid_atol: 0.02`) with his 4x downsample and 139 mm depth (`docs/datasets.md`) |
+| `data=segthy`, `segthy_network` | SegThy thyroid (Krönke et al. 2022, CC BY): 32 expert-labelled and about 505 network-labelled 3D scans | resliced, like TRUSTED; defaults reproduce his `bench/segthy.py` frame for frame | expert or network 3D labels | 8-scan E1 reproduction done; release and caches in S3 |
+| `data=ultrabones` | UltraBones100k (Wu et al. 2025, CC BY 4.0): 14 cadaver lower limbs | **real tracked freehand sweeps**, 0.054 mm pixels, 4x block mean by default | CT bone meshes in the tracker frame, voxelised and cropped to the sweep box; per-frame bone labels | adapter merged (PR #7); pose chain reproduces the authors' point cloud within 0.05 mm; first compounding smoke only (`+experiment=ultrabones_smoke`) |
+
+UltraBones100k is where the view dependence of section 2 is real: frames disagree between
+passes and poses carry tracking error, so it is the dataset on which the neural methods'
+premise can be tested. It has no intensity reference, so `reference/*` is undefined by design;
+the 3D reference is bone, and the threshold segmenter is not a bone segmenter (Dice 0.09 on the
+smoke run). Scoring it needs a bone-surface predictor first.
 
 ---
 
@@ -448,8 +566,11 @@ by ten; the values above are converted.
 
 ### 6.1 Per-case Lightning fit
 
-Both neural reconstructors go through `fit_per_case` in `src/sonovision/training/percase.py`:
-it instantiates a `lightning.pytorch.Trainer` from `configs/trainer/{cpu,gpu}.yaml`, attaches a
+All three neural reconstructors (Ultra-NeRF, ImplicitVol, UltraGauss) go through `fit_per_case`
+in `src/sonovision/training/percase.py`. UltraGauss adds a wall-clock callback that saves
+`snapshot_tXXmin.ckpt` at the minutes listed in `snapshot_minutes`, and stops at
+`trainer.max_time` rather than a step count. `fit_per_case`
+instantiates a `lightning.pytorch.Trainer` from `configs/trainer/{cpu,gpu}.yaml`, attaches a
 TensorBoard logger under `<run>/reconstruction_training/<subject>/tb`, saves an epoch-boundary
 checkpoint (`last.ckpt`) and writes `training.json` with the step count, final metrics, device
 and peak CUDA memory. The TensorBoard scalars `train/loss`, `val/loss`, `val/psnr` and, for
@@ -470,8 +591,8 @@ withheld planes (scored once at the end, by `evaluate_withheld`).
 ### 6.3 Checkpoints, resume and inference
 
 `checkpoint_path` loads a finished fit and skips training; `resume_from` continues one. Resume
-is only supported for epoch-bounded runs (`trainer.max_steps=-1`) because the saved checkpoint
-sits at an epoch boundary; the comment in `percase.py` explains why saving again after fit
+is only supported for epoch-bounded runs (`trainer.max_steps=-1` and no `trainer.max_time`, so
+not for UltraGauss's wall-clock runs) because the saved checkpoint sits at an epoch boundary; the comment in `percase.py` explains why saving again after fit
 would make Lightning skip an epoch. Both paths run the fingerprint and membership checks of
 section 5.4.
 
@@ -504,7 +625,43 @@ curve against the training loss:
 | late jump after a long plateau | learning-rate decay reached the regime where the loss can settle; the budget must include it | ImplicitVol 206L, 22 dB to 32 dB between 120k and 140k steps |
 
 Chosen budgets: Ultra-NeRF 100,000 steps (`trusted_ultranerf`, `paper_protocol_ultranerf`),
-ImplicitVol 200,000 (`trusted_implicitvol`, `paper_protocol_implicitvol`).
+ImplicitVol 200,000 (`trusted_implicitvol`, `paper_protocol_implicitvol`), UltraGauss one hour of
+wall clock with snapshots at 5 and 20 minutes (`trusted_ultragauss`, `trusted_ultragauss_300k`,
+`paper_protocol_ultragauss`). Internal validation moves less than 0.3 dB over UltraGauss's last
+20 minutes on 206L. Its step count per minute depends on N and on what else shares the GPU
+(2.3k to 5.0k steps in the first 5 minutes across the test split), so its t = 5 row is a lower
+bound.
+
+### 6.6 The reconstruction cache and where outputs live
+
+`src/sonovision/recon/cache.py` (`configs/cache/default.yaml`, `cache.reconstructions:
+read_write | read_only | write_only | off`) keeps reconstructions under
+`data/cache/reconstructions/<method>/<subject>__<key>.npz` with a JSON sidecar. The key is the
+method name and its `CACHE_REVISION`, every parameter from `cache_params()`, the sweep digest of
+the modelling sweep and the requested grid. A hit restores the whole result bit for bit,
+including the original `fit_seconds`, and every report records the entry it read or wrote under
+`metadata.reconstruction_cache`. A method opts in by returning parameters from `cache_params()`:
+
+| method | cached? | what is served |
+|---|---|---|
+| compounding | always | the complete result, to evaluation and training alike |
+| Ultra-NeRF, ImplicitVol, UltraGauss | only when rendered from `recon.checkpoint_path` (key: checkpoint SHA-256, model and export options) | the exported volume only, to segmentation training and figures; evaluation still renders its withheld planes from the model |
+| a fresh neural fit | never | its fit time is the O4 measurement and its result is stochastic |
+| IDW, nearest, Tanish's learned baselines | not yet (`cache_params()` returns `None`) | |
+
+This matters for segmentation: a DynUNet training run no longer recompounds kidneys that an
+earlier run already compounded, and training and figures read checkpoint-rendered neural volumes
+without rendering them again. Bump a
+method's `CACHE_REVISION` whenever its output changes for the same inputs. Cached volumes are
+derived from their dataset and carry its licence, so TRUSTED-derived entries never enter Git.
+
+`sonovision-sync` (`src/sonovision/cli/sync.py`, `configs/sync/default.yaml`) mirrors run
+directories to `s3://<bucket>/outputs/<run>/` in cumulative tiers: `records`, `artefacts`,
+`checkpoints`, `all`. Every evaluate, reconstruct, segment, benchmark, viewer and train run
+pushes its own `records` tier when it ends (`sync.after_run: records`; smoke experiments turn it
+off). A failed push is logged and never fails the run. Checkpoints of a neural run are worth
+pushing by hand (`sonovision-sync push outputs/<run> --tier checkpoints`), and the cache travels
+with `sonovision-sync push-cache` and `pull-cache`. `docs/compute.md` has the details.
 
 ---
 
@@ -516,45 +673,63 @@ ImplicitVol 200,000 (`trusted_implicitvol`, `paper_protocol_implicitvol`).
 | bigger field (`depth`, `width`) | capacity for sharper boundaries | the wavelength cap of the encoding, the renderer floor | smoke 4 by 32 versus published 8 by 128 was never a measured comparison; the published size is the only one with results |
 | more encoding bands (`multires`, `levels`) | the finest texture the field can represent (section 3.4); each extra band halves the wavelength | Ultra-NeRF's stochastic floor; ImplicitVol is already near pixel scale | ImplicitVol at 0.85 mm wavelength reaches 33 dB; Ultra-NeRF at 12 mm reaches 26 dB; untested in isolation |
 | change of loss (MSE, SSIM, mixed) | which metric the fit favours and how stable brightness is; a paper-fidelity question | the model floor | PSNR swings under SSIM loss; the Ultra-NeRF paper's 0.9 SSIM plus 0.1 L2 is an open ablation |
-| pose refinement on | lets ImplicitVol absorb pose error; reports `pose_source="estimated"` | nothing on resliced data, where poses are exact; it can only drift | not measured; only relevant for real tracked sweeps or deliberately jittered poses |
-| compounding kernel radius and hole filling | how far a pixel's intensity reaches and whether gaps are filled | view dependence; frames that disagree average into blur | 31.8 dB at 1.7 mm gaps collapsing to 14 dB at 10.5 mm with the 1.5 mm kernel; IDW's graceful curve is the target behaviour |
-| grid spacing (`grid_spacing_xyz`) | the resolution of the exported volume and of everything segmented from it; memory | the model's own resolution; a field sampled finer does not gain information | locked protocol 1 mm; 2 mm in the Studio default and the smoke |
+| pose refinement on | lets ImplicitVol absorb pose error; reports `pose_source="estimated"` | nothing on resliced data, where poses are exact; it can only drift | not measured; relevant on UltraBones100k's tracked poses (compare against `data.poses=optimized`) or deliberately jittered poses |
+| UltraGauss Gaussian count (`recon.model.n_gaussians`) | speed per step against capacity: 100k is ahead at 5 minutes, 300k at one hour | the untouched 40 to 45 % of the grid, where Gaussians keep their initial values | test split at 1 h: 35.15 dB (100k) against 35.44 dB (300k); 3D SSIM 0.832 against 0.817 |
+| compounding kernel radius and hole filling, or IDW instead | how far a pixel's intensity reaches and whether gaps are filled | view dependence; frames that disagree average into blur | 31.8 dB at 1.7 mm gaps collapsing to 14 dB at 10.5 mm with the 1.5 mm kernel; IDW's graceful curve is the target behaviour and is now one `recon=idw` away |
+| grid spacing (`grid_spacing_xyz`, or `grid_spacing_cap_mm` for compounding) | the resolution of the exported volume and of everything segmented from it; memory | the model's own resolution; a field sampled finer does not gain information | locked protocol 1 mm; 2 mm in the Studio default and the smoke; 0.5 mm on the UltraBones smoke |
 | SSIM window (`eval.reconstruction.ssim_window`) | which spatial scale "structure" means; smaller windows forgive less speckle mismatch | comparability: every change is a new protocol version | reported numbers use 7; the ImplicitVol loss uses 5 and is not comparable |
-| withholding policy (`withheld_fraction` versus `withheld_sweep_ids`) | whether the test is interpolation inside a sweep or extrapolation to an unseen direction | the data's own view dependence | compounding scores the same on fitted and orthogonal planes of resliced data (35 dB both), which is the resliced caveat made visible |
+| withholding policy (`withheld_fraction`, `withheld_sweep_ids` or `withheld_block`) | whether the test is interpolation inside a sweep, extrapolation to an unseen direction, or a gap of known width | the data's own view dependence | compounding scores the same on fitted and orthogonal planes of resliced data (35 dB both), which is the resliced caveat made visible; the off-lattice shift is what exposed ImplicitVol's memorisation |
 
 ---
 
-## 8. Current numbers and open questions (as of 2026-11-26, 22:20)
+## 8. Current numbers and open questions (as of 2026-11-28)
+
+Test-split cells are mean ± standard deviation over the 8 locked-protocol test kidneys,
+withheld PSNR / withheld SSIM / 3D SSIM against the source unless stated. "Written up" means
+the numbers are in `docs/results_trusted.md` or `docs/results_bench.md`. Rows marked "run, not
+yet written up" have finished runs and are deliberately quoted without numbers here until that
+document carries them.
 
 | experiment | setting | result | status |
 |---|---|---|---|
-| threshold floor, test split | locked protocol, 8 kidneys | Dice 0.25, MSSD 23.1 mm | done, `docs/results_trusted.md` |
-| MedSAM2 oracle box, test split | zero-shot | Dice 0.66, MSSD 6.4 mm, 9.1 s | done |
-| DynUNet trained, test split | 42 train kidneys, 60 epochs, one seed | Dice 0.79, MSSD 4.8 mm, 1.5 s | done; seeds 1 and 2 not run |
-| compounding reconstruction, test split | locked protocol | withheld 34.1 dB, 3D SSIM 0.84, about 50 s | done, identical across segmenter rows |
-| Ultra-NeRF 206L sweep | published size, 200k steps, fp32 | withheld 26.1 dB, 0.49 SSIM, 3D SSIM 0.25, 1,820 s | done, `outputs/trusted-ultranerf-sweep-206L` |
-| Ultra-NeRF, test split | 100k steps per kidney | 263L: 27.3 dB, 0.57 SSIM, 949 s | running, 1 of 8 kidneys |
-| ImplicitVol 206L sweep | published size, 200k steps | internal validation best 33.6 dB, 0.879 SSIM; protocol score pending | running, epoch 182 of 200 |
-| paper-protocol compounding | 3 kidneys | fitted 35.1 to 36.2 dB; orthogonal 35.0 to 36.3 dB; 3D SSIM 0.94 | done |
-| paper-protocol ImplicitVol | 3 kidneys, 200k steps | compare with 0.960 fitted and 0.685 orthogonal SSIM from the UltraGauss appendix | running, restarted at the longer budget |
-| paper-protocol Ultra-NeRF | 3 kidneys, 100k steps | compare with the paper's 0.45 to 0.58 novel-view SSIM | running |
-| Tanish's coverage benchmark | simulated liver and SegThy | IDW most robust; compounding collapses past its kernel; labels transfer worse than images | done in his fork, not yet merged |
+| threshold floor, test split | locked protocol, 8 kidneys | Dice 0.25, MSSD 23.1 mm | written up |
+| MedSAM2 oracle box, test split | zero-shot | Dice 0.66, MSSD 6.4 mm, 9.1 s | written up |
+| DynUNet trained, test split | 42 train kidneys, 60 epochs, seed 0 | Dice 0.79, MSSD 4.8 mm, 1.5 s | written up; seeds 1 and 2 run, not yet written up |
+| compounding, test split | locked protocol | 34.06 ± 0.73 dB / 0.873 / 0.842, 53 s | written up |
+| Ultra-NeRF 206L sweep | published size, 200k steps, fp32 | 26.08 dB / 0.494 / 0.246, 30 min; plateau from 100k | written up |
+| Ultra-NeRF, test split | 100k steps per kidney | 27.09 ± 1.27 dB / 0.584 / 0.320, 19 min | written up |
+| ImplicitVol 206L sweep | published size, 200k steps | 33.94 dB / 0.868 / 0.830, 37 min | written up |
+| ImplicitVol, test split | 200k steps per kidney | 33.76 ± 0.46 dB / 0.871 / 0.844, 39 min | written up |
+| UltraGauss 206L convergence sweeps | N = 100k and 300k, 1 h, snapshots at 5 and 20 min | 100k: 34.0 / 35.4 / 36.1 dB at 5 / 20 / 60 min; 300k: 33.1 / 35.3 / 36.2 dB, 0.917 SSIM at 1 h; 3D vs source 19.3 dB / 0.816 (shadowed export) against compounding 17.7 / 0.826 | written up |
+| UltraGauss 206L, shadow term removed | N = 100k, 1 h | 32.2 / 34.2 / 35.7 dB at 5 / 20 / 60 min; volume 22.3 dB / 0.823 vs source | written up; ablation only, default keeps the paper's model |
+| UltraGauss, test split | N = 100k, 1 h per kidney, scored at t = 5, t = 20 and 1 h | 32.45 / 34.60 / 35.15 dB, SSIM 0.874 / 0.897 / 0.901; above compounding on 7 of 8 kidneys at 1 h; 3D SSIM 0.832 | written up |
+| UltraGauss, test split | N = 300k, same budget | 31.82 / 34.35 / 35.44 dB, SSIM 0.875 / 0.909 / 0.913; above compounding on all 8 kidneys at 1 h; 3D SSIM 0.817 | written up |
+| paper-style protocol, compounding, Ultra-NeRF, ImplicitVol | 3 kidneys, on and 0.3 mm off the lattice | table in section 5.3; ImplicitVol 0.934 on-lattice, 0.528 off | written up |
+| paper-style protocol, UltraGauss | 3 kidneys, 1 h | | run, not yet written up |
+| cross-sweep at the locked geometry | fit `linear0` and the fan, withhold all of `linear1`, 8 kidneys, all four methods | | run, not yet written up |
+| reconstructors after segmentation | DynUNet and MedSAM2 on the neural test-split volumes | | run, not yet written up |
+| gap protocol on TRUSTED (`gap_trusted`) | 8 kidneys, buffers 0, 2, 5, 10; compounding, IDW, nearest, UltraGauss t = 20 min, ImplicitVol | | run (ImplicitVol rows were still finishing on 2026-11-28), not yet written up |
+| Tanish's benchmark through the package | simulated liver E1, SegThy E1 on 8 scans, E3 cross | deterministic rows equal to his to 3e-6 dB and 0 SSIM; learned rows within his seed spread | written up, `docs/results_bench.md` |
+| SegThy at full scale | all 32 expert scans (`subjects=null`), 504 network scans; E7 volumetry and E8 2D U-Net ports | | not rerun through the package; the ports have parity tests on fixtures only |
+| UltraBones100k compounding smoke | specimen 1 fibula, every 4th frame, 0.5 mm grid | 21.6 dB / 0.56 on withheld planes; bone Dice 0.09 with the threshold segmenter (not a bone segmenter) | done, `docs/datasets.md`; neural methods and a bone-surface predictor not started |
+| Ultra-NeRF denser export | render more planes than the fitting set before compounding the surrogate | | not started |
 | Ultra-NeRF loss ablation | 0.9 SSIM plus 0.1 L2 as in the paper | | not started |
 | Ultra-NeRF encoding ablation | 14 to 16 bands | | not started |
-| compounding default | larger hole fill or an IDW fallback for unobserved voxels | | decision pending |
-| UltraGauss 206L convergence sweeps | N = 100k and 300k, 1 h, snapshots at 5 and 20 min | 100k: 34.0 / 35.4 / 36.1 dB at 5 / 20 / 60 min; 300k: 33.1 / 35.3 / 36.2 dB, 0.917 SSIM at 1 h; 3D vs source 19.3 dB / 0.816 (shadowed export) against compounding 17.7 / 0.826 | done, `docs/results_trusted.md` |
-| UltraGauss 206L, shadow term removed | N = 100k, 1 h | 32.2 / 34.2 / 35.7 dB at 5 / 20 / 60 min; volume 22.3 dB / 0.823 vs source | done; ablation only, default keeps the paper's model |
-| UltraGauss, test split | N = 100k, 1 h per kidney, scored at t = 5, t = 20 and 1 h | 32.5 / 34.6 / 35.2 dB, SSIM 0.874 / 0.897 / 0.901 at 5 / 20 / 60 min (compounding 34.1 / 0.873); 3D SSIM 0.832 | done, `docs/results_trusted.md` |
-| UltraGauss, test split | N = 300k, same budget | 31.8 / 34.3 / 35.4 dB, SSIM 0.875 / 0.909 / 0.913 at 5 / 20 / 60 min; above compounding on all 8 kidneys at 1 h; 3D SSIM 0.817 | done, `docs/results_trusted.md` |
-| SegThy under our protocol | port Tanish's adapter to `reslice_sweep` | | not started |
-| one SSIM definition across both repos | | | decision pending |
+| compounding default | larger hole fill or an IDW fallback for unobserved voxels | | decision pending; the TRUSTED gap rows are the evidence for it |
+| one SSIM definition across both repos | | the package's metric reproduces his rows with zero SSIM difference | settled (section 4.1) |
+| deleting `bench/`, `analysis/`, `experiments/` | follow-up to the merge | | pending |
 
-Settled: compounding is the strongest reconstructor on resliced data and the fairest baseline;
-Ultra-NeRF at the published size reproduces the paper's SSIM range and is capped by its
-renderer, not by budget; ImplicitVol needs its full schedule and then approaches compounding.
+Settled: on withheld planes of resliced data, our from-paper UltraGauss is the first method to
+beat compounding (by about 1 dB at one hour). It does not lead on 3D agreement with the source
+(0.832 against compounding's 0.842 SSIM), and compounding stays the cheapest strong baseline.
+ImplicitVol lands within 0.3 dB of compounding under the locked protocol and level on 3D SSIM,
+but its high paper-protocol score is memorisation of the fitted lattice. Ultra-NeRF at the published size reproduces the paper's
+SSIM range and is capped by its renderer, not by budget.
 Open: whether any neural row changes post-segmentation Dice, which is the number the proposal
-scores; and what any of this looks like on real freehand sweeps, which no dataset we hold
-provides with labels.
+scores (measured, being written up); how the methods rank when the gap between fitted frames
+grows (the TRUSTED gap rows); and what any of this looks like on real freehand sweeps.
+UltraBones100k now gives us those sweeps with a CT bone reference, but scoring it needs a
+bone-surface segmenter first.
 
 ---
 
@@ -567,11 +742,20 @@ provides with labels.
    Representation*, Medical Image Analysis 2024 (arXiv 2021). The SIREN intensity field, the
    SSIM-5 loss and the joint pose refinement we run on known poses.
 3. Eid, Namburete, Henriques, *UltraGauss: Ultrafast Gaussian Reconstruction of 3D Ultrasound
-   Volumes*, ICLR 2026. The method we cannot run yet, and the "Dataset A" protocol with
-   per-view numbers for ImplicitVol and RapidVol that our paper-protocol runs are built to match.
+   Volumes*, ICLR 2026. The method we implemented from the paper (section 3.5; no official code
+   has been released), and the "Dataset A" protocol with per-view numbers for ImplicitVol and
+   RapidVol that our paper-protocol runs are built to match.
 4. Tancik et al., *Fourier Features Let Networks Learn High Frequency Functions in Low
    Dimensional Domains*, NeurIPS 2020. Why the number and scale of encoding bands decide the
    finest texture a coordinate field can represent (section 3.4).
 5. Ndzimbong et al., *TRUSTED: paired 3D US and CT kidney data*, Scientific Data 2025. The data
-   every current number comes from, its STAPLE masks, its two annotators, its lesion-bearing
-   cases, and the data-use agreement every team member must sign.
+   every locked-protocol number comes from, its STAPLE masks, its two annotators, its
+   lesion-bearing cases, and the data-use agreement every team member must sign.
+6. Wu et al., *UltraBones100k: A reliable automated labeling method and large-scale dataset for
+   ultrasound-based bone surface extraction*, Computers in Biology and Medicine 194:110435, 2025
+   (arXiv:2502.03783). The real tracked freehand sweeps with CT bone meshes behind
+   `data=ultrabones` (section 5.6); read its tracking and calibration chain before trusting a
+   pose.
+7. Krönke et al., *Tracked 3D ultrasound and deep neural network-based thyroid segmentation
+   reduce interobserver variability in thyroid volumetry*, PLOS ONE 2022. The SegThy volumes
+   behind `data=segthy` and Tanish's real-anatomy gap benchmark.
