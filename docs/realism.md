@@ -27,8 +27,9 @@ The scorecard (`sonovision.eval.realism`) has three families. **Trajectory** sta
 the poses: frame spacing, rotation, wobble, reversals and gaps. **Consistency** is the normalised
 cross-correlation (NCC) between frames whose planes nearly coincide (out-of-plane offset under
 0.5 mm, angle under 3 degrees, in-plane offset under 15 mm). The second frame is warped onto the
-first frame's pixels before scoring. "Same" pairs come from one pass and "revisit" pairs from
-different passes. **Pose error** is the observed-vs-true distance, for synthetic sweeps only.
+first frame's pixels before scoring. "Same" pairs come from one pass, within 3 s. "Revisit" pairs
+come from different passes more than 3 s apart. Frames either side of a turnaround are in different
+passes but only moments apart, so they count as neither. **Pose error** is the observed-vs-true distance, for synthetic sweeps only.
 
 ## Finding 1: the legacy reslices look from the wrong side
 
@@ -86,14 +87,14 @@ tissue above the bone, before the bone shadow. TRUSTED frames are scored over th
 
 | sweeps | same-pass NCC | revisit NCC | revisit / same | patch SNR |
 |---|---|---|---|---|
-| UltraBones, tracked poses | 0.967 | 0.592 [0.32, 0.81] | 0.61 [0.33, 0.85] | 3.0 |
-| UltraBones, refined poses | 0.944 | 0.611 [0.36, 0.79] | 0.65 [0.38, 0.83] | 3.0 |
+| UltraBones, tracked poses | 0.967 | 0.519 [0.23, 0.72] | 0.53 [0.24, 0.74] | 3.0 |
+| UltraBones, refined poses | 0.944 | 0.565 [0.20, 0.75] | 0.60 [0.21, 0.77] | 3.0 |
 | TRUSTED legacy | no pairs | no pairs | — | 11.3 |
-| `trusted_freehand`, exact poses | 0.993 | 0.985 | 0.99 | 12.0 |
-| `trusted_freehand`, tracking error | 0.987 | 0.921 | 0.93 | 12.0 |
+| `trusted_freehand`, exact poses | 0.993 | 0.981 | 0.99 | 12.0 |
+| `trusted_freehand`, tracking error | 0.987 | 0.906 | 0.92 | 12.0 |
 
-Within one pass, real neighbouring frames agree (0.97). When the probe comes back to the same plane on
-a later pass, the image agreement falls to 0.59. The authors' refined poses barely help (0.61):
+28 of the 33 records have revisits that pass the test. Within one pass, real neighbouring frames agree (0.97). When the probe comes back to the same plane on
+a later pass, the image agreement falls to 0.52. The authors' refined poses barely help (0.57):
 almost all of that disagreement is not pose error. It is the image itself changing between visits.
 Speckle is re-drawn whenever the probe angle, pressure or contact changes, and so are shadows and
 gain. Real frames also have a lower patch SNR (3.0 vs 11 to 12, the mean over the standard deviation
@@ -101,7 +102,7 @@ of 8 x 8 patches). The same-anatomy twin below shows that this difference comes 
 depth window, not from the view.
 
 A resliced frame is a cut through one fixed volume. Revisits therefore agree almost exactly (0.99).
-Even with realistic tracking error added, they reach only 0.93. Decorrelation with distance along the
+With realistic tracking error added, they still reach 0.92. Decorrelation with distance along the
 elevation axis is similar in both: within a pass, NCC falls from 0.97 to 0.85 over 3 mm in real
 frames and from 0.99 to 0.88 in `trusted_freehand`. Sample spacing is not the gap; image formation is.
 
@@ -111,8 +112,8 @@ number is not on the same scale as a kidney number. The revisit-to-same ratio no
 by its own same-pass agreement, which removes most of that, but not all: tissue that is more
 self-similar decorrelates less. The [same-anatomy twin](#same-anatomy-ultrabones-against-its-own-resliced-twin)
 below removes the anatomy altogether. On the same records and the same frame pairs, resliced frames
-revisit at 0.96 of same-pass agreement, against 0.61 for the real frames. That 0.96 matches the
-kidneys' 0.93.
+revisit at 0.93 of same-pass agreement, against 0.53 for the real frames. That 0.93 matches the
+kidneys' 0.92.
 
 ## Tier 1: `data=trusted_freehand`
 
@@ -168,7 +169,8 @@ frames, against about 950 in a real record, only because it covers 130 mm instea
 ## Tier 1 results: compounding on the test split
 
 Compounding reconstruction, threshold segmenter, 10 % of frames withheld, the 8 test kidneys. Mean ±
-standard deviation over kidneys.
+standard deviation over kidneys. These runs predate a fix to the noise normalisation in
+`smooth_noise`, which moves the default trajectories by at most 0.015 mm, so they were not re-run.
 
 ```bash
 python -m sonovision.cli.evaluate data=trusted recon=compounding seg=threshold split=test          # legacy
@@ -234,12 +236,12 @@ kidney numbers from above.
 
 | frames, poses | same-pass NCC | revisit NCC | revisit / same | same-pass NCC, 2 to 3 mm apart | patch SNR |
 |---|---|---|---|---|---|
-| UltraBones real, tracked | 0.967 | 0.592 | 0.61 [0.33, 0.85] | 0.85 | 3.0 |
-| UltraBones twin, tracked | 0.986 | 0.949 | 0.96 [0.85, 0.98] | 0.91 | 3.6 |
-| UltraBones real, refined | 0.944 | 0.611 | 0.65 [0.38, 0.83] | 0.85 | 3.0 |
-| UltraBones twin, exact | 0.997 | 0.990 | 0.99 [0.98, 1.00] | 0.91 | 3.6 |
-| `trusted_freehand`, tracking error | 0.987 | 0.921 | 0.93 | 0.88 | 12.0 |
-| `trusted_freehand`, exact poses | 0.993 | 0.985 | 0.99 | 0.88 | 12.0 |
+| UltraBones real, tracked | 0.967 | 0.519 | 0.53 [0.24, 0.74] | 0.85 | 3.0 |
+| UltraBones twin, tracked | 0.986 | 0.914 | 0.93 [0.85, 0.98] | 0.91 | 3.6 |
+| UltraBones real, refined | 0.944 | 0.565 | 0.60 [0.21, 0.77] | 0.85 | 3.0 |
+| UltraBones twin, exact | 0.997 | 0.987 | 0.99 [0.96, 1.00] | 0.91 | 3.6 |
+| `trusted_freehand`, tracking error | 0.987 | 0.906 | 0.92 | 0.88 | 12.0 |
+| `trusted_freehand`, exact poses | 0.993 | 0.981 | 0.99 | 0.88 | 12.0 |
 
 Reconstruction, as mean ± standard deviation over records. The "twin − real" column is the paired
 difference per record from the real frames at the same poses.
@@ -257,8 +259,8 @@ difference per record from the real frames at the same poses.
   withheld frames, resliced frames score 7.4 ± 0.7 dB higher on withheld frames with tracked poses,
   and 9.2 ± 0.8 dB higher with refined poses. That holds on every one of the 33 records, and the
   per-record PSNRs of real and twin correlate at 0.9.
-- **The revisit ratio does not depend on the anatomy.** The bone twin revisits at 0.96 (tracked) and
-  0.99 (exact), the kidney freehand sweeps at 0.93 and 0.99. The real 0.61 is therefore a valid target
+- **The revisit ratio does not depend on the anatomy.** The bone twin revisits at 0.93 (tracked) and
+  0.99 (exact), the kidney freehand sweeps at 0.92 and 0.99. The real 0.53 is therefore a valid target
   for kidneys.
 - **The anatomy explains the rest of the kidney-to-bone difference, and it is the smaller part.**
   - With tracking error, real bone scores 22.6 dB on withheld frames and kidney freehand 31.6 dB. The
@@ -277,7 +279,7 @@ difference per record from the real frames at the same poses.
   rather than replacing it with real sweeps.
 - **Patch SNR comes from the tissue, not the formation.** The twin keeps a patch SNR of 3.6, against
   3.0 for the real frames, so a fixed volume barely smooths the image. Within a pass, neighbouring
-  frames share their speckle (NCC 0.97), and revisits are sparse (74 near-coplanar revisit pairs per
+  frames share their speckle (NCC 0.97), and revisits are sparse (66 near-coplanar revisit pairs per
   record at the median, out of about 1000 frames). The compounded volume therefore keeps most of each
   region's real speckle, as TRUSTED's volumes keep the speckle of the 3D probe. TRUSTED's 12 against
   UltraBones' 3 reflects the organ, the scanner and the depth window, not view dependence.
@@ -299,8 +301,8 @@ The twin has three limits:
 
 Tier 1 makes the acquisition realistic, and the scorecard shows that the acquisition was the smaller
 part of the gap. With trajectory, frame drops and tracking error all matched to UltraBones, revisits
-still agree at 0.93 of same-pass agreement, against 0.61 in real data. The same-anatomy twin confirms
-this on bone: resliced from its own volume, a real record revisits at 0.96 and gains 7.4 dB on
+still agree at 0.92 of same-pass agreement, against 0.53 in real data. The same-anatomy twin confirms
+this on bone: resliced from its own volume, a real record revisits at 0.93 and gains 7.4 dB on
 withheld frames. Everything left is in how each image is formed, and a fixed volume cannot supply it:
 
 - **Speckle that depends on the view.** Real speckle is an interference pattern of the resolution
@@ -326,7 +328,7 @@ A tier 2 would add these as a view-dependent image model applied to each reslice
 
 The calibration targets come from the scorecard and the twin:
 
-- **Revisit-to-same ratio.** Real frames reach 0.61. Resliced frames reach 0.93 to 0.99 whatever the
+- **Revisit-to-same ratio.** Real frames reach 0.53. Resliced frames reach 0.92 to 0.99 whatever the
   tissue, so this target carries over to kidneys.
 - **Within-pass elevation curve.** NCC falls to 0.85 at 2 to 3 mm in real frames.
 - **Reconstruction.** On the same records, real frames score 7.4 dB below their twin at tracked poses.
