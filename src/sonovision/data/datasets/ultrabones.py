@@ -317,6 +317,16 @@ class UltraBonesDataset(SweepDataset):
             "source": SOURCE_URL,
         }
 
+    @property
+    def frame_shape_hw(self) -> tuple[int, int]:
+        """Frame size after block-mean downsampling (trailing rows/columns are cropped)."""
+        return (SOURCE_SHAPE_HW[0] // self.downsample, SOURCE_SHAPE_HW[1] // self.downsample)
+
+    def tracked_poses(self, subject: str) -> tuple[np.ndarray, np.ndarray]:
+        """Acquisition times in seconds and poses of every frame of a record, without decoding images."""
+        timestamps, poses = self._tracking(subject)
+        return np.asarray(timestamps, dtype=np.float64) / 1000.0, poses
+
     # ------------------------------------------------------------------ frames
     def _tracking(self, subject: str) -> tuple[list[int], np.ndarray]:
         rows = list(csv.DictReader((self.record_dir(subject) / "tracking.csv").open()))

@@ -443,3 +443,14 @@ def test_hydra_config_composes(ultrabones_root):
         assert dataset.downsample == 4 and dataset.poses == "tracked" and len(dataset) == 4
         smoke = compose(config_name="config", overrides=["+experiment=ultrabones_smoke"])
         assert smoke.subjects == ["specimen01_fibula_record01"] and smoke.data.frame_stride == 4
+
+
+def test_tracked_poses_match_the_loaded_sweep_without_decoding_images(ultrabones_root):
+    """The realism scorecard reads whole-record trajectories through tracked_poses()."""
+    dataset = _dataset(ultrabones_root, downsample=4)
+    subject = "specimen01_fibula_record01"
+    times, poses = dataset.tracked_poses(subject)
+    sweep = dataset.load(subject).sweep
+    assert dataset.frame_shape_hw == sweep.frame_shape_hw == (H // 4, W // 4)
+    np.testing.assert_allclose(poses, sweep.poses)
+    np.testing.assert_allclose(times * 1000.0, [int(f) for f in sweep.frame_ids])
