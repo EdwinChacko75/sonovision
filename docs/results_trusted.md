@@ -308,7 +308,7 @@ and the nearest-frame distance depend on the split only and are identical across
 | ImplicitVol (200k steps) | 0 | 24.74 ± 0.66 | 0.53 | 0.81 | 36 min |
 | | 2 | 22.01 ± 1.18 | 0.42 | 0.79 | 36 min |
 | | 5 | 19.76 ± 1.93 | 0.36 | 0.74 | 36 min |
-| | 10 | 15.46 ± 3.86 | 0.28 | 0.64 | 36 min |
+| | 10 | 16.94 ± 1.79 | 0.33 | 0.66 | 36 min |
 | compounding | 0 | 15.92 ± 1.34 | 0.30 | 0.84 | 17 s |
 | | 2 | 9.14 ± 1.80 | 0.04 | 0.81 | 17 s |
 | | 5 | 8.84 ± 1.80 | 0.01 | 0.75 | 16 s |
@@ -323,10 +323,11 @@ What the gap shows, which the locked protocol could not:
 - The point methods win at every buffer, IDW ahead of nearest by at most 0.3 dB, in seconds.
   They render every withheld plane from the closest fitted frames and never leave a hole.
 - ImplicitVol is the only neural method that bridges the block (24.7 dB at buffer 0 on every
-  kidney), 3 dB behind IDW at buffers 0 to 5 and 4.7 dB behind at buffer 10, where its fits
-  diverge (per kidney 6.3 to 18.6 dB). The 6.3 dB row (263R) is a fit that underfit its own
-  fitting frames (internal validation 19 dB instead of 32), not a property of the gap; a
-  reseeded rerun is in progress and the buffer-10 mean is 16.8 dB without it.
+  kidney), 3 dB behind IDW at buffers 0 to 5 and 3.2 dB behind at buffer 10, where its fits
+  split into two groups (per kidney 14.6 to 14.7 and 18.1 to 18.6 dB). The buffer-10 row uses a
+  reseeded fit for 263R (`seed=1`, `outputs/gap-trusted-implicitvol-reseed/`): the seed-0 fit had
+  underfit its own fitting frames (internal validation 19 dB instead of 32) and scored 6.3 dB,
+  a convergence failure of that one fit, not a property of the gap.
 - Compounding leaves the block as a hole wherever it is beyond the 1.5 mm kernel: a hole frame
   scores 8.8 dB, and its 3D SSIM falls from 0.84 to 0.65 as the gap widens.
 - UltraGauss at t = 20 min does not extrapolate: 13.5 dB at buffer 0 (below compounding) and the
@@ -393,8 +394,7 @@ python scripts/recon_figures.py lattice --subject 263L --out outputs/figures/263
 
 - Ultra-NeRF with the paper's 0.9 SSIM + 0.1 L2 loss (ablation; adaptation uses MSE).
 - The gap-protocol rows of Tanish's Fourier MLP, hash grid and Gaussian field and of his two
-  compounding kernels (running 2026-11-29), the reseeded 263R ImplicitVol row, and UltraGauss
-  with a one-hour budget at buffer 0.
+  compounding kernels (running 2026-11-29), and UltraGauss with a one-hour budget at buffer 0.
 - A hybrid that keeps compounding where frames were observed and fills unobserved voxels with
   IDW, which the gap rows argue for as the default.
 - Segmenters trained on the neural volumes rather than on compounded ones.
