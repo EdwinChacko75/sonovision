@@ -454,6 +454,17 @@ def test_tracked_poses_match_the_loaded_sweep_without_decoding_images(ultrabones
     assert dataset.frame_shape_hw == sweep.frame_shape_hw == (H // 4, W // 4)
     np.testing.assert_allclose(poses, sweep.poses)
     np.testing.assert_allclose(times * 1000.0, [int(f) for f in sweep.frame_ids])
+    # The scorecard reads times from the ids only because the sweep says they are timestamps.
+    from sonovision.eval.realism import TIMESTAMP_IDS_KEY, sweep_frame_times
+
+    assert sweep.metadata[TIMESTAMP_IDS_KEY] is True
+    np.testing.assert_allclose(sweep_frame_times(sweep.subset([0, 2])), times[[0, 2]])
+    strided = _dataset(ultrabones_root, downsample=4, frame_stride=2)
+    times2, poses2 = strided.tracked_poses(subject)
+    sweep2 = strided.load(subject).sweep
+    np.testing.assert_allclose(poses2, sweep2.poses)
+    np.testing.assert_allclose(times2 * 1000.0, [int(f) for f in sweep2.frame_ids])
+    assert len(times2) == (len(times) + 1) // 2
 
 
 def test_resliced_twin_keeps_the_record_and_reslices_its_own_volume(ultrabones_root, tmp_path):

@@ -323,9 +323,10 @@ class UltraBonesDataset(SweepDataset):
         return (SOURCE_SHAPE_HW[0] // self.downsample, SOURCE_SHAPE_HW[1] // self.downsample)
 
     def tracked_poses(self, subject: str) -> tuple[np.ndarray, np.ndarray]:
-        """Acquisition times in seconds and poses of every frame of a record, without decoding images."""
+        """Acquisition times in seconds and poses of the frames :meth:`load` keeps, without decoding images."""
         timestamps, poses = self._tracking(subject)
-        return np.asarray(timestamps, dtype=np.float64) / 1000.0, poses
+        selected = np.arange(0, len(timestamps), self.frame_stride)
+        return np.asarray(timestamps, dtype=np.float64)[selected] / 1000.0, poses[selected]
 
     # ------------------------------------------------------------------ frames
     def _tracking(self, subject: str) -> tuple[list[int], np.ndarray]:

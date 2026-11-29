@@ -35,6 +35,7 @@ import numpy as np
 from hydra import compose, initialize_config_dir
 from hydra.utils import instantiate
 
+from sonovision.data.datasets.ultrabones import PIXEL_MM
 from sonovision.data.freehand import true_poses_of
 from sonovision.eval.realism import sweep_scorecard, trajectory_stats
 
@@ -124,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
         start = time.perf_counter()
         if args.trajectory_only and hasattr(dataset, "tracked_poses"):
             times, poses = dataset.tracked_poses(subject)
-            spacing = (dataset.downsample * 0.05392,) * 2
+            spacing = (dataset.downsample * PIXEL_MM,) * 2
             card = {
                 "subject_id": subject,
                 "trajectory": {"0": trajectory_stats(poses, dataset.frame_shape_hw, spacing, times)},
