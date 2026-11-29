@@ -1,0 +1,26 @@
+# TRUSTED kidneys swept by a simulated hand (docs/realism.md): same volumes, masks, frame lattice and
+# splits as data=trusted, but multi-pass wobbling hand-held trajectories with frame drops, the probe on
+# the original 3D probe's side, and tracking-error poses. Frames are resampled at the TRUE poses; the
+# sweep carries the OBSERVED poses. Acoustics stay those of the source volume (no simulated physics).
+# Sign the archive's data_use_agreement.txt before use; cite the paper; never redistribute.
+_target_: sonovision.data.datasets.trusted.TrustedFreehandDataset
+root: ${paths.raw_dir}/trusted/extracted/TRUSTED_dataset_for_nsd
+annotator: GT_estimated_masksUS
+mask_value_map: {1: 1}
+downsample: 2                     # 0.6 mm voxels, as data=trusted
+cache_dir: ${paths.cache_dir}/trusted
+subjects: null
+frame:
+  shape_hw: [160, 128]            # 96 mm depth x 77 mm width at 0.6 mm pixels, as data=trusted
+  spacing_rc: [0.6, 0.6]
+  probe_offset_mm: 5.0            # contact line 5 mm outside the kidney box, on the beam_world side
+beam_world: [0.0, -1.0, 0.0]      # the original 3D probe sits at the low y-index (high world y) side of
+                                  # every TRUSTED volume; null = legacy convention (beam +y, from the deep side)
+seed: 0                           # trajectories and pose errors are deterministic per (seed, subject)
+# Defaults of FreehandSpec are fitted to UltraBones100k tibia/fibula records (docs/realism.md); a sagittal
+# (azimuth 0) and a transverse (azimuth 90) hand-held sweep, each four passes over 130 mm.
+sweeps:
+  - {azimuth_deg: 0.0}
+  - {azimuth_deg: 90.0}
+# Tracking + calibration error of the observed poses; null = exact poses (ablation).
+pose_error: {}

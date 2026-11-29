@@ -317,6 +317,17 @@ class UltraBonesDataset(SweepDataset):
             "source": SOURCE_URL,
         }
 
+    @property
+    def frame_shape_hw(self) -> tuple[int, int]:
+        """Frame size after block-mean downsampling (trailing rows/columns are cropped)."""
+        return (SOURCE_SHAPE_HW[0] // self.downsample, SOURCE_SHAPE_HW[1] // self.downsample)
+
+    def tracked_poses(self, subject: str) -> tuple[np.ndarray, np.ndarray]:
+        """Acquisition times in seconds and poses of the frames :meth:`load` keeps, without decoding images."""
+        timestamps, poses = self._tracking(subject)
+        selected = np.arange(0, len(timestamps), self.frame_stride)
+        return np.asarray(timestamps, dtype=np.float64)[selected] / 1000.0, poses[selected]
+
     # ------------------------------------------------------------------ frames
     def _tracking(self, subject: str) -> tuple[list[int], np.ndarray]:
         rows = list(csv.DictReader((self.record_dir(subject) / "tracking.csv").open()))
@@ -511,6 +522,8 @@ class UltraBonesDataset(SweepDataset):
                 "dataset": self.name,
                 "synthetic": False,
                 "acquisition": "tracked_freehand",
+                # Frame ids are tracker timestamps (ms); sonovision.eval.realism reads times from them.
+                "frame_ids_are_timestamps_ms": True,
                 "acquisition_note": (
                     "genuine tracked freehand 2D frames of an ex-vivo lower limb (optical tracking, "
                     "authors' probe calibration); frames carry real acoustics and may disagree between passes"

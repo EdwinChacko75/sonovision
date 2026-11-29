@@ -178,6 +178,15 @@ disagree with each other. Reconstruction on this data therefore tests pose geome
 interpolation and gap handling on real tissue, not the harder fusion of inconsistent real
 sweeps. Every sweep's metadata carries `acquisition: resliced_reference_volume` and this note.
 
+**Probe side and the hand-held variant.** The legacy reslice convention puts the virtual probe on
+the deep side of every TRUSTED kidney, looking back toward the original 3D probe, so baked shadows
+run up the frame. `+data.beam_world=[0,-1,0]` puts it on the true side; the default stays legacy so
+locked numbers reproduce. `data=trusted_freehand` (`+experiment=trusted_freehand`) keeps the volumes,
+masks, frame lattice and splits, but sweeps them as a hand would, calibrated to UltraBones100k:
+four passes with rocking, frame drops, and observed poses with tracking error. Its frames still
+come from one fixed volume, so separate passes agree far more than real ones do. See
+[realism](realism.md) for the measurements.
+
 Quick run on one kidney (CPU, 1.2 mm voxels):
 
 ```bash
@@ -245,6 +254,13 @@ selected image and label PNGs and `tracking.csv`, or the STL), so corrected sour
 stale. There is no intensity reference: these are the only
 measurements of the specimen, so `reference/ssim` is undefined by design and the frames can disagree
 between passes, which is exactly what the neural reconstructors are meant to model.
+
+**Resliced twin.** `data=ultrabones_twin` takes the same options plus `source_poses`,
+`volume_voxel_mm` and `volume_kernel_mm`. It compounds each record into a volume at the refined poses
+and cuts every frame back out of that volume. The result is the record as a resliced dataset like
+TRUSTED would show it: the same anatomy, geometry, labels and tracker error, but no view-dependent
+image formation, scored against its own volume (`reference/*` is defined). It exists to compare
+real and resliced frames on the same tissue; see [realism](realism.md#same-anatomy-ultrabones-against-its-own-resliced-twin).
 
 ### Known mesh defects (specimens 11 and 13)
 

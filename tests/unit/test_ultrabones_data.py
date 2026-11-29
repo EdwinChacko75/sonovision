@@ -443,3 +443,92 @@ def test_hydra_config_composes(ultrabones_root):
         assert dataset.downsample == 4 and dataset.poses == "tracked" and len(dataset) == 4
         smoke = compose(config_name="config", overrides=["+experiment=ultrabones_smoke"])
         assert smoke.subjects == ["specimen01_fibula_record01"] and smoke.data.frame_stride == 4
+
+
+def test_tracked_poses_match_the_loaded_sweep_without_decoding_images(ultrabones_root):
+    """The realism scorecard reads whole-record trajectories through tracked_poses()."""
+    dataset = _dataset(ultrabones_root, downsample=4)
+    subject = "specimen01_fibula_record01"
+    times, poses = dataset.tracked_poses(subject)
+    sweep = dataset.load(subject).sweep
+    assert dataset.frame_shape_hw == sweep.frame_shape_hw == (H // 4, W // 4)
+    np.testing.assert_allclose(poses, sweep.poses)
+    np.testing.assert_allclose(times * 1000.0, [int(f) for f in sweep.frame_ids])
+    # The scorecard reads times from the ids only because the sweep says they are timestamps.
+    from sonovision.eval.realism import TIMESTAMP_IDS_KEY, sweep_frame_times
+
+    assert sweep.metadata[TIMESTAMP_IDS_KEY] is True
+    np.testing.assert_allclose(sweep_frame_times(sweep.subset([0, 2])), times[[0, 2]])
+    strided = _dataset(ultrabones_root, downsample=4, frame_stride=2)
+    times2, poses2 = strided.tracked_poses(subject)
+    sweep2 = strided.load(subject).sweep
+    np.testing.assert_allclose(poses2, sweep2.poses)
+    np.testing.assert_allclose(times2 * 1000.0, [int(f) for f in sweep2.frame_ids])
+    assert len(times2) == (len(times) + 1) // 2
+
+
+def test_resliced_twin_keeps_the_record_and_reslices_its_own_volume(ultrabones_root, tmp_path):
+    """The twin: same frames, ids, masks and timing; images from the compounded volume at the true poses."""
+    from sonovision.data.datasets.ultrabones_twin import UltraBonesTwinDataset
+    from sonovision.data.freehand import true_poses_of
+    from sonovision.eval.realism import sweep_frame_times
+    from sonovision.geometry.transforms import resample_plane
+
+    subject = "specimen01_fibula_record01"
+    options = {"downsample": 8, "volume_voxel_mm": 1.0, "volume_kernel_mm": 1.5, "cache_dir": tmp_path / "cache"}
+    twin = UltraBonesTwinDataset(ultrabones_root, poses="tracked", **options)
+    real = module.UltraBonesDataset(ultrabones_root, downsample=8, cache_dir=None)
+    refined = module.UltraBonesDataset(ultrabones_root, downsample=8, cache_dir=None, poses="optimized")
+    case, real_sweep, true_sweep = twin.load(subject), real.load(subject).sweep, refined.load(subject).sweep
+    sweep = case.sweep
+    assert sweep.frame_ids == real_sweep.frame_ids and np.array_equal(sweep.masks, real_sweep.masks)
+    np.testing.assert_allclose(sweep.poses, real_sweep.poses)  # carries the tracked poses
+    np.testing.assert_allclose(true_poses_of(sweep), true_sweep.poses)  # true = refined poses
+    np.testing.assert_allclose(sweep_frame_times(sweep), sweep_frame_times(real_sweep))
+    volume = case.reference_intensity_volume
+    assert volume is not None and sweep.metadata["acquisition"] == "resliced_reference_volume"
+    for i in (0, len(sweep) - 1):
+        expected = np.clip(resample_plane(volume, true_sweep.poses[i], sweep.frame_shape_hw, sweep.spacing_rc), 0, 1)
+        np.testing.assert_allclose(sweep.images[i], expected, atol=1e-6)
+    # Exact-pose twin: same images, and the sweep carries the true poses.
+    exact = UltraBonesTwinDataset(ultrabones_root, poses="optimized", **options).load(subject).sweep
+    np.testing.assert_array_equal(exact.images, sweep.images)
+    np.testing.assert_allclose(exact.poses, true_sweep.poses)
+    # The cached volume is reused bit for bit.
+    assert list((tmp_path / "cache").glob(f"{subject}_twin_*.npz"))
+    again = UltraBonesTwinDataset(ultrabones_root, poses="tracked", **options).load(subject)
+    assert again.reference_intensity_volume is not None
+    np.testing.assert_array_equal(again.reference_intensity_volume.array, volume.array)
+    with pytest.raises(ValueError, match="source_poses"):
+        UltraBonesTwinDataset(ultrabones_root, source_poses="refined")
+
+
+def test_resliced_twin_is_scored_against_its_volume(ultrabones_root, tmp_path):
+    from sonovision.data.datasets.ultrabones_twin import UltraBonesTwinDataset
+
+    twin = UltraBonesTwinDataset(ultrabones_root, downsample=8, volume_voxel_mm=1.0, volume_kernel_mm=1.5)
+    case = twin.load("specimen01_fibula_record01")
+    result = run_case(
+        case, CompoundingReconstructor(grid_spacing_xyz=(1.0, 1.0, 1.0)), None, tmp_path, withheld_fraction=0.2
+    )
+    names = {m.name: m for m in result.report.metrics}
+    assert names["withheld_psnr"].defined and names["reference/ssim"].defined
+    fitting_meta = (tmp_path / "fitting.npz.json").read_text()
+    assert "true_pose" not in fitting_meta  # true poses never reach the reconstruction
+
+
+def test_realism_experiment_composes_for_real_and_twin(ultrabones_root):
+    with initialize_config_dir(version_base=None, config_dir=str(REPO / "configs")):
+        for data in ("ultrabones", "ultrabones_twin"):
+            cfg = compose(config_name="config", overrides=[f"data={data}", "+experiment=ultrabones_realism"])
+            assert cfg.data.downsample == 11 and cfg.split == "all" and cfg.recon.grid_spacing_xyz == [1.0, 1.0, 1.0]
+            assert list(cfg.data.specimens) == ["specimen01", "specimen02", "specimen03", "specimen04"]
+            cfg.data.root, cfg.data.cache_dir, cfg.data.specimens = str(ultrabones_root), None, ["specimen01"]
+            dataset = instantiate(cfg.data)
+            names = {"ultrabones": "ultrabones100k", "ultrabones_twin": "ultrabones100k_resliced_twin"}
+            assert dataset.name == names[data]
+            assert dataset.subject_ids == [
+                "specimen01_fibula_record01",
+                "specimen01_fibula_record02",
+                "specimen01_tibia_record03",
+            ]
