@@ -237,8 +237,8 @@ reconstruction table.
 
 - **Two `tracking.csv` schemas.** UltraBones specimen 1 has `width,height`. Specimens 2 to 14 (123 of
   the 135 records) have `file_path,sweep_index,...,error` and no size columns. The adapter on main
-  required `height`, so it loaded specimen 1 only. The fix (size columns optional) is commit 41f968b on
-  `feat/ultrabones-bone-segmenter`, and this branch carries the identical hunk.
+  required `height`, so it loaded specimen 1 only. The fix (size columns optional) is commit 41f968b in
+  PR #16, which this work builds on.
 - **Specimens 10 and 11** were recorded at a deeper setting: 884 x 829 px at 0.057947 mm/px, the
   same 51.2 mm width. The adapter still rejects them, because it assumes 0.05392 mm/px. Supporting
   them needs a per-record pixel size, plus a check of the calibration against the mesh as done for

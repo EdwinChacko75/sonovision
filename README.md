@@ -178,6 +178,8 @@ evaluation with patient-grouped splits. The frames carry real texture but an ide
 acquisition (artefacts frozen to the original probe direction), so reconstruction results on
 it are reported as "resliced", never as freehand-sweep results. Sign the archive's data use
 agreement first; see [datasets](docs/datasets.md#trusted-kidney-ultrasound-real-anatomy-resliced-acquisition).
+`data=trusted_freehand` sweeps the same volumes with a hand-held trajectory and tracking error
+fitted to real tracked sweeps; [sweep realism](docs/realism.md) measures both against UltraBones100k.
 
 ```bash
 sonovision-reconstruct +experiment=trusted_smoke data.subjects=[206L] \
@@ -315,7 +317,7 @@ The latest reconstruction milestone verifies 166 CPU tests, with additional opt-
 and GPU checks documented in the handoff;
 these establish software contracts, not scientific validity. See [architecture](docs/architecture.md),
 [coordinate/tensor conventions](docs/conventions.md), [datasets](docs/datasets.md),
-[evaluation](docs/evaluation.md), [training](docs/training.md), [assumptions](docs/assumptions.md),
+[evaluation](docs/evaluation.md), [sweep realism](docs/realism.md), [training](docs/training.md), [assumptions](docs/assumptions.md),
 [method provenance](docs/research_methods.md), [continuation priorities](docs/implementation_plan.md)
 and the [reconstruction onboarding briefing](docs/onboarding_reconstruction.md) for new team members.
 [HANDOFF.md](HANDOFF.md) contains dated implementation evidence and historical context.

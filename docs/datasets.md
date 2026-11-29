@@ -178,6 +178,15 @@ disagree with each other. Reconstruction on this data therefore tests pose geome
 interpolation and gap handling on real tissue, not the harder fusion of inconsistent real
 sweeps. Every sweep's metadata carries `acquisition: resliced_reference_volume` and this note.
 
+**Probe side and the hand-held variant.** The legacy reslice convention puts the virtual probe on
+the deep side of every TRUSTED kidney, looking back toward the original 3D probe, so baked shadows
+run up the frame. `+data.beam_world=[0,-1,0]` puts it on the true side; the default stays legacy so
+locked numbers reproduce. `data=trusted_freehand` (`+experiment=trusted_freehand`) keeps the volumes,
+masks, frame lattice and splits, but sweeps them as a hand would, calibrated to UltraBones100k:
+four passes with rocking, frame drops, and observed poses with tracking error. Its frames still
+come from one fixed volume, so separate passes agree far more than real ones do. See
+[realism](realism.md) for the measurements.
+
 Quick run on one kidney (CPU, 1.2 mm voxels):
 
 ```bash
