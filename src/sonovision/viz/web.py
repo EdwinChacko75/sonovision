@@ -189,7 +189,7 @@ class ViewerApp:
         server: Any = None,
         *,
         label_source: LabelSource = "prediction",
-        snapshot_dir: str | Path = "outputs/viewer",
+        snapshot_dir: str | Path | None = None,
         window_size: tuple[int, int] = (1000, 800),
     ) -> None:
         import pyvista as pv
@@ -204,7 +204,10 @@ class ViewerApp:
         self.session = session
         self.mode = session.mode
         self.label_source: LabelSource = label_source
-        self.snapshot_dir = Path(snapshot_dir)
+        # Default next to the first run (outputs/viewer/ for runs under the ignored outputs/), not the cwd.
+        self.snapshot_dir = (
+            Path(snapshot_dir) if snapshot_dir is not None else session.specs[0][0].resolve().parent / "viewer"
+        )
         self.server = server or get_server(f"sonovision-viewer-{uuid.uuid4().hex[:8]}", client_type="vue3")
         self.state, self.ctrl = self.server.state, self.server.controller
         self.plotter = pv.Plotter(off_screen=True, window_size=list(window_size))
@@ -357,8 +360,14 @@ class ViewerApp:
                 return
             self._pending = None
             with self.state:
-                self.show_subject(data)
-                self.state.busy, self.state.status = False, ""
+                try:
+                    self.show_subject(data)
+                    self.state.status = ""
+                except Exception as exc:  # reported on the page; the selector must not stay disabled
+                    self.state.status = f"Could not draw {subject}: {exc}"
+                    self.state.subject = self.data.subject  # else the next flush would request it again
+                finally:
+                    self.state.busy = False
             self.ctrl.view_update()
 
         from trame.app import asynchronous
@@ -401,8 +410,7 @@ class ViewerApp:
             int(np.clip(int(value), 0, n - 1))
             for value, n in zip((s.slice_i, s.slice_j, s.slice_k), shape, strict=True)
         ]
-        self.update_volume()
-        self.update_slices()
+        self.update_volume()  # re-slices too
         self.update_clip()
         if self.mode == "review":
             s.frame_count = max(1, len(run.withheld_frame_ids))
@@ -435,7 +443,7 @@ class ViewerApp:
     def style_volume(self) -> None:
         s = self.state
         self.scene.style_volume(preset=s.opacity_preset, scale=s.opacity_scale, window=s.window)
-        self.update_slices()
+        self.scene.set_slice_window(s.window)
 
     def update_slices(self) -> None:
         s = self.state
@@ -641,7 +649,7 @@ class ViewerApp:
         return run.segmentation, "Predicted labels"
 
     def update_labels(self, rebuild: bool = False) -> None:
-        from sonovision.viz.layers import label_colour
+        from sonovision.viz.viewer import label_colors
 
         labels, title = self._learn_labels()
         self.state.label_title = title
@@ -652,8 +660,9 @@ class ViewerApp:
             self._label_ids = []
             if labels is not None:
                 names = labels.labels or {}
+                colours = label_colors(int(v) for v in np.unique(labels.array))
                 for label_id in sorted(int(v) for v in np.unique(labels.array) if v > 0):
-                    colour = label_colour(label_id)
+                    colour = colours[label_id]
                     if self.scene.set_surface(f"label-{label_id}", labels, label_id, colour, opacity=0.6):
                         self._label_ids.append(label_id)
                         name = str(names.get(label_id, f"label {label_id}")).replace("_", " ")
@@ -692,7 +701,8 @@ class ViewerApp:
         labels, _ = self._learn_labels()
         outlines = []
         if labels is not None:
-            outlines.append((predicted_outline(labels, pose, fitting.frame_shape_hw, spacing), PREDICTED_RGB))
+            colour = EXPERT_RGB if self.label_source == "reference" else PREDICTED_RGB
+            outlines.append((predicted_outline(labels, pose, fitting.frame_shape_hw, spacing), colour))
         s.probe_frame = panel_image(image, vmin=0.0, vmax=1.0, outlines=outlines, spacing_rc=spacing)
         s.probe_recon = panel_image(recon, vmin=0.0, vmax=1.0, outlines=outlines, spacing_rc=spacing)
         frame_id = fitting.frame_ids[index] if fitting.frame_ids else str(index)
@@ -892,7 +902,7 @@ class ViewerApp:
                                 step=0.05,
                                 density="compact",
                                 hide_details=True,
-                                end=(self.ctrl.label_opacity, "[item.id, $event]"),
+                                update_modelValue=(self.ctrl.label_opacity, "[item.id, $event]"),
                             )
             with layout.content, html.Div(classes="d-flex", style="height: calc(100vh - 64px);"):
                 with html.Div(style="flex: 1 1 58%; min-width: 0; position: relative;"):
@@ -1022,7 +1032,7 @@ def launch(
     label_source: LabelSource = "prediction",
     host: str = "127.0.0.1",
     port: int = 0,
-    snapshot_dir: str | Path = "outputs/viewer",
+    snapshot_dir: str | Path | None = None,
     announce: Callable[[str], None] | None = None,
 ) -> None:
     """Serve the viewer on ``host`` until interrupted; announce the one URL that can connect."""

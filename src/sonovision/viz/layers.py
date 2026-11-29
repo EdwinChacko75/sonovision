@@ -112,6 +112,13 @@ class Scene:
         self._store("volume", "volume", actor).SetVisibility(bool(visible))
         self.style_volume(preset=preset, scale=scale, window=window)
 
+    def set_slice_window(self, window: Sequence[float]) -> None:
+        """Re-map the slices' grey levels in place (no re-slicing)."""
+        for axis in range(3):
+            name = f"slice-{axis}"
+            if name in self.actors:
+                self.actors[name].GetMapper().SetScalarRange(float(window[0]), float(window[1]))
+
     def style_volume(self, *, preset: str = "soft", scale: float = 1.0, window: Sequence[float] = (0.0, 1.0)) -> None:
         """Re-map grey levels and opacity of the drawn volume in place (cheap enough for live sliders)."""
         import vtk

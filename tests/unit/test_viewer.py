@@ -119,3 +119,12 @@ def test_negative_labels_mark_ignored_voxels_and_are_not_drawn():
         assert set(viewer.label_actors) == {1}
     finally:
         viewer.close()
+
+
+def test_label_colours_stay_distinct_within_one_volume():
+    from sonovision.viz.viewer import LABEL_COLORS, label_colors
+
+    assert label_colors([0, 1, 2, 3]) == dict(zip((1, 2, 3), LABEL_COLORS[:3], strict=True))
+    clash = label_colors([1, 1 + len(LABEL_COLORS)])
+    assert clash[1] == LABEL_COLORS[0] and clash[1 + len(LABEL_COLORS)] != LABEL_COLORS[0]
+    assert label_colors([-1, 0]) == {}

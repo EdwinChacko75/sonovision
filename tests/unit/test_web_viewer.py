@@ -233,6 +233,53 @@ def test_ipv6_loopback_gets_a_bracketed_url(viewer_runs, monkeypatch):
     assert "http://[::1]:43210/?secret=" in messages[0]
 
 
-def test_cli_reports_user_errors_in_one_line(tmp_path):
+def test_cli_reports_user_errors_in_one_line(tmp_path, monkeypatch):
+    # Keep this process's VTK on its usual window: main() would point it at EGL for a real launch.
+    monkeypatch.setattr("sonovision.cli.web._use_headless_gpu", lambda device: None)
     with pytest.raises(SystemExit, match=r"^sonovision-web: "):
         web_main(["learn", str(tmp_path / "missing-run")])
+
+
+def test_a_subject_that_fails_to_draw_leaves_the_page_usable(review, monkeypatch):
+    import asyncio
+
+    from trame.app import asynchronous
+
+    scheduled = []
+    monkeypatch.setattr(asynchronous, "create_task", scheduled.append)
+    monkeypatch.setattr(review.session, "load", lambda subject: review.data)
+
+    def broken(data):
+        raise RuntimeError("bad mesh")
+
+    monkeypatch.setattr(review, "show_subject", broken)
+    assert review.request_subject("other")
+    asyncio.run(scheduled[0])
+    assert not review.state.busy and "Could not draw other: bad mesh" in review.state.status
+    assert review._pending is None
+
+
+def test_opacity_and_window_restyle_the_slices_without_re_slicing(viewer_runs, tmp_path):
+    app = _app([(viewer_runs["compounding"], None)], "learn", tmp_path)
+    s, scene = app.state, app.scene
+    before = scene.actors["slice-0"]
+    with s:
+        s.opacity_scale = 2.0
+    with s:
+        s.window = [0.2, 0.6]
+    assert scene.actors["slice-0"] is before
+    assert scene.actors["slice-0"].GetMapper().GetScalarRange() == pytest.approx((0.2, 0.6))
+
+
+def test_expert_outlines_are_green_in_learn_mode_too(viewer_runs, tmp_path):
+    from sonovision.viz.web import EXPERT_RGB, PREDICTED_RGB
+
+    app = _app([(viewer_runs["compounding"], None)], "learn", tmp_path, label_source="reference")
+    pixels = _png(app.state.probe_frame).reshape(-1, 3).tolist()
+    assert list(EXPERT_RGB) in pixels and list(PREDICTED_RGB) not in pixels
+
+
+def test_screenshots_default_next_to_the_runs(viewer_runs):
+    session = ViewerSession([(viewer_runs["idw"], None)], "learn", SUBJECT, with_references=False)
+    app = ViewerApp(session, get_server(f"test-{uuid.uuid4().hex}", client_type="vue3"), window_size=(320, 240))
+    assert app.snapshot_dir == viewer_runs["idw"].resolve().parent / "viewer"

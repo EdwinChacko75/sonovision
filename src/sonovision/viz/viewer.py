@@ -6,7 +6,7 @@ voxel labels, not anatomical validation. This module has no fitting/evaluation r
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -17,7 +17,20 @@ from sonovision.data.types import Sweep, Volume
 from sonovision.geometry.transforms import resample_plane
 
 DISCLAIMER = "SonoVision — EDUCATIONAL ONLY. Not for diagnosis or commercial use."
-LABEL_COLORS = ("tomato", "royalblue", "gold", "mediumseagreen", "orchid", "cyan")
+LABEL_COLORS = (
+    "tomato",
+    "royalblue",
+    "gold",
+    "mediumseagreen",
+    "orchid",
+    "cyan",
+    "darkorange",
+    "slateblue",
+    "yellowgreen",
+    "deeppink",
+    "turquoise",
+    "sienna",
+)
 
 
 def label_color(label: int) -> str:
@@ -25,6 +38,21 @@ def label_color(label: int) -> str:
     if label < 1:
         raise ValueError("label ids start at 1")
     return LABEL_COLORS[(label - 1) % len(LABEL_COLORS)]
+
+
+def label_colors(labels: Iterable[int]) -> dict[int, str]:
+    """Colours of the positive label ids present: by id where possible, never shared within one volume.
+
+    Ids keep their :func:`label_color` across cases; an id whose colour another id in the same
+    volume already has (ids 12 apart) takes the next unused palette colour instead.
+    """
+    colours: dict[int, str] = {}
+    for label in sorted({int(value) for value in labels if int(value) > 0}):
+        colour = label_color(label)
+        if colour in colours.values():
+            colour = next((c for c in LABEL_COLORS if c not in colours.values()), colour)
+        colours[label] = colour
+    return colours
 
 
 def volume_to_pyvista(volume: Volume) -> Any:
@@ -155,12 +183,13 @@ class EducationalViewer:
                 )
         if segmentation is not None:
             labels = [int(v) for v in np.unique(segmentation.array) if v > 0]  # negatives mark ignored voxels
+            colours = label_colors(labels)
             for pos, label in enumerate(labels):
                 mesh = label_surface(segmentation, label)
                 if mesh.n_points == 0:
                     continue
                 self.label_meshes[label] = mesh
-                color = label_color(label)
+                color = colours[label]
                 self.label_actors[label] = self.plotter.add_mesh(mesh, color=color, opacity=0.55, name=f"label-{label}")
                 name = (segmentation.labels or {}).get(label, f"label {label}")
                 if interactive:

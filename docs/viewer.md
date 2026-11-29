@@ -46,7 +46,8 @@ Options: `--subject` (first subject to open; switch later on the page), `--no-re
 without the dataset on this machine), `--data-root` (where the data lives on this machine, for runs
 made elsewhere such as the AWS instance; default `$SONOVISION_DATA_ROOT`, else the run's own paths), `--egl-device N` (GPU used for rendering; on the shared
 workstation use one of ours: 0, 1, 5 or 6), `--port` (default: any free port), `--snapshot-dir`
-(where **Screenshot** writes, default `outputs/viewer/<subject>/`).
+(where **Screenshot** writes; default `viewer/<subject>/` next to the first run, so `outputs/viewer/` for
+runs under `outputs/`).
 
 ## Review mode
 
@@ -111,8 +112,8 @@ cyst). Parts of the kidney need labels that do not exist yet.
 The server listens on a loopback address only, and wslink refuses any client without the
 per-launch key in the URL; the key is never passed on a command line, where other users of the
 machine could read it. All panes travel inside that authenticated connection, never as files.
-TRUSTED is under a data-use agreement: what the viewer shows stays with the team. Screenshots go to
-`outputs/viewer/` (not in Git); do not post TRUSTED pictures outside the team or into the repository.
+TRUSTED is under a data-use agreement: what the viewer shows stays with the team. Screenshots go next
+to the runs, to `outputs/viewer/` for runs under `outputs/` (not in Git); do not post TRUSTED pictures outside the team or into the repository.
 
 ## Troubleshooting
 

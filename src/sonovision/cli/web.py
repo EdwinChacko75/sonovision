@@ -26,7 +26,9 @@ def _server_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--port", type=int, default=0, help="port on this machine (default 0: any free port)")
     parser.add_argument("--host", default="127.0.0.1", help="loopback address to listen on")
     parser.add_argument("--egl-device", type=int, default=0, help="EGL GPU index for server-side rendering on Linux")
-    parser.add_argument("--snapshot-dir", default="outputs/viewer", help="where the Screenshot button writes PNGs")
+    parser.add_argument(
+        "--snapshot-dir", help="where the Screenshot button writes PNGs (default: viewer/ next to the first run)"
+    )
     parser.add_argument(
         "--data-root",
         default=os.environ.get("SONOVISION_DATA_ROOT"),
