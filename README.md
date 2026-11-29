@@ -7,7 +7,7 @@ medical imaging libraries and PyVista/VTK.
 
 > **Reconstruction benchmark (Tanish Sharma):** his coverage and cross-sweep evaluation now runs
 > through this pipeline: `data=ultra_nerf_bench` / `data=segthy`, `withheld_block=...`,
-> `recon=nearest|idw|fourier_mlp|hashgrid|gaussian_field|compounding_gaussian|compounding_idw`
+> `recon=nearest|idw|fourier_mlp|hashgrid|gaussian_field|compounding_gaussian|compounding_idw|compounding_idwfill`
 > and `eval.reconstruction.gap_diagnostics=true` reproduce his `results/*/results.jsonl` rows
 > (see [docs/results_bench.md](docs/results_bench.md)). The original harness in `bench/`,
 > `analysis/` and `experiments/` and its [`bench/README.md`](bench/README.md) are kept as the
