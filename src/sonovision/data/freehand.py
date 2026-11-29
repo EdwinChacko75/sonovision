@@ -211,9 +211,12 @@ def nominal_axes(azimuth_deg: float) -> np.ndarray:
 def beam_alignment(beam_world: Sequence[float] | None, center_mm: np.ndarray) -> np.ndarray:
     """Rigid world transform moving the legacy probe (looking down world +y) to look along ``beam_world``.
 
-    The rotation is about ``center_mm`` (the organ box centre), so sweeps placed around the organ
-    stay around it; for an antiparallel beam it is 180 degrees about world x. ``None`` or +y gives
-    the identity, which keeps every legacy sweep bit-for-bit unchanged.
+    Only world +y and -y are accepted. Sweeps are placed with the contact line ``probe_offset_mm``
+    beyond the organ box along y and sized from the box's x and z extents; a rotation that keeps
+    the probe outside the box and the sweep spans on the box keeps the y axis. For -y the
+    transform is 180 degrees about world x through ``center_mm`` (the organ box centre), so the
+    probe moves to the opposite face of the box. ``None`` or +y gives the identity, which keeps
+    every legacy sweep bit-for-bit unchanged.
     """
     if beam_world is None:
         return np.eye(4)
@@ -221,17 +224,17 @@ def beam_alignment(beam_world: Sequence[float] | None, center_mm: np.ndarray) ->
     norm = np.linalg.norm(target)
     if target.shape != (3,) or not np.isfinite(norm) or norm == 0:
         raise ValueError(f"beam_world must be a non-zero 3-vector, got {beam_world!r}")
-    target = target / norm
-    source = np.array([0.0, 1.0, 0.0])
-    cos = float(np.clip(source @ target, -1.0, 1.0))
-    if cos > 1.0 - 1e-12:
+    cos = float(np.clip(target[1] / norm, -1.0, 1.0))
+    if cos > 1.0 - 1e-9:
         return np.eye(4)
-    if cos < -1.0 + 1e-12:
+    if cos < -1.0 + 1e-9:
         rot = rotation_matrix("x", np.pi)
-    else:
-        rot = rotation_matrix(np.cross(source, target), np.arccos(cos))
-    center = np.asarray(center_mm, dtype=np.float64)
-    return make_pose(rot, center - rot @ center)
+        center = np.asarray(center_mm, dtype=np.float64)
+        return make_pose(rot, center - rot @ center)
+    raise ValueError(
+        f"beam_world must point along world +y or -y, got {beam_world!r}: the probe stand-off and the "
+        "sweep extents are measured along the organ box's y axis"
+    )
 
 
 def freehand_trajectory(
@@ -368,9 +371,9 @@ def freehand_sweep(
     """Resample hand-held sweeps of ``intensity`` at the true poses; return observed poses.
 
     Placement matches :func:`~sonovision.data.reslice.reslice_sweep`: every sweep is centred on
-    the label box, the contact line ``probe_offset_mm`` outside it. With ``beam_world`` the probe
-    sits on that side of the organ instead of the legacy one (for TRUSTED, ``[0, -1, 0]`` puts it
-    on the side of the original 3D probe so the beam travels the way the sound did).
+    the label box, the contact line ``probe_offset_mm`` outside it along y. ``beam_world`` (world
+    +y or -y only, see :func:`beam_alignment`) picks the face: for TRUSTED, ``[0, -1, 0]`` puts the
+    probe on the side of the original 3D probe so the beam travels the way the sound did.
     """
     from sonovision.data.reslice import foreground_bounds_mm, frame_validity  # avoid an import cycle
 

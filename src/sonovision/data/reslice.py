@@ -178,8 +178,10 @@ def reslice_sweep(
     ``azimuth``/``tilt`` in each :class:`SweepSpec` rotate the trajectory. This choice of
     probe side is a deterministic convention in world mm, unrelated to the source probe.
 
-    ``beam_world`` rotates every sweep rigidly about the box centre so the probe looks along that
-    world direction instead (``None`` keeps the legacy convention bit-for-bit). On TRUSTED the
+    ``beam_world`` (world +y or -y) rotates every sweep rigidly about the box centre so the probe
+    looks along that direction from the matching face of the box (``None`` keeps the legacy
+    convention bit-for-bit; other directions are rejected, see
+    :func:`~sonovision.data.freehand.beam_alignment`). On TRUSTED the
     legacy ``+y`` beam points from the deep side of the kidney back toward the original 3D probe,
     against the direction the sound travelled; ``[0, -1, 0]`` restores the true acoustic window.
     """

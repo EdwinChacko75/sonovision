@@ -109,10 +109,13 @@ def test_beam_alignment_flips_about_the_centre_and_identity_for_legacy():
     flip = freehand.beam_alignment([0, -1, 0], centre)
     assert np.allclose(flip[:3, :3] @ [0, 1, 0], [0, -1, 0])
     assert np.allclose(flip @ [*centre, 1.0], [*centre, 1.0])
-    tilted = freehand.beam_alignment([1, 1, 0], centre)
-    assert np.allclose(tilted[:3, :3] @ [0, 1, 0], np.array([1, 1, 0]) / np.sqrt(2))
+    assert np.allclose(freehand.beam_alignment([0, -3, 0], centre), flip)
     with pytest.raises(ValueError, match="beam_world"):
         freehand.beam_alignment([0, 0, 0], centre)
+    # Off the y axis the stand-off (measured along y) could put the probe inside the organ box.
+    for direction in ([1, 1, 0], [1, 0, 0], [0, 0, -1]):
+        with pytest.raises(ValueError, match=r"\+y or -y"):
+            freehand.beam_alignment(direction, centre)
 
 
 def test_pose_error_magnitude_determinism_and_zero_spec():
@@ -215,6 +218,13 @@ def test_trusted_freehand_dataset_loads_with_source_probe_side(trusted_root):
         trusted_root, sweeps=[SweepSpec(kind="linear", n_frames=4, extent_mm=6.0)], frame=dict(dataset.frame.__dict__)
     )
     assert legacy.beam_world is None and np.allclose(legacy.load("206L").sweep.poses[:, :3, 1], [0, 1, 0])
+    assert "beam_world" not in legacy.describe()  # the locked protocol's dataset.json is unchanged
+    flipped = TrustedKidneyDataset(
+        trusted_root, sweeps=legacy.sweeps, frame=dict(dataset.frame.__dict__), beam_world=[0, -1, 0]
+    )
+    assert flipped.describe()["beam_world"] == [0.0, -1.0, 0.0]
+    with pytest.raises(ValueError, match="beam_world"):
+        TrustedKidneyDataset(trusted_root, sweeps=legacy.sweeps, beam_world=[1, 0, 0])
 
 
 def test_trusted_freehand_config_composes_and_pipeline_runs(trusted_root, tmp_path):

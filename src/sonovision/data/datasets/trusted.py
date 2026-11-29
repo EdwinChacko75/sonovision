@@ -31,7 +31,7 @@ import numpy as np
 from omegaconf import OmegaConf
 
 from sonovision.data.datasets.base import SweepCase, SweepDataset, save_npz_atomically
-from sonovision.data.freehand import FreehandSpec, PoseErrorSpec, freehand_sweep
+from sonovision.data.freehand import FreehandSpec, PoseErrorSpec, beam_alignment, freehand_sweep
 from sonovision.data.reslice import FrameSpec, load_nifti_intensity, load_nifti_labels, reslice_sweep
 from sonovision.data.synthetic import SweepSpec
 from sonovision.data.types import SweepValidationError, Volume, VolumeGrid
@@ -127,6 +127,7 @@ class TrustedKidneyDataset(SweepDataset):
         # None keeps the legacy probe side (beam along world +y, from the deep side of the kidney);
         # [0, -1, 0] puts the probe on the side of the original 3D probe (see docs/realism.md).
         self.beam_world = None if beam_world is None else tuple(float(v) for v in _plain(beam_world))
+        beam_alignment(self.beam_world, np.zeros(3))  # reject a bad direction at construction, not at load
         self.frame = frame if isinstance(frame, FrameSpec) else FrameSpec(**_plain(frame or {}))
         self.mask_value_map = {int(k): int(v) for k, v in _plain(mask_value_map or {1: 1}).items()}
         if set(self.mask_value_map.values()) != {1}:
@@ -190,6 +191,8 @@ class TrustedKidneyDataset(SweepDataset):
             "acquisition": "resliced_reference_volume",
             "licence": "CC BY 4.0 on figshare; archive DUA requires signature, citation and no redistribution",
             "citation": CITATION,
+            # Only when set, so a locked-protocol run (legacy probe side) keeps its dataset.json.
+            **({} if self.beam_world is None else {"beam_world": list(self.beam_world)}),
         }
 
     def _cache_path(self, subject_id: str) -> Path | None:
