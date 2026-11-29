@@ -169,7 +169,10 @@ class StudioReconstructor(Reconstructor):
             images=np.clip(synthesized, 0, 1),
             masks=None,
             labels=None,
-            metadata={"synthetic": sweep.metadata.get("synthetic", False)},
+            metadata={
+                "synthetic": sweep.metadata.get("synthetic", False),
+                **({"rigid_atol": training.metadata["rigid_atol"]} if "rigid_atol" in training.metadata else {}),
+            },
         )
         compounded = CompoundingReconstructor(method="nearest", hole_fill_radius_vox=0).fit(surrogate, grid)
         checkpoint_hash = file_sha256(path)

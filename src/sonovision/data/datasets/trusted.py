@@ -21,6 +21,7 @@ both kidneys of one patient always share a split.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -38,6 +39,14 @@ SUBJECT_PATTERN = re.compile(r"^(?P<patient>\d{3})(?P<side>[LR])$")
 ANNOTATORS = {"GT_estimated_masksUS": "", "Annotator1": "1", "Annotator2": "2"}
 LABELS = {1: "kidney"}
 CITATION = "Ndzimbong et al., TRUSTED: paired 3D US and CT kidney data, Scientific Data 12:615 (2025)"
+
+
+def _source_hashes(paths: Sequence[Path]) -> list[str]:
+    hashes = []
+    for path in paths:
+        with path.open("rb") as stream:
+            hashes.append(hashlib.file_digest(stream, "sha256").hexdigest())
+    return hashes
 
 
 def _plain(value: Any) -> Any:
@@ -183,14 +192,15 @@ class TrustedKidneyDataset(SweepDataset):
         """Source volumes at the configured downsampling, from the NPZ cache when present.
 
         Decompressing a ~570M-voxel gzipped NIfTI and downsampling it takes minutes; the cache
-        stores the result once per (subject, annotator, downsample). Entries record the source
-        file sizes and are ignored if those change.
+        stores the result once per (subject, annotator, downsample). Source content hashes
+        invalidate entries even when corrected files retain their sizes and timestamps.
         """
         cache = self._cache_path(subject_id)
         sizes = [self.image_path(subject_id).stat().st_size, self.mask_path(subject_id).stat().st_size]
+        hashes = [] if cache is None else _source_hashes([self.image_path(subject_id), self.mask_path(subject_id)])
         if cache is not None and cache.is_file():
             with np.load(cache, allow_pickle=False) as record:
-                if record["source_sizes"].tolist() == sizes and int(record["schema"]) == 1:
+                if int(record["schema"]) == 2 and record["source_sha256"].tolist() == hashes:
                     shape = record["shape_zyx"]
                     spacing = record["spacing_xyz"]
                     origin = record["origin_xyz"]
@@ -222,8 +232,9 @@ class TrustedKidneyDataset(SweepDataset):
             tmp = cache.with_name(cache.stem + ".tmp.npz")
             np.savez(
                 tmp,
-                schema=np.int64(1),
+                schema=np.int64(2),
                 source_sizes=np.asarray(sizes, dtype=np.int64),
+                source_sha256=np.asarray(hashes),
                 shape_zyx=np.asarray(grid.shape_zyx, dtype=np.int64),
                 spacing_xyz=np.asarray(grid.spacing_xyz, dtype=np.float64),
                 origin_xyz=np.asarray(grid.origin_xyz, dtype=np.float64),

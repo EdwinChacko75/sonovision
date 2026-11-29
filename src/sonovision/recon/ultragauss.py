@@ -169,7 +169,27 @@ class UltraGaussReconstructor(Reconstructor):
         box_upper = [float(v) for v in (high - np.asarray(centre_mm)) / scale_mm]
         destination = self.output_dir / sweep.subject_id
         destination.mkdir(parents=True, exist_ok=True)
-        shadow_trained = bool(self.model.get("shadow", True))
+        path = self.checkpoint_path
+        if path is not None:
+            module = self._checkpoint(path, digest, training, validation)
+        else:
+            pl.seed_everything(self.seed, workers=True)
+            module = (
+                self._checkpoint(self.resume_from, digest, training, validation)
+                if self.resume_from is not None
+                else UltraGaussModule(
+                    list(sweep.frame_shape_hw),
+                    list(sweep.spacing_rc),
+                    digest,
+                    centre_mm,
+                    scale_mm,
+                    box_lower,
+                    box_upper,
+                    init_seed=self.seed,
+                    **self.model,
+                )
+            )
+        shadow_trained = bool(module.hparams["shadow"])
         beam = (
             dominant_beam_axis(training.poses, grid, self.beam_axis_tolerance_deg)
             if self.volume_shadow == "auto" and shadow_trained
@@ -223,27 +243,8 @@ class UltraGaussReconstructor(Reconstructor):
             ],
         }
         write_json(destination / "membership.json", membership)
-        path = self.checkpoint_path
         snapshots: dict[str, str] = {}
-        if path is not None:
-            module = self._checkpoint(path, digest, training, validation)
-        else:
-            pl.seed_everything(self.seed, workers=True)
-            module = (
-                self._checkpoint(self.resume_from, digest, training, validation)
-                if self.resume_from is not None
-                else UltraGaussModule(
-                    list(sweep.frame_shape_hw),
-                    list(sweep.spacing_rc),
-                    digest,
-                    centre_mm,
-                    scale_mm,
-                    box_lower,
-                    box_upper,
-                    init_seed=self.seed,
-                    **self.model,
-                )
-            )
+        if path is None:
             module.membership = membership
             data = ReconstructionDataModule(training, validation, self.steps_per_epoch, self.seed)
             snapshot = WallClockSnapshot(destination, self.snapshot_minutes)

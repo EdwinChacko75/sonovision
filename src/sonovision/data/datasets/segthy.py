@@ -34,7 +34,7 @@ import nibabel as nib
 import numpy as np
 
 from sonovision.data.datasets.base import SweepCase, SweepDataset
-from sonovision.data.datasets.trusted import _plain, downsample_volume
+from sonovision.data.datasets.trusted import _plain, _source_hashes, downsample_volume
 from sonovision.data.reslice import ACQUISITION, FrameSpec, _read_nifti, reslice_sweep
 from sonovision.data.synthetic import SweepSpec
 from sonovision.data.types import Sweep, SweepValidationError, Volume, VolumeGrid
@@ -185,7 +185,7 @@ class SegThyDataset(SweepDataset):
         if self.cache_dir is None:
             return None
         divisor = "dtype" if self.intensity_divisor is None else f"{self.intensity_divisor:g}"
-        return self.cache_dir / f"{case}_{self.source}_ds{self.downsample}_div{divisor}_v2.npz"
+        return self.cache_dir / f"{case}_{self.source}_ds{self.downsample}_div{divisor}_v3.npz"
 
     def _volumes(self, case: str) -> tuple[Volume, Volume]:
         """Downsampled intensity and the label volume sampled on its grid, from the NPZ cache when present."""
@@ -193,9 +193,10 @@ class SegThyDataset(SweepDataset):
         assert image_path is not None
         sizes = [image_path.stat().st_size, label_path.stat().st_size]
         cache = self._cache_path(case)
+        hashes = [] if cache is None else _source_hashes([image_path, label_path])
         if cache is not None and cache.is_file():
             with np.load(cache, allow_pickle=False) as record:
-                if record["source_sizes"].tolist() == sizes and int(record["schema"]) == 2:
+                if int(record["schema"]) == 3 and record["source_sha256"].tolist() == hashes:
                     grid = self._grid(_grid_from_record(record))
                     meta = {"source": str(image_path), "downsample": self.downsample, "cache": str(cache)}
                     return (
@@ -240,8 +241,9 @@ class SegThyDataset(SweepDataset):
             g = intensity.grid
             np.savez(
                 tmp,
-                schema=np.int64(2),
+                schema=np.int64(3),
                 source_sizes=np.asarray(sizes, dtype=np.int64),
+                source_sha256=np.asarray(hashes),
                 shape_zyx=np.asarray(g.shape_zyx, dtype=np.int64),
                 spacing_xyz=np.asarray(g.spacing_xyz, dtype=np.float64),
                 origin_xyz=np.asarray(g.origin_xyz, dtype=np.float64),

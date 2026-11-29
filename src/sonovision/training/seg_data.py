@@ -126,7 +126,7 @@ class SegmentationDataModule(pl.LightningDataModule):
         self.reconstructor = reconstructor
         self.cache = cache
         self.splits = (
-            subject_level_split(dataset.subject_ids, split_fractions, split_seed)
+            subject_level_split(dataset.subject_ids, split_fractions, split_seed, dataset.groups)
             if splits is None
             else {name: list(ids) for name, ids in splits.items()}
         )
@@ -163,6 +163,16 @@ class SegmentationDataModule(pl.LightningDataModule):
             raise ValueError("Subject splits must be disjoint with no duplicates")
         if set(all_ids) != set(self.dataset.subject_ids):
             raise ValueError("Subject splits must contain every known dataset subject exactly once")
+        if self.dataset.groups is not None:
+            if set(all_ids) - set(self.dataset.groups):
+                raise ValueError("Patient groups must cover every dataset subject")
+            owners: dict[str, str] = {}
+            for split, subjects in self.splits.items():
+                for subject in subjects:
+                    group = str(self.dataset.groups[subject])
+                    if group in owners and owners[group] != split:
+                        raise ValueError(f"Patient group {group!r} crosses {owners[group]} and {split} splits")
+                    owners[group] = split
 
     def _prepare(self, split: str) -> None:
         if split in self._datasets:

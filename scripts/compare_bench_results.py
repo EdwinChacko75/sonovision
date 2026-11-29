@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -144,6 +145,7 @@ def main(argv: list[str] | None = None) -> int:
     if not ours:
         raise SystemExit(f"no metrics.json under {args.run_root}")
     matched, missing, worst = 0, [], {column: 0.0 for column, _, _ in COLUMNS}
+    compared = dict.fromkeys(worst, 0)
     failures = []
     print(
         f"{'subject':<28}{'sweep':<10}{'start':>6}{'buf':>5}  {'method':<21}{'seed':>5}  "
@@ -159,8 +161,15 @@ def main(argv: list[str] | None = None) -> int:
         diffs = {}
         for column, name, exact_tol in COLUMNS:
             if theirs.get(column) is None or name not in row["values"]:
+                if column in {"mean_psnr_db", "mean_ssim"}:
+                    failures.append((key, column, theirs.get(column), row["values"].get(name)))
                 continue
-            d = abs(float(theirs[column]) - float(row["values"][name]))
+            expected, actual = float(theirs[column]), float(row["values"][name])
+            if not (math.isfinite(expected) and math.isfinite(actual)):
+                failures.append((key, column, expected, actual))
+                continue
+            compared[column] += 1
+            d = abs(expected - actual)
             diffs[column] = d
             worst[column] = max(worst[column], d)
             tol = exact_tol
@@ -170,9 +179,11 @@ def main(argv: list[str] | None = None) -> int:
             if d > tol:
                 failures.append((key, column, theirs[column], row["values"][name]))
         _mode, subject, sweep, start, buf, method, seed = key
+        their_psnr = theirs.get("mean_psnr_db")
+        their_psnr = float("nan") if their_psnr is None else their_psnr
         print(
             f"{subject:<28}{sweep:<10}{start!s:>6}{buf!s:>5}  {method:<21}{seed!s:>5}  "
-            f"{theirs['mean_psnr_db']:>8.3f}{row['values'].get('withheld_psnr', float('nan')):>9.3f}"
+            f"{their_psnr:>8.3f}{row['values'].get('withheld_psnr', float('nan')):>9.3f}"
             f"{diffs.get('mean_psnr_db', float('nan')):>8.4f}{diffs.get('mean_ssim', float('nan')):>9.5f}"
         )
         if args.all_columns:
@@ -190,9 +201,10 @@ def main(argv: list[str] | None = None) -> int:
         print("  no benchmark row for", key)
     print("worst absolute difference per column:")
     for column, _, tol in COLUMNS:
-        print(f"  {column:<26} {worst[column]:.6f}  (tolerance {tol})")
+        value = f"{worst[column]:.6f}" if compared[column] else "not compared"
+        print(f"  {column:<26} {value}  (tolerance {tol})")
     if failures:
-        print(f"\n{len(failures)} comparisons exceed tolerance:")
+        print(f"\n{len(failures)} comparisons failed (missing/nonfinite values or exceeded tolerance):")
         for key, column, a, b in failures[:20]:
             print(f"  {key} {column}: his {a} ours {b}")
         return 1

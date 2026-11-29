@@ -69,7 +69,8 @@ def fit_predict(problem, seed: int, steps: int = 3000, batch: int = 8192, lr: fl
         {"params": model.mlp.parameters(), "lr": lr / 10, "weight_decay": 1e-6},
     ], betas=(0.9, 0.99), eps=1e-15)
     losses = []
-    torch.cuda.synchronize()
+    if torch.device(device).type == "cuda":
+        torch.cuda.synchronize(device)
     start = time.perf_counter()
     for step in range(steps):
         idx = torch.randint(len(x), (batch,), device=device)
@@ -79,7 +80,8 @@ def fit_predict(problem, seed: int, steps: int = 3000, batch: int = 8192, lr: fl
         opt.step()
         if step % 250 == 0:
             losses.append([step, float(loss.detach())])
-    torch.cuda.synchronize()
+    if torch.device(device).type == "cuda":
+        torch.cuda.synchronize(device)
     fit_seconds = time.perf_counter() - start
     with torch.no_grad():
         pred = torch.cat([model(c) for c in q.split(65536)]).cpu().numpy()

@@ -61,7 +61,15 @@ def split_withheld(
         withheld_indices = np.sort(withheld_indices)
     fit_indices = np.flatnonzero(~np.isin(np.arange(len(sweep)), withheld_indices))
     fit = sweep.subset(fit_indices)
-    fit = replace(fit, metadata={**fit.metadata, "evaluation_role": "fitting", "withheld_count": len(withheld_indices)})
+    fit = replace(
+        fit,
+        metadata={
+            **fit.metadata,
+            "evaluation_role": "fitting",
+            "withheld_count": len(withheld_indices),
+            "source_frame_indices": fit_indices.tolist(),
+        },
+    )
     if withheld_indices.size == 0:
         return fit, None
     withheld = sweep.subset(withheld_indices)

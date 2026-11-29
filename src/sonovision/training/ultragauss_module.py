@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import time
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -311,11 +312,20 @@ class UltraGaussModule(pl.LightningModule):
         checkpoint["sampled_training_frame_ids"] = self.sampled_training_frame_ids
         checkpoint["density_events"] = self.density_events
         checkpoint["n_gaussians"] = self.store.n
+        checkpoint["densify_rng_state"] = self.densify_generator.get_state()
 
     def on_load_checkpoint(self, checkpoint: dict[str, Any]) -> None:
         self.membership = checkpoint["reconstruction_manifest"]
         self.sampled_training_frame_ids = checkpoint.get("sampled_training_frame_ids", [])
         self.density_events = checkpoint.get("density_events", [])
+        rng_state = checkpoint.get("densify_rng_state")
+        if rng_state is not None:
+            self.densify_generator.set_state(rng_state.cpu())
+        elif self.density_events:
+            warnings.warn(
+                "Legacy UltraGauss checkpoint has no densification RNG state; exact split continuation is unavailable",
+                stacklevel=2,
+            )
         n = int(checkpoint["state_dict"]["store.mu"].shape[0])
         if n != self.store.n:  # density control changed the count; rebuild before the state dict loads
             zeros = {name: torch.zeros((n, *getattr(self.store, name).shape[1:])) for name in PARAM_NAMES}

@@ -265,6 +265,21 @@ def test_disjoint_splits_and_reference_target_requirements():
         data.setup("fit")
 
 
+def test_patient_groups_are_kept_together_and_explicit_splits_are_validated():
+    dataset = SyntheticSweepDataset(n_subjects=8)
+    ids = dataset.subject_ids
+    dataset.groups = {subject: f"patient_{index // 2}" for index, subject in enumerate(ids)}
+    data = SegmentationDataModule(dataset, SpyCompounding(), split_fractions=(0.5, 0.25, 0.25))
+    groups = [{dataset.groups[s] for s in data.splits[name]} for name in ("train", "val", "test")]
+    assert all(groups) and not (groups[0] & groups[1] or groups[0] & groups[2] or groups[1] & groups[2])
+    leaking = {"train": ids[::2], "val": ids[1:4:2], "test": ids[5::2]}
+    with pytest.raises(ValueError, match=r"Patient group.*crosses"):
+        SegmentationDataModule(dataset, SpyCompounding(), splits=leaking)
+    del dataset.groups[ids[0]]
+    with pytest.raises(ValueError, match="cover every"):
+        SegmentationDataModule(dataset, SpyCompounding(), splits=data.splits)
+
+
 @pytest.mark.parametrize("loss", ["dice_ce", "dice", "ce"])
 def test_masked_loss_ignores_reference_padding(loss):
     module = SegmentationModule(loss=loss)

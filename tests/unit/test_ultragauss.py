@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+from lightning import __version__ as lightning_version
 
 from sonovision.recon.ultragauss_core import (
     CHI2_3_95,
@@ -547,6 +548,16 @@ def test_fit_densifies_renders_natively_reloads_with_new_count_and_guards_inputs
     unshadowed = _adapter(tmp_path / "noshadow", shadow=False).fit(sweep)
     assert unshadowed.extras["volume_beam_axis"] is None
     assert "fitted without the shadow term" in unshadowed.volume.metadata["volume_semantics"]
+    inferred = UltraGaussReconstructor(
+        tmp_path / "noshadow-reload",
+        checkpoint_path=unshadowed.extras["checkpoint_path"],
+        validation_fraction=0.25,
+        grid_spacing_xyz=(2, 2, 2),
+        device="cpu",
+    ).fit(sweep)
+    assert inferred.extras["volume_beam_axis"] is None
+    assert "fitted without the shadow term" in inferred.volume.metadata["volume_semantics"]
+    np.testing.assert_array_equal(inferred.volume.array, unshadowed.volume.array)
     assert "reference_should_not_flow" not in json.dumps(membership)
     events = json.loads((tmp_path / "fit" / "fixture" / "density_events.json").read_text())
     assert events["n_gaussians"] == result.extras["n_gaussians"]
@@ -574,6 +585,46 @@ def test_wall_clock_snapshots_are_written_once_per_budget(tmp_path):
     assert len(saved) == 2 and all(Path(path).is_file() for path in saved.values())
     callback = WallClockSnapshot(tmp_path, [0.0, -1.0])
     assert callback.pending == []
+
+
+def test_checkpoint_restores_the_next_random_density_split(tmp_path):
+    module = _module(
+        n_gaussians=4,
+        densify={
+            "start": 0,
+            "stop": 10,
+            "interval": 1,
+            "grad_threshold": 0.0,
+            "percent_dense": 0.0,
+            "max_gaussians": 64,
+            "max_sigma_fraction": 100.0,
+            "margin": 100.0,
+        },
+    )
+    optimizer = module.configure_optimizers()
+    module.store.grad_accum.fill_(1)
+    module.store.grad_count.fill_(1)
+    module._density_control(optimizer, 1)
+    checkpoint = {
+        "state_dict": module.state_dict(),
+        "hyper_parameters": dict(module.hparams),
+        "pytorch-lightning_version": lightning_version,
+    }
+    module.on_save_checkpoint(checkpoint)
+    path = tmp_path / "density.ckpt"
+    torch.save(checkpoint, path)
+    restored = UltraGaussModule.load_from_checkpoint(path, weights_only=True)
+    restored_optimizer = restored.configure_optimizers()
+    torch.testing.assert_close(module.store.mu, restored.store.mu, rtol=0, atol=0)
+    for model, opt in ((module, optimizer), (restored, restored_optimizer)):
+        model.store.grad_accum.fill_(1)
+        model.store.grad_count.fill_(1)
+        model._density_control(opt, 2)
+    assert module.store.n == restored.store.n == 16
+    torch.testing.assert_close(module.store.mu, restored.store.mu, rtol=0, atol=0)
+    checkpoint.pop("densify_rng_state")
+    with pytest.warns(UserWarning, match="Legacy.*RNG state"):
+        restored.on_load_checkpoint(checkpoint)
 
 
 def test_fp32_guard_refuses_mixed_precision(tmp_path):
