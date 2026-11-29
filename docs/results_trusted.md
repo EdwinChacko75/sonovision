@@ -313,10 +313,26 @@ and the nearest-frame distance depend on the split only and are identical across
 | | 2 | 22.01 ± 1.18 | 0.42 | 0.79 | 36 min |
 | | 5 | 19.76 ± 1.93 | 0.36 | 0.74 | 36 min |
 | | 10 | 16.94 ± 1.79 | 0.33 | 0.66 | 36 min |
+| hash grid (Tanish, 3 seeds) | 0 | 25.66 ± 0.42 | 0.54 | 0.91 | 41 s |
+| | 2 | 18.92 ± 1.73 | 0.37 | 0.87 | 32 s |
+| | 5 | 18.27 ± 1.79 | 0.34 | 0.83 | 30 s |
+| | 10 | 16.10 ± 2.26 | 0.28 | 0.74 | 34 s |
+| Fourier MLP (Tanish, 3 seeds) | 0 | 22.44 ± 2.27 | 0.55 | 0.78 | 11 s |
+| | 2 | 18.17 ± 2.92 | 0.45 | 0.76 | 7 s |
+| | 5 | 15.64 ± 2.72 | 0.38 | 0.72 | 7 s |
+| | 10 | 14.24 ± 2.45 | 0.32 | 0.66 | 9 s |
+| Gaussian field (Tanish, 3 seeds) | 0 | 21.60 ± 0.88 | 0.60 | 0.75 | 40 s |
+| | 2 | 16.01 ± 1.52 | 0.48 | 0.73 | 32 s |
+| | 5 | 13.18 ± 1.84 | 0.38 | 0.70 | 30 s |
+| | 10 | 12.65 ± 1.91 | 0.35 | 0.64 | 37 s |
 | compounding | 0 | 15.92 ± 1.34 | 0.30 | 0.84 | 17 s |
 | | 2 | 9.14 ± 1.80 | 0.04 | 0.81 | 17 s |
 | | 5 | 8.84 ± 1.80 | 0.01 | 0.75 | 16 s |
 | | 10 | 8.84 ± 1.80 | 0.01 | 0.65 | 13 s |
+| compounding, Tanish's Gaussian kernel | 0 | 15.98 ± 1.33 | 0.31 | 0.86 | 75 s |
+| | 2 | 9.14 ± 1.80 | 0.04 | 0.83 | 47 s |
+| | 5 | 8.84 ± 1.80 | 0.01 | 0.77 | 34 s |
+| | 10 | 8.84 ± 1.80 | 0.01 | 0.66 | 38 s |
 | UltraGauss-100k, t = 20 min | 0 | 13.46 ± 1.44 | 0.34 | 0.84 | 20 min |
 | | 2 | 9.66 ± 1.77 | 0.07 | 0.79 | 20 min |
 | | 5 | 9.20 ± 1.77 | 0.02 | 0.73 | 20 min |
@@ -347,9 +363,17 @@ What the gap shows, which the locked protocol could not:
   (0.84 to 0.65) and ImplicitVol (0.81 to 0.64) at every buffer: on this protocol ImplicitVol's
   gap gain does not carry over to the whole volume.
 
-The remaining benchmark methods (Fourier MLP, hash grid, Gaussian field, and the two bench
-compounding kernels) are being run on the same rows so that this table matches
-`docs/results_bench.md` method for method; their rows land here when they finish.
+Tanish's three learned fields and his compounding kernels ran on the same rows (2026-11-29,
+`outputs/gap-trusted-<method>-seed<s>/`, seeds 0 to 2 averaged, seed-to-seed spread of the mean
+at most 0.9 dB except the Fourier MLP at buffer 2, 1.5 dB), so this table matches
+`docs/results_bench.md` method for method. His ranking from the simulated liver transfers to
+real kidneys: the point methods lead at every gap, every learned field sits between them and the
+kernel methods, and compounding collapses past its kernel whichever kernel it uses (his Gaussian
+kernel is within 0.1 dB of ours, 0.02 higher in 3D SSIM). The hash grid is the best of his fields
+at buffer 0 (25.7 dB, above ImplicitVol's 24.7 at 40 s instead of 36 min) but loses 7 dB by
+buffer 2, where ImplicitVol loses 2.7; the Fourier MLP and the Gaussian field degrade faster
+still. `compounding_idw`, parameter-identical to our compounding row, reproduced all 32 of its
+pre-audit rows with zero difference on the current code.
 
 ### Figures
 
@@ -402,7 +426,6 @@ python scripts/recon_figures.py lattice --subject 263L --out outputs/figures/263
 ## Not yet in this table
 
 - Ultra-NeRF with the paper's 0.9 SSIM + 0.1 L2 loss (ablation; adaptation uses MSE).
-- The gap-protocol rows of Tanish's Fourier MLP, hash grid and Gaussian field and of his two
-  compounding kernels (running 2026-11-29), and UltraGauss with a one-hour budget at buffer 0.
+- UltraGauss with a one-hour budget at buffer 0 (running 2026-11-29).
 - Segmenters trained on the neural volumes rather than on compounded ones.
 - The inter-annotator ceiling (Annotator1 vs Annotator2 vs STAPLE) for the segmentation table.
