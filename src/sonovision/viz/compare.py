@@ -56,13 +56,19 @@ def reference_labels_on_grid(reference: Volume, grid: VolumeGrid) -> tuple[Volum
 
 
 def outside_grid_voxels(labels: Volume, grid: VolumeGrid) -> int:
-    """Foreground voxels of ``labels`` whose centres fall outside ``grid``'s voxel extent."""
+    """Foreground voxels of ``labels`` the scored Dice counts as missed because ``grid`` cannot reach them.
+
+    The pipeline resamples the prediction onto the reference lattice with
+    :func:`resample_reference`, which is zero outside ``grid``'s voxel-centre domain
+    ``[0, n - 1]`` (with the same round-off tolerance), so these are the expert voxels whose centres
+    fall outside that domain.
+    """
     ijk = np.argwhere(labels.array > 0)[:, ::-1]  # (k, j, i) -> (i, j, k)
     if not len(ijk):
         return 0
     target = grid.world_to_index(labels.grid.index_to_world(ijk.astype(np.float64)))
-    upper = np.asarray(grid.shape_xyz, dtype=np.float64) - 0.5
-    inside = np.all((target >= -0.5) & (target <= upper), axis=1)
+    upper = np.asarray(grid.shape_xyz, dtype=np.float64) - 1
+    inside = np.all((target >= -1e-7) & (target <= upper + 1e-7), axis=1)
     return int((~inside).sum())
 
 
@@ -88,12 +94,15 @@ class LabelComparison:
 
 
 def compare_labels(
-    prediction: Volume, reference: Volume, resampled: tuple[Volume, np.ndarray] | None = None
+    prediction: Volume,
+    reference: Volume,
+    resampled: tuple[Volume, np.ndarray] | None = None,
+    outside_voxels: int | None = None,
 ) -> LabelComparison:
     """FP/FN of the predicted foreground against the expert foreground, on the prediction's grid.
 
-    ``resampled`` reuses :func:`reference_labels_on_grid` output for the same grid (runs that share
-    a grid share it).
+    ``resampled`` and ``outside_voxels`` reuse :func:`reference_labels_on_grid` and
+    :func:`outside_grid_voxels` for the same grid (runs that share a grid share both).
     """
     if prediction.kind != "label":
         raise ValueError("the prediction must be a label volume")
@@ -106,7 +115,7 @@ def compare_labels(
     expert = target > 0
     overlap = float(np.count_nonzero(predicted & expert & support))
     total = float(np.count_nonzero(predicted & support) + np.count_nonzero(expert))
-    outside = outside_grid_voxels(reference, prediction.grid)
+    outside = outside_grid_voxels(reference, prediction.grid) if outside_voxels is None else int(outside_voxels)
     return LabelComparison(
         errors=errors,
         predicted=predicted,

@@ -134,3 +134,39 @@ def test_references_need_the_runs_config(runs, tmp_path):
     (path / "config.yaml").unlink()
     with pytest.raises(FileNotFoundError, match=r"config\.yaml"):
         load_references(load_viewer_run(path, SUBJECT))
+
+
+def test_runs_on_different_planes_with_the_same_ids_are_refused(runs, tmp_path):
+    from sonovision.data.io import load_sweep, save_sweep
+
+    shifted = _copy(runs["idw"], tmp_path)
+    withheld = load_sweep(shifted / SUBJECT / "withheld.npz")
+    poses = withheld.poses.copy()
+    poses[:, :3, 3] += poses[:, :3, 2] * 0.3  # half a 0.6 mm slice along each plane's normal
+    save_sweep(withheld.with_poses(poses, withheld.pose_source), shifted / SUBJECT / "withheld.npz")
+    with pytest.raises(ValueError, match="different frames or planes"):
+        load_runs([(runs["idw"], "on"), (shifted, "off")], SUBJECT)
+
+
+def test_cohort_labels_must_be_unique(runs):
+    with pytest.raises(ValueError, match="unique"):
+        load_records([(runs["idw"], "x"), (runs["compounding"], "x")])
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        ({"_target_": "collections.OrderedDict"}, "not a SonoVision dataset adapter"),
+        ({**DATA, "phantom": {"_target_": "collections.OrderedDict"}}, "nested _target_"),
+    ],
+)
+def test_references_build_only_dataset_adapters(runs, tmp_path, data, message):
+    path = _copy(runs["idw"], tmp_path)
+    OmegaConf.save(OmegaConf.create({"data": data}), path / "config.yaml")
+    with pytest.raises(ValueError, match=message):
+        load_references(load_viewer_run(path, SUBJECT))
+
+
+def test_moving_the_data_root_needs_a_recorded_one(runs):
+    with pytest.raises(ValueError, match=r"paths\.data_root"):
+        load_references(load_viewer_run(runs["idw"], SUBJECT), data_root="/elsewhere")

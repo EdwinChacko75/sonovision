@@ -114,6 +114,33 @@ def test_reference_volumes_skip_the_reslice_and_match_the_loaded_case(trusted_ro
         dataset.reference_volumes("999L")
 
 
+def test_viewer_references_follow_runs_made_on_another_machine(trusted_root, tmp_path):
+    from types import SimpleNamespace
+
+    from omegaconf import OmegaConf
+
+    from sonovision.viz.scene import load_references
+
+    elsewhere = "/home/ubuntu/capstone/data"  # the machine the run was made on
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    data = {
+        "_target_": "sonovision.data.datasets.trusted.TrustedKidneyDataset",
+        "root": f"{elsewhere}/{trusted_root.name}",
+        "cache_dir": f"{elsewhere}/cache/trusted",
+        "sweeps": [{"kind": "linear", "n_frames": 6, "extent_mm": 8.0}],
+        "frame": {"shape_hw": [16, 12], "spacing_rc": [0.8, 0.8], "probe_offset_mm": 1.0},
+    }
+    OmegaConf.save(OmegaConf.create({"paths": {"data_root": elsewhere}, "data": data}), run_dir / "config.yaml")
+    run = SimpleNamespace(directory=run_dir, subject="206L", metadata={}, label="aws-run")
+    with pytest.raises(ValueError, match="layout not found"):  # a ValueError the viewer reports, not a crash
+        load_references(run)
+    references = load_references(run, data_root=trusted_root.parent)
+    expected = _dataset(trusted_root).load("206L")
+    np.testing.assert_array_equal(references.labels.array, expected.reference_label_volume.array)
+    assert (trusted_root.parent / "cache" / "trusted").is_dir()  # the cache moved with the root
+
+
 def test_default_reference_volumes_come_from_the_loaded_case(trusted_root):
     from sonovision.data.datasets.base import SweepDataset
 

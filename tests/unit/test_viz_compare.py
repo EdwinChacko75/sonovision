@@ -65,6 +65,17 @@ def test_label_errors_use_the_foreground_union_and_count_unshowable_expert_voxel
     assert support.all() and set(np.unique(on_grid.array)) == {0, 1, 2}
 
 
+def test_expert_voxels_beyond_the_outermost_centres_count_as_unreachable():
+    display = _grid()  # x centres 0 .. 9
+    fine = VolumeGrid((1, 1, 2), (0.5, 0.5, 0.5), (8.75, 3.0, 3.0))  # x centres 8.75 and 9.25
+    reference = Volume(np.ones(fine.shape_zyx, np.uint8), fine, "label", {1: "organ"})
+    # 9.25 lies inside the outer voxel extent (9.5) but beyond the last centre (9), where the
+    # scored Dice's resampling of the prediction is zero.
+    assert outside_grid_voxels(reference, display) == 1
+    predicted = Volume(np.zeros(display.shape_zyx, np.uint8), display, "label", {1: "organ"})
+    assert compare_labels(predicted, reference, outside_voxels=7).outside_grid_reference_voxels == 7
+
+
 def test_voxels_without_reference_support_are_marked_not_scored():
     display = _grid()
     reference_grid = _grid(origin=(5.0, 0.0, 0.0))

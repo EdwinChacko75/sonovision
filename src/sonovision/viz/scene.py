@@ -191,34 +191,56 @@ def load_viewer_run(run_dir: str | Path, subject: str, label: str | None = None)
     )
 
 
+def same_withheld_planes(a: ViewerRun, b: ViewerRun, atol_mm: float = 1e-6) -> bool:
+    """Whether two runs withheld the same planes: ids, poses, frame shape and pixel spacing.
+
+    Frame ids alone are not enough: the paper protocol's on- and off-lattice data share the ids
+    ``linear1/0000..`` for planes 0.3 mm apart, and a different ``downsample`` keeps ids too.
+    """
+    if a.withheld_frame_ids != b.withheld_frame_ids:
+        return False
+    if a.withheld is None or b.withheld is None:
+        return a.withheld is None and b.withheld is None
+    return (
+        a.withheld.frame_shape_hw == b.withheld.frame_shape_hw
+        and np.allclose(a.withheld.spacing_rc, b.withheld.spacing_rc, rtol=0.0, atol=1e-9)
+        and np.allclose(a.withheld.poses, b.withheld.poses, rtol=0.0, atol=atol_mm)
+    )
+
+
 def check_comparable(runs: Sequence[ViewerRun]) -> None:
-    """Refuse to put runs side by side whose withheld frames differ (e.g. fraction vs gap protocol)."""
+    """Refuse to put runs side by side that withheld different planes (e.g. fraction vs gap protocol)."""
     if not runs:
         raise ValueError("at least one run is required")
     first = runs[0]
     for run in runs[1:]:
         if run.subject != first.subject:
             raise ValueError("runs shown together must describe the same subject")
-        if run.withheld_frame_ids != first.withheld_frame_ids:
+        if not same_withheld_planes(first, run):
             raise ValueError(
-                f"{run.label} withholds different frames from {first.label} for {run.subject}; "
+                f"{run.label} withholds different frames or planes from {first.label} for {run.subject}; "
                 "view runs of different protocols in separate sessions"
             )
+
+
+def _unique_labels(labels: Sequence[str]) -> None:
+    if len(set(labels)) != len(labels):
+        raise ValueError(f"run labels must be unique (name runs LABEL=path), got {list(labels)}")
 
 
 def load_runs(specs: Sequence[tuple[str | Path, str | None]], subject: str) -> list[ViewerRun]:
     """Load ``(path, label)`` run specs for one subject and check they can be compared frame by frame."""
     runs = [load_viewer_run(path, subject, label) for path, label in specs]
-    labels = [run.label for run in runs]
-    if len(set(labels)) != len(labels):
-        raise ValueError(f"run labels must be unique, got {labels}")
+    _unique_labels([run.label for run in runs])
     check_comparable(runs)
     return runs
 
 
 def load_records(specs: Sequence[tuple[str | Path, str | None]]) -> list[RunRecord]:
     """Per-subject metric reports of every run, for cohort tables (no volumes are read)."""
-    return [load_run(path, label) for path, label in specs]
+    records = [load_run(path, label) for path, label in specs]
+    _unique_labels([record.label for record in records])
+    return records
 
 
 def common_subjects(records: Sequence[RunRecord]) -> list[str]:
@@ -236,15 +258,43 @@ class References:
     origin: str
 
 
-def load_references(run: ViewerRun) -> References:
+def _nested_targets(node: Any, top: bool = True) -> bool:
+    if isinstance(node, dict):
+        return any((key == "_target_" and not top) or _nested_targets(value, False) for key, value in node.items())
+    if isinstance(node, list):
+        return any(_nested_targets(value, False) for value in node)
+    return False
+
+
+def _moved(node: Any, old_root: str, new_root: str) -> Any:
+    """Every string path under ``old_root`` rewritten under ``new_root`` (configs store absolute paths)."""
+    if isinstance(node, dict):
+        return {key: _moved(value, old_root, new_root) for key, value in node.items()}
+    if isinstance(node, list):
+        return [_moved(value, old_root, new_root) for value in node]
+    if isinstance(node, str) and (node == old_root or node.startswith(old_root.rstrip("/") + "/")):
+        return new_root.rstrip("/") + node[len(old_root.rstrip("/")) :]
+    return node
+
+
+def load_references(run: ViewerRun, data_root: str | Path | None = None) -> References:
     """Reference volumes through the dataset adapter recorded in ``<run>/config.yaml``.
+
+    Only a :class:`SweepDataset` subclass named at the top of the ``data`` config is built, and
+    nested ``_target_`` entries are refused: run folders travel between machines and people, and
+    the viewer must not run whatever a configuration names. Runs store absolute paths of the
+    machine that made them; ``data_root`` moves every path under the run's ``paths.data_root``
+    there (e.g. a run made on the AWS instance, opened on the workstation).
 
     The adapter is built for this one subject where its constructor allows it, so discovery and
     validation stay cheap, and :meth:`SweepDataset.reference_volumes` skips building a sweep where
     the adapter supports that. The expert labels must sit on the lattice the run was scored on.
     """
+    from hydra.errors import InstantiationException
     from hydra.utils import get_class, instantiate
     from omegaconf import OmegaConf
+
+    from sonovision.data.datasets.base import SweepDataset
 
     config_path = run.directory / "config.yaml"
     if not config_path.is_file():
@@ -252,13 +302,27 @@ def load_references(run: ViewerRun) -> References:
     cfg = OmegaConf.load(config_path)
     if "data" not in cfg or "_target_" not in cfg.data:
         raise ValueError(f"{config_path} has no data adapter")
-    parameters = inspect.signature(get_class(str(cfg.data._target_))).parameters
-    overrides: dict[str, Any] = {}
+    data = OmegaConf.to_container(cfg.data, resolve=True)
+    assert isinstance(data, dict)
+    target = get_class(str(data["_target_"]))
+    if not (isinstance(target, type) and issubclass(target, SweepDataset)):
+        raise ValueError(f"{config_path}: data._target_ {data['_target_']!r} is not a SonoVision dataset adapter")
+    if _nested_targets(data):
+        raise ValueError(f"{config_path}: nested _target_ entries under data are not built by the viewer")
+    if data_root is not None:
+        recorded = OmegaConf.select(cfg, "paths.data_root")
+        if recorded is None:
+            raise ValueError(f"{config_path} records no paths.data_root, so its data paths cannot be moved")
+        data = _moved(data, str(recorded), str(data_root))
+    parameters = inspect.signature(target).parameters
     if "subjects" in parameters:
-        overrides["subjects"] = [run.subject]
+        data["subjects"] = [run.subject]
     if "validate" in parameters:
-        overrides["validate"] = False
-    dataset = instantiate(cfg.data, **overrides)
+        data["validate"] = False
+    try:
+        dataset = instantiate(OmegaConf.create(data))
+    except InstantiationException as exc:  # Hydra wraps the adapter's own error; callers expect ValueError
+        raise ValueError(f"{config_path}: {target.__name__} could not be built: {exc.__cause__ or exc}") from exc
     intensity, labels = dataset.reference_volumes(run.subject)
     expected = run.metadata.get("segmentation_evaluation_grid")
     if (
