@@ -350,8 +350,8 @@ What the gap shows, which the locked protocol could not:
   CPU; alone it is compounding plus a few seconds.
 - ImplicitVol is the only one of our neural methods that bridges the block (24.7 dB at buffer 0 on
   every kidney; Tanish's learned fields, below, also bridge it but degrade faster), 3 dB behind
-  IDW at buffers 0 to 5 and 3.2 dB behind at buffer 10, where its fits split into two groups (per kidney 14.6 to 14.7 and 18.1 to 18.6 dB). The buffer-10 row uses a
-  reseeded fit for 263R (`seed=1`, `outputs/gap-trusted-implicitvol-reseed/`): the seed-0 fit had
+  IDW at buffers 0 to 5 and 3.2 dB behind at buffer 10, where its fits split into two groups
+  (per kidney 14.6 to 14.7 and 18.1 to 18.6 dB). The buffer-10 row uses a reseeded fit for 263R (`seed=1`, `outputs/gap-trusted-implicitvol-reseed/`): the seed-0 fit had
   underfit its own fitting frames (internal validation 19 dB instead of 32) and scored 6.3 dB,
   a convergence failure of that one fit, not a property of the gap.
 - Compounding leaves the block as a hole wherever it is beyond the 1.5 mm kernel: a hole frame
