@@ -340,16 +340,17 @@ and the nearest-frame distance depend on the split only and are identical across
 
 What the gap shows, which the locked protocol could not:
 
-- The point methods win at every buffer, IDW ahead of nearest by at most 0.3 dB, in seconds.
+- Of the single methods, the point methods win at every buffer, IDW ahead of nearest by at most
+  0.3 dB, in seconds.
   They render every withheld plane from the closest fitted frames and never leave a hole.
 - The hybrid (`recon=compounding_idwfill`, 2026-11-29: compounding wherever the kernel or the local
   hole fill touched a voxel, IDW in every other voxel) takes the top row at every buffer, 0.2 to
   0.4 dB above IDW on the block, with a 3D SSIM between IDW's and compounding's (0.91 to 0.78):
   observed voxels keep compounding's averaging, the hole takes IDW. Fit times are under a shared
   CPU; alone it is compounding plus a few seconds.
-- ImplicitVol is the only neural method that bridges the block (24.7 dB at buffer 0 on every
-  kidney), 3 dB behind IDW at buffers 0 to 5 and 3.2 dB behind at buffer 10, where its fits
-  split into two groups (per kidney 14.6 to 14.7 and 18.1 to 18.6 dB). The buffer-10 row uses a
+- ImplicitVol is the only one of our neural methods that bridges the block (24.7 dB at buffer 0 on
+  every kidney; Tanish's learned fields, below, also bridge it but degrade faster), 3 dB behind
+  IDW at buffers 0 to 5 and 3.2 dB behind at buffer 10, where its fits split into two groups (per kidney 14.6 to 14.7 and 18.1 to 18.6 dB). The buffer-10 row uses a
   reseeded fit for 263R (`seed=1`, `outputs/gap-trusted-implicitvol-reseed/`): the seed-0 fit had
   underfit its own fitting frames (internal validation 19 dB instead of 32) and scored 6.3 dB,
   a convergence failure of that one fit, not a property of the gap.
@@ -416,8 +417,9 @@ python scripts/recon_figures.py lattice --subject 263L --out outputs/figures/263
   UltraGauss leads compounding by about 1 dB at one hour and interpolates off the lattice;
   ImplicitVol ties compounding and memorises the lattice under the paper-style protocol.
   Orthogonal sweep withheld: ImplicitVol leads by 3 dB, the others tie or trail compounding.
-  A 13.5 mm block with a growing buffer: IDW and nearest lead at every gap, ImplicitVol is the
-  only neural method that bridges it, and compounding and UltraGauss leave it as a hole.
+  A 13.5 mm block with a growing buffer: the compounding + IDW hybrid leads at every gap with IDW
+  and nearest just behind, ImplicitVol is the best neural method from buffer 2 on (the hash grid
+  leads it at buffer 0), and compounding and UltraGauss leave it as a hole.
 - Ultra-NeRF behaves as published and trails on every protocol; its premise (beam-direction
   dependence) has nothing to exploit in resliced data, and its striped volume export is not a
   usable 3D product.

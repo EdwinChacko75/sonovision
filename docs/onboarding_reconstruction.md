@@ -709,14 +709,14 @@ document carries them.
 | paper-style protocol, UltraGauss | 3 kidneys, 1 h, on and 0.3 mm off the lattice | 40.5 / 0.981 on, 39.9 / 0.979 off, 3D SSIM 0.96: interpolates where ImplicitVol memorised | written up |
 | cross-sweep at the locked geometry | fit `linear0` and the fan, withhold all of `linear1`, 8 kidneys, all four methods | ImplicitVol 29.5 dB leads; compounding 26.5, UltraGauss 26.2, Ultra-NeRF 22.9 | written up |
 | reconstructors after segmentation | DynUNet and MedSAM2 on the neural test-split volumes | no neural volume beats compounding: DynUNet Dice 0.79 vs 0.71 to 0.73 | written up |
-| gap protocol on TRUSTED (`gap_trusted`) | 8 kidneys, buffers 0, 2, 5, 10; compounding, IDW, nearest, UltraGauss t = 20 min, ImplicitVol | IDW 27.8 to 20.1 dB wins every buffer; ImplicitVol bridges the block (24.7 to 15.5); compounding and UltraGauss leave a hole | written up; Tanish's remaining methods running |
+| gap protocol on TRUSTED (`gap_trusted`) | 8 kidneys, buffers 0, 2, 5, 10; compounding, IDW, nearest, compounding + IDW hybrid, UltraGauss t = 20 min and 1 h, ImplicitVol, Tanish's hash grid, Fourier MLP and Gaussian field (3 seeds) | hybrid 27.9 to 20.4 dB leads every buffer, IDW 27.8 to 20.1 just behind; ImplicitVol is the best neural method from buffer 2 on (24.7 to 16.9; the hash grid leads it at buffer 0); compounding and UltraGauss leave a hole, UltraGauss also at one hour | written up |
 | Tanish's benchmark through the package | simulated liver E1, SegThy E1 on 8 scans, E3 cross | deterministic rows equal to his to 3e-6 dB and 0 SSIM; learned rows within his seed spread | written up, `docs/results_bench.md` |
 | SegThy at full scale | all 32 expert scans (`subjects=null`), 504 network scans; E7 volumetry and E8 2D U-Net ports | | not rerun through the package; the ports have parity tests on fixtures only |
 | UltraBones100k compounding smoke | specimen 1 fibula, every 4th frame, 0.5 mm grid | 21.6 dB / 0.56 on withheld planes; bone Dice 0.09 with the threshold segmenter (not a bone segmenter) | done, `docs/datasets.md`; neural methods and a bone-surface predictor not started |
 | Ultra-NeRF denser export | render more planes than the fitting set before compounding the surrogate | | not started |
 | Ultra-NeRF loss ablation | 0.9 SSIM plus 0.1 L2 as in the paper | | not started |
 | Ultra-NeRF encoding ablation | 14 to 16 bands | | not started |
-| compounding default | IDW fallback for unobserved voxels (`recon=compounding_idwfill`) | | implemented 2026-11-29, gap rows pending |
+| compounding default | IDW fallback for unobserved voxels (`recon=compounding_idwfill`) | gap protocol 27.9 / 25.4 / 23.4 / 20.4 dB at buffers 0 / 2 / 5 / 10, 0.2 to 0.4 dB above IDW; 3D SSIM 0.91 to 0.78 | implemented 2026-11-29 (PR #15), gap rows written up; whether it becomes the default is open |
 | one SSIM definition across both repos | | the package's metric reproduces his rows with zero SSIM difference | settled (section 4.1) |
 | deleting `bench/`, `analysis/`, `experiments/` | follow-up to the merge | | pending |
 
@@ -727,8 +727,9 @@ ImplicitVol lands within 0.3 dB of compounding under the locked protocol and lev
 but its high paper-protocol score is memorisation of the fitted lattice. Ultra-NeRF at the published size reproduces the paper's
 SSIM range and is capped by its renderer, not by budget.
 Measured since: no neural volume improves post-segmentation Dice (compounding 0.79, the neural
-volumes 0.71 to 0.73 with DynUNet); under a growing gap the point methods (IDW, nearest) lead at
-every buffer and only ImplicitVol among the neural methods bridges the block; under the
+volumes 0.71 to 0.73 with DynUNet); under a growing gap the compounding + IDW hybrid and the
+point methods (IDW, nearest) lead at every buffer, and ImplicitVol is the best neural method from
+buffer 2 on; under the
 cross-sweep test ImplicitVol leads by 3 dB. Open: what any of this looks like on real freehand sweeps.
 UltraBones100k now gives us those sweeps with a CT bone reference, but scoring it needs a
 bone-surface segmenter first.
