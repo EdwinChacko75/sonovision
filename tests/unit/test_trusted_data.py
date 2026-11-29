@@ -141,6 +141,9 @@ def test_grouped_split_and_supervised_training_opt_in(trusted_root, tmp_path):
         patch_size_zyx=(8, 8, 8),
     )
     assert module.dataset is dataset
+    # The manifest written to training_data.json says the targets are real reference labels.
+    assert module.manifest["synthetic"] is False and module.manifest["synthetic_supervision"] is False
+    assert module.manifest["target_source"] == "dataset_reference_labels"
 
 
 def test_hydra_config_composes_and_pipeline_runs_end_to_end(trusted_root, tmp_path):
