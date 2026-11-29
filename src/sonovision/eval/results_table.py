@@ -30,6 +30,21 @@ DEFAULT_METRICS = (
 )
 
 
+RESCORED_FILE = "rescored.json"
+"""Metrics a later script computed from a finished run's saved files (``scripts/rescore_common_support.py``)."""
+
+
+def _merge_rescored(report: MetricReport, path: Path) -> None:
+    """Append rescored metrics the run did not record itself; a recorded metric is never replaced."""
+    if not path.is_file():
+        return
+    rescored = MetricReport.load(path)
+    if rescored.subject_id != report.subject_id:
+        raise ValueError(f"{path}: subject id {rescored.subject_id!r} disagrees with metrics.json")
+    present = {m.name for m in report.metrics}
+    report.metrics.extend(m for m in rescored.metrics if m.name not in present)
+
+
 @dataclass
 class RunRecord:
     label: str
@@ -61,6 +76,7 @@ def load_run(directory: str | Path, label: str | None = None) -> RunRecord:
         report = MetricReport.load(metrics_path)
         if report.subject_id != metrics_path.parent.name:
             raise ValueError(f"{metrics_path}: subject id {report.subject_id!r} disagrees with its directory")
+        _merge_rescored(report, metrics_path.parent / RESCORED_FILE)
         run.reports[report.subject_id] = report
     if not run.reports:
         raise ValueError(f"{directory}: no <subject>/metrics.json found")

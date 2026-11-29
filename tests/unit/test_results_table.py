@@ -79,3 +79,16 @@ def test_cli_accepts_run_directories_named_like_hydra_sweep_jobs(tmp_path, capsy
     results_main([f"IDW={job}", "--metrics", "whole_organ_dice"])  # a label ends at the first "="
     out = capsys.readouterr().out
     assert "| IDW |" in out and "0.200" in out
+
+
+def test_rescored_metrics_join_the_run_but_never_replace_a_recorded_one(tmp_path):
+    run = _run(tmp_path, "a", ["s1", "s2"], [0.5, 0.7])
+    rescored = [MetricValue("reference_common/ssim", 0.9), MetricValue("withheld_psnr", 99.0, "dB")]
+    MetricReport("s1", "Compounding", rescored).save(run / "s1" / "rescored.json")
+    record = load_run(run)
+    s1 = {m.name: m.value for m in record.reports["s1"].metrics}
+    assert s1["reference_common/ssim"] == 0.9 and s1["withheld_psnr"] == 30.0
+    assert "reference_common/ssim" not in {m.name for m in record.reports["s2"].metrics}
+    MetricReport("other", "Compounding", rescored).save(run / "s2" / "rescored.json")
+    with pytest.raises(ValueError, match="disagrees with metrics.json"):
+        load_run(run)
