@@ -4,11 +4,13 @@ import json
 import logging
 import os
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from sonovision.data.io import load_sweep, save_sweep
+from sonovision.data.types import Sweep
 from sonovision.recon import digest, studio
 from sonovision.recon.base import ReconstructionResult
 from sonovision.recon.cache import (
@@ -17,6 +19,7 @@ from sonovision.recon.cache import (
     ReconstructionCache,
     cache_key,
     reconstruct,
+    sweep_channel,
 )
 from sonovision.recon.compounding import CompoundingReconstructor
 from sonovision.recon.fourier_mlp import FourierMLPReconstructor
@@ -397,3 +400,49 @@ def test_result_dataclass_replace_keeps_cache_contract(tiny_case):
     # Guard: ReconstructionResult stays a plain dataclass whose fields the cache enumerates explicitly.
     fields = {f for f in ReconstructionResult.__dataclass_fields__}
     assert fields == {"volume", "method", "fit_seconds", "poses", "pose_source", "plane_renderer", "extras"}
+
+
+#: Key of a fixed intensity sweep under schema 1 / compounding revision 1, computed before channel
+#: scoping existed. It must never change: the cached TRUSTED volumes are addressed by keys like it.
+GOLDEN_INTENSITY_KEY = "3eb6ba6caf75a04f7b33f4683299fa9b12a5edf3363b10a1f17ba9df25af56cd"
+
+
+def _golden_sweep(**metadata):
+    poses = np.repeat(np.eye(4)[None], 3, 0)
+    poses[:, 2, 3] = [0.0, 1.0, 2.0]
+    return Sweep(
+        images=np.linspace(0, 1, 60, dtype=np.float32).reshape(3, 4, 5),
+        poses=poses,
+        spacing_rc=(1.0, 1.0),
+        subject_id="golden",
+        metadata={"dataset": "golden", "synthetic": True, **metadata},
+    )
+
+
+def test_intensity_keys_are_unchanged_by_channel_scoping():
+    assert cache_key(CompoundingReconstructor(), _golden_sweep()).key == GOLDEN_INTENSITY_KEY
+    assert cache_key(CompoundingReconstructor(), _golden_sweep(channel="intensity")).key == GOLDEN_INTENSITY_KEY
+    assert sweep_channel(_golden_sweep()) is None
+
+
+def test_channel_entries_have_their_own_keys_and_directory(tmp_path):
+    recon = CompoundingReconstructor(grid_spacing_xyz=(1.0, 1.0, 1.0))
+    intensity = _golden_sweep()
+    labels = _golden_sweep(channel="frame_foreground_probability", frame_segmenter_sha256="a" * 64)
+    other_model = _golden_sweep(channel="frame_foreground_probability", frame_segmenter_sha256="b" * 64)
+    # Identical images and poses: only the declared channel and the producing model separate them.
+    keys = {cache_key(recon, sweep).key for sweep in (intensity, labels, other_model)}
+    assert len(keys) == 3
+    assert cache_key(recon, labels).payload["sweep_context"]["channel"] == "frame_foreground_probability"
+    cache = ReconstructionCache(tmp_path / "cache")
+    _, stored = reconstruct(recon, labels, cache=cache)
+    assert stored is not None and not stored.hit
+    assert Path(stored.path).parent.name == "compounding.frame_foreground_probability"
+    # The intensity sweep misses although the arrays are bit-identical, and lands in its own folder.
+    _, intensity_record = reconstruct(recon, intensity, cache=cache)
+    assert intensity_record is not None and not intensity_record.hit
+    assert Path(intensity_record.path).parent.name == "compounding"
+    _, again = reconstruct(recon, labels, cache=cache)
+    assert again is not None and again.hit
+    _, retrained = reconstruct(recon, other_model, cache=cache)
+    assert retrained is not None and not retrained.hit
