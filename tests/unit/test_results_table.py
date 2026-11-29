@@ -67,3 +67,13 @@ def test_cli_filters_by_split(tmp_path, capsys):
     assert (tmp_path / "t" / "results.md").is_file()
     with pytest.raises(SystemExit):
         results_main([str(a), "--split", f"{a / 'splits.json'}:nope"])
+
+
+def test_cli_accepts_run_directories_named_like_hydra_sweep_jobs(tmp_path, capsys):
+    (tmp_path / "sweep").mkdir()
+    job = _run(tmp_path / "sweep", "recon=idw", ["s1"], [0.2])
+    results_main([str(job), "--metrics", "whole_organ_dice"])  # the "=" belongs to the directory name
+    assert "0.200" in capsys.readouterr().out
+    results_main([f"IDW={job}", "--metrics", "whole_organ_dice"])  # a label ends at the first "="
+    out = capsys.readouterr().out
+    assert "| IDW |" in out and "0.200" in out
