@@ -7,8 +7,10 @@ import numpy as np
 import pytest
 import torch
 
+from sonovision.data.datasets.base import SweepCase
 from sonovision.data.types import Sweep
 from sonovision.geometry.transforms import frame_pixel_centers_world, grid_from_sweep, make_pose, rotation_matrix
+from sonovision.pipeline import run_case
 from sonovision.recon.base import IntegrationStatus
 from sonovision.recon.cache import cache_key
 from sonovision.recon.implicitvol import ImplicitVolReconstructor, coordinate_frame
@@ -189,3 +191,30 @@ def test_refinement_maps_acquisition_local_frame_ids_by_position(tmp_path):
     np.testing.assert_allclose(result.poses[fitting], trained.refined_poses(training.poses), atol=1e-6)
     np.testing.assert_array_equal(result.poses[held], sweep.poses[held])
     assert np.abs(result.poses[fitting] - sweep.poses[fitting]).max() > 0
+
+
+def test_pipeline_scores_optimised_and_internal_validation_planes_separately(tmp_path):
+    # Frame ids repeat between the two acquisition sweeps, so only positions identify the held-out planes.
+    sweep = replace(_sweep(), frame_ids=["0", "1", "2", "3"] * 2, sweep_ids=["A"] * 4 + ["B"] * 4)
+    adapter = _adapter(tmp_path / "fit")
+    result = run_case(
+        SweepCase(sweep),
+        adapter,
+        None,
+        tmp_path / "run",
+        withheld_fraction=0.0,
+        evaluation={"reconstruction": {"fitting_planes": True}},
+    )
+    training, validation = adapter._partition(sweep)
+    held = result.reconstruction.extras["validation_frame_indices"]
+    assert len(held) == len(validation) == 2
+    assert sorted(held + training.metadata["source_frame_indices"]) == list(range(8))
+    metrics = {m.name: m for m in result.report.metrics}
+    per_frame = [metrics[f"fitting/{i:04d}_{sweep.frame_ids[i]}/psnr"].value for i in range(8)]
+    optimised = [value for i, value in enumerate(per_frame) if i not in held]
+    assert metrics["fitting_psnr"].value == pytest.approx(np.mean(per_frame))  # unchanged: every fitted frame
+    assert metrics["fitting_optimised_psnr"].value == pytest.approx(np.mean(optimised))
+    assert metrics["fitting_validation_psnr"].value == pytest.approx(np.mean([per_frame[i] for i in held]))
+    assert metrics["fitting_optimised_psnr_defined_count"].value == 6
+    assert metrics["fitting_validation_ssim_defined_count"].value == 2
+    assert metrics["fitting_optimised_ssim"].defined and metrics["fitting_validation_ssim"].defined

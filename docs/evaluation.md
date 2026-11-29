@@ -101,13 +101,24 @@ be checked against the published per-view numbers:
 | element | setting | note |
 |---|---|---|
 | data | `data=trusted_paper_protocol`: 160 x 160 px frames at 0.6 mm (96 mm cube around the kidney), two linear sweeps of 160 frames at 0.6 mm spacing | the second sweep is orthogonal (azimuth 90) |
-| fitting planes | sweep `linear0` ("axial") | scored with `eval.reconstruction.fitting_planes=true` as `fitting_psnr` / `fitting_ssim` (the papers' "train" columns) |
+| fitting planes | sweep `linear0` ("axial") | scored with `eval.reconstruction.fitting_planes=true` as `fitting_psnr` / `fitting_ssim` (the papers' "train" columns); see the note below the table |
 | test planes | sweep `linear1`, withheld whole via `withheld_sweep_ids=[linear1]` | the papers' orthogonal "sagittal" column; coronal (planes normal to depth) is not expressible as a probe-above-organ sweep and is omitted |
 | metrics | PSNR, SSIM (`skimage`, window 7) | the papers do not state their SSIM implementation; UltraGauss reports PSNR divided by 10 |
 | budget | 100k frame-steps per kidney | "convergence" rows in the papers |
 
 Remaining differences from the papers: organ (kidney vs fetal brain), an organ that may exceed
 the 96 mm cube, and the SSIM implementation.
+
+**What `fitting_psnr` averages.** `fitting_psnr` / `fitting_ssim` average every frame handed to the
+method. The neural reconstructors optimise on 87.5 % of those frames and hold the rest out for their
+own validation, so for them the figure mixes 140 optimised planes with 20 held-out ones. Its
+definition is unchanged; the same switch also writes the two parts separately:
+`fitting_optimised_psnr` / `_ssim` over the planes the optimiser saw (the papers' "train" quantity)
+and `fitting_validation_psnr` / `_ssim` over the internal-validation planes. On the finished
+paper-protocol runs the optimised planes alone score 0.13 to 0.19 dB (ImplicitVol), 0.22 to 0.28 dB
+(UltraGauss, 60 min) and at most 0.05 dB (Ultra-NeRF) above `fitting_psnr`. For a method without an
+internal split (compounding) `fitting_optimised_*` equals `fitting_*` and `fitting_validation_*` is
+undefined.
 
 **Memorisation caveat.** With slices 0.6 mm apart in all three families, every pixel of the
 orthogonal test planes coincides with a fitted sample position, so the protocol measures how well a
