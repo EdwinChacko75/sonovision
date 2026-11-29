@@ -20,6 +20,13 @@ DISCLAIMER = "SonoVision — EDUCATIONAL ONLY. Not for diagnosis or commercial u
 LABEL_COLORS = ("tomato", "royalblue", "gold", "mediumseagreen", "orchid", "cyan")
 
 
+def label_color(label: int) -> str:
+    """Colour of a label id; the same id keeps its colour in every case, view and viewer."""
+    if label < 1:
+        raise ValueError("label ids start at 1")
+    return LABEL_COLORS[(label - 1) % len(LABEL_COLORS)]
+
+
 def volume_to_pyvista(volume: Volume) -> Any:
     """Map [D,H,W] voxel-centre samples to VTK point data without axis transposition."""
     import pyvista as pv
@@ -153,7 +160,7 @@ class EducationalViewer:
                 if mesh.n_points == 0:
                     continue
                 self.label_meshes[label] = mesh
-                color = LABEL_COLORS[pos % len(LABEL_COLORS)]
+                color = label_color(label)
                 self.label_actors[label] = self.plotter.add_mesh(mesh, color=color, opacity=0.55, name=f"label-{label}")
                 name = (segmentation.labels or {}).get(label, f"label {label}")
                 if interactive:

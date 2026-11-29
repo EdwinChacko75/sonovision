@@ -93,3 +93,19 @@ def test_viewer_rejects_misaligned_segmentation():
     labels.grid = VolumeGrid(labels.shape_zyx, labels.grid.spacing_xyz, (0, 0, 0))
     with pytest.raises(ValueError, match="physical grids"):
         EducationalViewer(volume, labels, off_screen=True)
+
+
+def test_label_colours_follow_the_label_id_not_its_position():
+    from sonovision.viz.viewer import LABEL_COLORS, label_color
+
+    assert label_color(1) == LABEL_COLORS[0] and label_color(3) == LABEL_COLORS[2]
+    assert label_color(len(LABEL_COLORS) + 1) == LABEL_COLORS[0]
+    volume, labels, _ = _scene()
+    only_two = labels.with_array(np.where(labels.array > 0, 2, 0).astype(labels.array.dtype), labels={2: "second"})
+    viewer = EducationalViewer(volume, only_two, off_screen=True, interactive=False)
+    try:
+        assert viewer.label_actors[2].GetProperty().GetColor() == pytest.approx(pv.Color(label_color(2)).float_rgb)
+    finally:
+        viewer.close()
+    with pytest.raises(ValueError):
+        label_color(0)
