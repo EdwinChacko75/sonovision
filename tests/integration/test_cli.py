@@ -196,3 +196,26 @@ def test_evaluate_after_run_sync_pushes_records_once_and_synth_never(tmp_path, m
     )
     assert (root / "synth-run" / "dataset").is_dir()
     assert len(log.read_text().splitlines()) == 1  # a dataset manifest is not a run
+
+
+def test_evaluate_runs_the_frames_route_from_hydra(tmp_path):
+    arguments = [
+        "+experiment=synthetic_smoke",
+        "seg=frames_intensity",
+        "diagnostics.enabled=false",
+        f"paths.cache_dir={tmp_path}/cache",
+    ]
+    for name in ("first", "second"):
+        cli("evaluate", *arguments, f"hydra.run.dir={tmp_path / name}")
+    subject = json.loads((tmp_path / "first" / "summary.json").read_text())["subjects"][0]
+    case = tmp_path / "first" / subject
+    labels = load_volume(case / "segmentation.nii.gz")
+    assert labels.grid.same_geometry(load_volume(case / "reconstruction.nii.gz").grid)
+    assert load_volume(case / "foreground_probability.nii.gz").grid.same_geometry(labels.grid)
+    metadata = json.loads((case / "metadata.json").read_text())
+    assert metadata["segmentation_route"] == "frames"
+    assert metadata["frame_segmentation"]["n_frames_segmented"] == len(metadata["fitting_frame_ids"])
+    second = json.loads((tmp_path / "second" / subject / "metadata.json").read_text())
+    fusion = second["frame_segmentation"]["fusion_cache"]
+    assert fusion["hit"] is True
+    assert Path(fusion["path"]).parent.name == "compounding.frame_foreground_probability"
