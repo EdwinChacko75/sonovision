@@ -8,7 +8,7 @@ import pytest
 
 from sonovision.data.types import Sweep, Volume, VolumeGrid
 from sonovision.geometry.transforms import make_pose, resample_plane, rotation_matrix
-from sonovision.viz.viewer import DISCLAIMER, EducationalViewer, volume_to_pyvista
+from sonovision.viz.viewer import DISCLAIMER, EducationalViewer, label_surface, volume_to_pyvista
 
 pv = pytest.importorskip("pyvista")
 
@@ -31,6 +31,19 @@ def test_pyvista_samples_match_rotated_physical_lattice():
     vtk_grid = volume_to_pyvista(volume)
     assert np.allclose(vtk_grid.points, volume.grid.voxel_centers_world().reshape(-1, 3))
     assert np.array_equal(vtk_grid.point_data["intensity"], volume.array.ravel())
+
+
+def test_label_surface_follows_a_rotated_anisotropic_grid():
+    _, labels, _ = _scene()
+    surface = label_surface(labels, 1)
+    points = np.asarray(surface.points, dtype=np.float64)
+    inside = labels.grid.voxel_centers_world()[labels.array == 1]
+    assert len(points) > 100
+    # Every vertex of the 0.5 isosurface is halfway along a grid edge that leaves a labelled voxel.
+    nearest = np.linalg.norm(points[:, None] - inside[None], axis=-1).min(1)
+    assert nearest.max() <= max(labels.grid.spacing_xyz) / 2 + 1e-4
+    np.testing.assert_allclose(points.mean(0), inside.mean(0), atol=0.3)
+    assert label_surface(labels, 7).n_points == 0  # an absent label has no surface
 
 
 def test_educational_viewer_offscreen_controls_comparison_and_exports(tmp_path):
