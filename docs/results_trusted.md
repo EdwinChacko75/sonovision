@@ -357,8 +357,10 @@ What the gap shows, which the locked protocol could not:
   scores 8.8 dB, and its 3D SSIM falls from 0.84 to 0.65 as the gap widens.
 - UltraGauss at t = 20 min does not extrapolate: 13.5 dB at buffer 0 (below compounding) and the
   hole floor beyond, with a 3D SSIM that tracks compounding buffer for buffer. Densification
-  places Gaussians at observed pixels, so the mixture stays where the frames were. (A one-hour
-  budget at buffer 0 is being run to check that this is structural rather than a budget effect.)
+  places Gaussians at observed pixels, so the mixture stays where the frames were. This is
+  structural, not a budget effect: with the full one-hour budget at buffer 0
+  (`outputs/gap-trusted-ultragauss-1h/`) 263L, 443R and 711L score 12.75, 15.78 and 11.86 dB
+  against 12.81, 15.86 and 11.87 at twenty minutes.
 - The 3D SSIM against the full-sweep source ranks IDW (0.94 to 0.80) above compounding
   (0.84 to 0.65) and ImplicitVol (0.81 to 0.64) at every buffer: on this protocol ImplicitVol's
   gap gain does not carry over to the whole volume.
@@ -426,6 +428,5 @@ python scripts/recon_figures.py lattice --subject 263L --out outputs/figures/263
 ## Not yet in this table
 
 - Ultra-NeRF with the paper's 0.9 SSIM + 0.1 L2 loss (ablation; adaptation uses MSE).
-- UltraGauss with a one-hour budget at buffer 0 (running 2026-11-29).
 - Segmenters trained on the neural volumes rather than on compounded ones.
 - The inter-annotator ceiling (Annotator1 vs Annotator2 vs STAPLE) for the segmentation table.
