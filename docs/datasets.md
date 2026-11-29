@@ -255,6 +255,13 @@ stale. There is no intensity reference: these are the only
 measurements of the specimen, so `reference/ssim` is undefined by design and the frames can disagree
 between passes, which is exactly what the neural reconstructors are meant to model.
 
+**Resliced twin.** `data=ultrabones_twin` takes the same options plus `source_poses`,
+`volume_voxel_mm` and `volume_kernel_mm`. It compounds each record into a volume at the refined poses
+and cuts every frame back out of that volume. The result is the record as a resliced dataset like
+TRUSTED would show it: the same anatomy, geometry, labels and tracker error, but no view-dependent
+image formation, scored against its own volume (`reference/*` is defined). It exists to compare
+real and resliced frames on the same tissue; see [realism](realism.md#same-anatomy-ultrabones-against-its-own-resliced-twin).
+
 ### Known mesh defects (specimens 11 and 13)
 
 Four released meshes are not watertight: `tibia.stl` and `CT_bone_model_merged.stl` of specimens 11 and
