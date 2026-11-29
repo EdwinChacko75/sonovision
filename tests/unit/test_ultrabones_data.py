@@ -140,6 +140,40 @@ def test_discovery_groups_and_validation(ultrabones_root):
         module.UltraBonesDataset(ultrabones_root / "nope")
 
 
+def test_second_tracking_schema_without_frame_size_columns(ultrabones_root, tmp_path):
+    """Specimens 2-14 ship tracking.csv with file_path/sweep_index/error and no width/height columns."""
+    root = tmp_path / "extracted"
+    shutil.copytree(ultrabones_root, root)
+    path = root / "specimen02/ultrasound_records/fibula/record01/tracking.csv"
+    rows = list(csv.DictReader(path.open()))
+    with path.open("w", newline="") as handle:
+        writer = csv.writer(handle)
+        pose = ["x", "y", "z", "euler_x", "euler_y", "euler_z"]
+        writer.writerow(
+            ["timestamp", "file_path", "sweep_index", "space_factor", *pose, "error", *[f"{k}_optimized" for k in pose]]
+        )
+        for row in rows:
+            values = [row[k] for k in pose]
+            optimised = [row[f"{k}_optimized"] for k in pose]
+            writer.writerow(
+                [row["timestamp"], f"{row['timestamp']}.png", 1, row["space_factor"], *values, 0.42, *optimised]
+            )
+    for poses in ("tracked", "optimized"):
+        expected = _dataset(ultrabones_root, poses=poses).load("specimen02_fibula_record01").sweep
+        loaded = module.UltraBonesDataset(root, cache_dir=None, poses=poses).load("specimen02_fibula_record01").sweep
+        np.testing.assert_array_equal(loaded.poses, expected.poses)
+        np.testing.assert_array_equal(loaded.images, expected.images)
+        assert loaded.frame_ids == expected.frame_ids
+    # A frame of the wrong size is still refused, now from the decoded image.
+    imsave(
+        root / "specimen02/ultrasound_records/fibula/record01/UltrasoundImages/1000.png",
+        np.zeros((H // 2, W), np.uint8),
+        check_contrast=False,
+    )
+    with pytest.raises(SweepValidationError, match="expected"):
+        module.UltraBonesDataset(root, cache_dir=None).load("specimen02_fibula_record01")
+
+
 def test_poses_reproduce_the_authors_pixel_to_world_chain(ultrabones_root):
     for downsample in (1, 4):
         sweep = (

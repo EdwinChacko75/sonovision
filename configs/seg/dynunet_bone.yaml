@@ -1,0 +1,20 @@
+# Adapted MONAI DynUNet (not official nnU-Net) for bone in compounded UltraBones100k sweeps: the kidney recipe with
+# the one foreground class named `bone` (the voxelised CT bone model is the training label; docs/datasets.md).
+# Train with: sonovision-train +experiment=ultrabones_train   (then evaluate with seg.checkpoint_path=<run>/last.ckpt)
+_target_: sonovision.seg.dynunet.DynUNetSegmenter
+checkpoint_path: null
+device: ${device}
+model:
+  num_classes: 2
+  filters: [32, 64, 128]
+  patch_size_zyx: [64, 64, 64]
+  loss: dice_ce
+  optimizer: adamw
+  learning_rate: 0.0005
+  weight_decay: 0.00001
+  dice_weight: 1.0
+  ce_weight: 1.0
+  sw_batch_size: 4
+  overlap: 0.5
+  class_names:
+    1: bone

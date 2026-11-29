@@ -330,7 +330,9 @@ class UltraBonesDataset(SweepDataset):
                 raise SweepValidationError(
                     f"{subject}: space_factor {factor} differs from the authors' {PIXEL_MM} mm/px"
                 )
-            if (int(row["height"]), int(row["width"])) != SOURCE_SHAPE_HW:
+            # Two released schemas: specimen 1 carries width/height columns; specimens 2-14 carry
+            # file_path/sweep_index/error instead. The decoded frame is checked against SOURCE_SHAPE_HW either way.
+            if "height" in row and "width" in row and (int(row["height"]), int(row["width"])) != SOURCE_SHAPE_HW:
                 raise SweepValidationError(
                     f"{subject}: frame size {(row['height'], row['width'])} is not {SOURCE_SHAPE_HW}"
                 )

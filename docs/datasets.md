@@ -215,7 +215,9 @@ Fourteen ex-vivo cadaver lower limbs; per specimen, `ultrasound_records/<fibula|
 holds 950 x 811 px frames (`UltrasoundImages/<timestamp>.png`, 0.05392 mm per pixel), per-frame bone
 labels (`Labels/`: the thin surface line the authors reconstruct from; `Labels_full/`: the full band),
 `tracking.csv` (optical-tracker position in mm and extrinsic x-y-z Euler angles in degrees, plus the
-authors' intensity-refined `*_optimized` poses) and the authors' point clouds; `CT_bone_segmentations/`
+authors' intensity-refined `*_optimized` poses; two column layouts: specimen 1 carries `width`/`height`,
+specimens 2 to 14 carry `file_path`/`sweep_index`/`error` instead, and the adapter reads both; specimens 10
+and 11 were recorded at 884 x 829 px and 0.0579 mm/px, which the fixed pixel size still rejects) and the authors' point clouds; `CT_bone_segmentations/`
 holds one watertight STL per anatomy plus a merged model, already in the tracker frame. 41.6 GB as
 `specimen01.zip` to `specimen14.zip`; raw zips are mirrored in the bucket under
 `data/raw/ultrabones100k` and extract to `data/raw/ultrabones100k/extracted/specimenNN/`.
