@@ -31,6 +31,7 @@ import numpy as np
 from omegaconf import OmegaConf
 
 from sonovision.data.datasets.base import SweepCase, SweepDataset, save_npz_atomically
+from sonovision.data.freehand import FreehandSpec, PoseErrorSpec, freehand_sweep
 from sonovision.data.reslice import FrameSpec, load_nifti_intensity, load_nifti_labels, reslice_sweep
 from sonovision.data.synthetic import SweepSpec
 from sonovision.data.types import SweepValidationError, Volume, VolumeGrid
@@ -114,14 +115,18 @@ class TrustedKidneyDataset(SweepDataset):
         mask_value_map: Mapping[int, int] | None = None,
         downsample: int = 1,
         cache_dir: str | Path | None = None,
+        beam_world: Sequence[float] | None = None,
     ) -> None:
         self.root = Path(root)
         if annotator not in ANNOTATORS:
             raise ValueError(f"annotator must be one of {sorted(ANNOTATORS)}")
         self.annotator = annotator
-        self.sweeps = [s if isinstance(s, SweepSpec) else SweepSpec(**_plain(s)) for s in sweeps]
+        self.sweeps = self._parse_sweeps(sweeps)
         if not self.sweeps:
             raise ValueError("At least one sweep specification is required")
+        # None keeps the legacy probe side (beam along world +y, from the deep side of the kidney);
+        # [0, -1, 0] puts the probe on the side of the original 3D probe (see docs/realism.md).
+        self.beam_world = None if beam_world is None else tuple(float(v) for v in _plain(beam_world))
         self.frame = frame if isinstance(frame, FrameSpec) else FrameSpec(**_plain(frame or {}))
         self.mask_value_map = {int(k): int(v) for k, v in _plain(mask_value_map or {1: 1}).items()}
         if set(self.mask_value_map.values()) != {1}:
@@ -149,6 +154,10 @@ class TrustedKidneyDataset(SweepDataset):
         for subject in discovered:
             if not self.mask_path(subject).is_file():
                 raise SweepValidationError(f"Missing {annotator} mask for TRUSTED subject {subject}")
+
+    @staticmethod
+    def _parse_sweeps(sweeps: Sequence[Mapping[str, Any] | Any]) -> list[Any]:
+        return [s if isinstance(s, SweepSpec) else SweepSpec(**_plain(s)) for s in sweeps]
 
     # ------------------------------------------------------------------ paths
     def image_path(self, subject_id: str) -> Path:
@@ -243,13 +252,10 @@ class TrustedKidneyDataset(SweepDataset):
             )
         return intensity, labels
 
-    def load(self, subject_id: str) -> SweepCase:
-        if subject_id not in self._subjects:
-            raise KeyError(subject_id)
-        intensity, labels = self._volumes(subject_id)
+    def _provenance(self, subject_id: str) -> dict[str, Any]:
         match = SUBJECT_PATTERN.match(subject_id)
         assert match is not None
-        provenance = {
+        return {
             "patient": match.group("patient"),
             "side": match.group("side"),
             "annotator": self.annotator,
@@ -259,12 +265,116 @@ class TrustedKidneyDataset(SweepDataset):
             "source_mask": self.mask_path(subject_id).name,
             "citation": CITATION,
         }
+
+    def load(self, subject_id: str) -> SweepCase:
+        if subject_id not in self._subjects:
+            raise KeyError(subject_id)
+        intensity, labels = self._volumes(subject_id)
+        provenance = self._provenance(subject_id)
         sweep = reslice_sweep(
-            intensity, labels, self.sweeps, self.frame, subject_id, dataset=self.name, metadata=provenance
+            intensity,
+            labels,
+            self.sweeps,
+            self.frame,
+            subject_id,
+            dataset=self.name,
+            metadata=provenance,
+            beam_world=self.beam_world,
         )
         return SweepCase(
             sweep=sweep,
             reference_label_volume=labels,
             reference_intensity_volume=intensity,
             metadata={"synthetic": False, "acquisition": "resliced_reference_volume", **provenance},
+        )
+
+
+class TrustedFreehandDataset(TrustedKidneyDataset):
+    """TRUSTED kidneys swept by a simulated hand instead of an ideal linear stage.
+
+    Same volumes, masks, frame lattice and splits as :class:`TrustedKidneyDataset`; ``sweeps``
+    are :class:`~sonovision.data.freehand.FreehandSpec` entries (multi-pass, wobbling, irregular
+    hand-held trajectories with frame drops), the probe sits on the original 3D probe's side by
+    default, and the sweep carries tracking-error poses (``pose_error: null`` for exact ones).
+    Frames are resampled at the true poses, so the source volume stays the intensity reference.
+    Acoustics remain those of the source volume (see :mod:`sonovision.data.freehand`).
+    """
+
+    name = "trusted_kidney_us_freehand"
+
+    def __init__(
+        self,
+        root: str | Path,
+        sweeps: Sequence[Mapping[str, Any] | FreehandSpec],
+        frame: Mapping[str, Any] | FrameSpec | None = None,
+        subjects: Sequence[str] | None = None,
+        annotator: str = "GT_estimated_masksUS",
+        mask_value_map: Mapping[int, int] | None = None,
+        downsample: int = 1,
+        cache_dir: str | Path | None = None,
+        beam_world: Sequence[float] | None = (0.0, -1.0, 0.0),
+        pose_error: Mapping[str, Any] | PoseErrorSpec | None = None,
+        seed: int = 0,
+    ) -> None:
+        super().__init__(
+            root,
+            sweeps,
+            frame=frame,
+            subjects=subjects,
+            annotator=annotator,
+            mask_value_map=mask_value_map,
+            downsample=downsample,
+            cache_dir=cache_dir,
+            beam_world=beam_world,
+        )
+        if pose_error is None or isinstance(pose_error, PoseErrorSpec):
+            self.pose_error = pose_error
+        else:
+            self.pose_error = PoseErrorSpec(**_plain(pose_error))
+        if not isinstance(seed, int) or isinstance(seed, bool):
+            raise ValueError("seed must be an integer")
+        self.seed = seed
+
+    @staticmethod
+    def _parse_sweeps(sweeps: Sequence[Mapping[str, Any] | Any]) -> list[Any]:
+        return [s if isinstance(s, FreehandSpec) else FreehandSpec(**_plain(s)) for s in sweeps]
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            **super().describe(),
+            "acquisition_model": "freehand",
+            "beam_world": None if self.beam_world is None else list(self.beam_world),
+            "pose_error": "none (exact poses)" if self.pose_error is None else "tracking + calibration error",
+            "seed": self.seed,
+        }
+
+    def load(self, subject_id: str) -> SweepCase:
+        if subject_id not in self._subjects:
+            raise KeyError(subject_id)
+        intensity, labels = self._volumes(subject_id)
+        provenance = self._provenance(subject_id)
+        sweep = freehand_sweep(
+            intensity,
+            labels,
+            self.sweeps,
+            self.frame.shape_hw,
+            self.frame.spacing_rc,
+            self.frame.probe_offset_mm,
+            subject_id,
+            dataset=self.name,
+            beam_world=self.beam_world,
+            pose_error=self.pose_error,
+            seed=self.seed,
+            metadata=provenance,
+        )
+        return SweepCase(
+            sweep=sweep,
+            reference_label_volume=labels,
+            reference_intensity_volume=intensity,
+            metadata={
+                "synthetic": False,
+                "acquisition": "resliced_reference_volume",
+                "acquisition_model": "freehand",
+                **provenance,
+            },
         )

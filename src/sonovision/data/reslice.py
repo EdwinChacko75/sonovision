@@ -21,6 +21,7 @@ from typing import Any
 import nibabel as nib
 import numpy as np
 
+from sonovision.data.freehand import beam_alignment
 from sonovision.data.synthetic import FrameSimConfig, PhantomConfig, SweepSpec, make_sweep_poses
 from sonovision.data.types import Sweep, SweepValidationError, Volume, VolumeGrid
 from sonovision.geometry.transforms import frame_pixel_centers_world, resample_plane
@@ -167,6 +168,7 @@ def reslice_sweep(
     *,
     dataset: str,
     metadata: dict[str, Any] | None = None,
+    beam_world: Sequence[float] | None = None,
 ) -> Sweep:
     """Sample posed frames (and per-frame label masks) from a reference volume.
 
@@ -175,6 +177,11 @@ def reslice_sweep(
     starts ``frame.probe_offset_mm`` above the box along world ``-y`` and looks down ``+y``;
     ``azimuth``/``tilt`` in each :class:`SweepSpec` rotate the trajectory. This choice of
     probe side is a deterministic convention in world mm, unrelated to the source probe.
+
+    ``beam_world`` rotates every sweep rigidly about the box centre so the probe looks along that
+    world direction instead (``None`` keeps the legacy convention bit-for-bit). On TRUSTED the
+    legacy ``+y`` beam points from the deep side of the kidney back toward the original 3D probe,
+    against the direction the sound travelled; ``[0, -1, 0]`` restores the true acoustic window.
     """
     if not sweeps:
         raise ValueError("At least one sweep specification is required")
@@ -186,6 +193,7 @@ def reslice_sweep(
         corners = intensity.grid.corners_world()
         lo, hi = corners.min(axis=0), corners.max(axis=0)
     center, radii = (lo + hi) / 2.0, np.maximum((hi - lo) / 2.0, 1e-3)
+    alignment = beam_alignment(beam_world, center)
     placement = PhantomConfig(organ_center_mm=tuple(center.tolist()), organ_radii_mm=tuple(radii.tolist()))
     frame_cfg = FrameSimConfig(
         shape_hw=frame.shape_hw, spacing_rc=frame.spacing_rc, probe_offset_mm=frame.probe_offset_mm
@@ -194,6 +202,8 @@ def reslice_sweep(
     images, masks, poses, frame_ids, sweep_ids, valid_fraction = [], [], [], [], [], []
     for index, spec in enumerate(sweeps):
         sweep_poses = make_sweep_poses(spec, frame_cfg, placement)
+        if beam_world is not None:
+            sweep_poses = np.einsum("ij,njk->nik", alignment, sweep_poses)
         sweep_id = f"{spec.kind}{index}"
         for i, pose in enumerate(sweep_poses):
             images.append(
@@ -231,6 +241,7 @@ def reslice_sweep(
             "sweeps": [asdict(spec) for spec in sweeps],
             "placement_bounds_mm": {"min_xyz": lo.tolist(), "max_xyz": hi.tolist()},
             "frame_valid_fraction": valid_fraction,
+            **({} if beam_world is None else {"beam_world": [float(v) for v in beam_world]}),
             **(metadata or {}),
         },
     )

@@ -1,0 +1,16 @@
+# @package _global_
+# Freehand-realism tier 1 (docs/realism.md): compounding on hand-held TRUSTED sweeps with tracking error,
+# with the locked protocol's split and withheld fraction so rows compare with data=trusted directly.
+#   sonovision-evaluate +experiment=trusted_freehand                      # hand-held + tracking error
+#   sonovision-evaluate +experiment=trusted_freehand data.pose_error=null # hand-held, exact poses
+#   sonovision-evaluate data=trusted +data.beam_world=[0,-1,0]            # legacy stage, true acoustic window
+defaults:
+  - override /data: trusted_freehand
+  - override /recon: compounding
+  - override /seg: threshold
+
+experiment_name: trusted_freehand
+split: test
+withheld_fraction: 0.1
+sync:
+  after_run: null   # tier-1 rows are pushed by hand once they have been read
