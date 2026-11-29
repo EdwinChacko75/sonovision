@@ -278,6 +278,15 @@ reference is only meaningful with a bone-surface predictor: the per-frame labels
 the authors' released network, or a model trained on `Labels`. That is the next step, not a fault of
 the reference.
 
+First bone-surface predictor (2026-11-29, `+experiment=ultrabones_train`, `seg=dynunet_bone`): the
+adapted DynUNet trained on 55 compounded fibula and tibia records (1 mm grid, every 4th frame) of
+nine specimens with the voxelised CT bone model as the label, 11 records of a tenth specimen for
+validation (Dice 0.61 at epoch 60), scored on the 9 records of the held-out specimen 02: bone Dice
+0.53 ± 0.11 (fibula 0.41 over 4 records, tibia 0.62 over 5), MSSD 6.9 ± 0.6 mm, HD95 35 ± 3 mm,
+6 s per record (`outputs/ultrabones-dynunet-v1{,-test}`). One test specimen, one seed: the first
+real-sweep bone number, not a benchmark. Compounding scores 18.0 ± 1.0 dB / 0.41 SSIM on the
+withheld planes of those sweeps, against 34 dB on resliced kidneys.
+
 ## On-disk contract
 
 All schemas have `schema_version: 1`. JSON uses finite values only; NPZ loading disables pickle.
