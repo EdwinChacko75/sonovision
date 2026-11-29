@@ -8,7 +8,7 @@ computed for real tracked sweeps (UltraBones100k) and for sweeps resliced from a
   inter-frame rotation, plane-normal and beam-axis wobble, direction reversals, frame gaps;
 * **consistency** (images + poses): normalised cross-correlation between frames whose planes
   nearly coincide, after warping one frame onto the other's pixel lattice. ``same`` pairs come
-  from one pass (consecutive in time), ``revisit`` pairs from different passes. A resliced
+  from one pass (close in time), ``revisit`` pairs from different passes, well apart in time. A resliced
   sweep with exact poses gives revisit NCC close to its same-pass NCC because both frames are
   cut from one volume; on real sweeps the tracker error, tissue motion and view-dependent
   speckle drop it far lower;
@@ -31,6 +31,8 @@ from sonovision.data.types import Sweep
 from sonovision.geometry.transforms import invert_pose
 
 DECORRELATION_BINS_MM = (0.0, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0)
+# Sweep metadata flag: the frame ids are tracker timestamps in milliseconds (set by UltraBones).
+TIMESTAMP_IDS_KEY = "frame_ids_are_timestamps_ms"
 
 
 # ----------------------------------------------------------------------------- geometry helpers
@@ -94,16 +96,16 @@ def pass_index(progress: np.ndarray, hysteresis_mm: float = 15.0, smooth_frames:
 def sweep_frame_times(sweep: Sweep) -> np.ndarray | None:
     """Acquisition time (s) of each frame when the sweep records it, else ``None``.
 
-    Freehand sweeps keep it in ``metadata["frames"][id]["time_s"]``; UltraBones frame ids are the
-    tracker timestamps in milliseconds.
+    Freehand sweeps keep it in ``metadata["frames"][id]["time_s"]``. UltraBones frame ids are the
+    tracker timestamps in milliseconds, which the sweep declares with ``metadata[TIMESTAMP_IDS_KEY]``.
+    Ids are never read as times without that flag: a subset of default ids (``0000, 0003, 0007``)
+    is all digits and increasing too.
     """
     frames = sweep.metadata.get("frames")
     ids = sweep.frame_ids or []
     if isinstance(frames, Mapping) and ids and all(fid in frames for fid in ids):
         return np.array([float(frames[fid]["time_s"]) for fid in ids])
-    # Tracker timestamps as ids (UltraBones): all digits, strictly increasing, and not the default
-    # zero-padded frame index that Sweep assigns when no ids are given.
-    if ids and all(str(fid).isdigit() for fid in ids) and list(ids) != [f"{i:04d}" for i in range(len(ids))]:
+    if ids and sweep.metadata.get(TIMESTAMP_IDS_KEY) and all(str(fid).isdigit() for fid in ids):
         stamps = np.array([int(fid) for fid in ids], dtype=np.float64)
         if np.all(np.diff(stamps) > 0):
             return stamps / 1000.0
@@ -228,9 +230,12 @@ def consistency_stats(
     """NCC of nearly coincident frame pairs: same pass vs revisits, and an elevation curve.
 
     Pairs: ``same`` (same sweep and pass, within ``same_pass_window_s`` or 60 frames when the
-    sweep has no clock) and ``revisit`` (different pass of the same sweep, or a different
-    sweep). Only pixels inside ``depth_window_mm`` (if given) that are non-zero in both frames
-    count, so zero-filled outside-volume regions of resliced frames do not inflate the score.
+    sweep has no clock) and ``revisit`` (a different sweep, or a different pass of the same sweep
+    more than that window apart). Passes are split at the extreme frame, so the frames on either
+    side of a turnaround are in different passes but only a few frames apart: they still share
+    their speckle and count as neither. Only pixels inside ``depth_window_mm`` (if given) that are
+    non-zero in both frames count, so zero-filled outside-volume regions of resliced frames do not
+    inflate the score.
     The decorrelation curve uses same-pass pairs with plane angle under 1.5 degrees, binned by
     out-of-plane distance.
     """
@@ -250,7 +255,9 @@ def consistency_stats(
     else:
         index = np.arange(n)
         close_in_time = np.abs(index[None, :] - index[:, None]) <= 60
-    same_track = (sweep_of[:, None] == sweep_of[None, :]) & (pass_of[:, None] == pass_of[None, :])
+    same_sweep = sweep_of[:, None] == sweep_of[None, :]
+    same_track = same_sweep & (pass_of[:, None] == pass_of[None, :])
+    revisit = ~same_track & ~(same_sweep & close_in_time)
     coplanar = (
         (np.abs(geom["out_of_plane"]) < max_out_of_plane_mm)
         & (geom["angle"] < max_angle_deg)
@@ -280,7 +287,7 @@ def consistency_stats(
         return pairs
 
     result: dict[str, Any] = {}
-    for name, mask in (("same", coplanar & same_track & close_in_time), ("revisit", coplanar & ~same_track)):
+    for name, mask in (("same", coplanar & same_track & close_in_time), ("revisit", coplanar & revisit)):
         values = score(sample(mask))
         result[f"{name}_pairs"] = len(values)
         result[f"{name}_ncc_median"] = float(np.median(values)) if values else None

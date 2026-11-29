@@ -521,6 +521,8 @@ class UltraBonesDataset(SweepDataset):
                 "dataset": self.name,
                 "synthetic": False,
                 "acquisition": "tracked_freehand",
+                # Frame ids are tracker timestamps (ms); sonovision.eval.realism reads times from them.
+                "frame_ids_are_timestamps_ms": True,
                 "acquisition_note": (
                     "genuine tracked freehand 2D frames of an ex-vivo lower limb (optical tracking, "
                     "authors' probe calibration); frames carry real acoustics and may disagree between passes"

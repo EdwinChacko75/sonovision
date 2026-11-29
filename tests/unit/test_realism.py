@@ -54,7 +54,8 @@ def _two_pass_sweep(tiny_case, second_volume=None):
         [np.clip(resample_plane(v, p, (24, 28), (1.6, 1.6)), 0, 1) for v, p in zip(sources, poses, strict=True)]
     )
     times = [f"{1000 + 50 * i}" for i in range(len(poses))]
-    return Sweep(images.astype(np.float32), poses, (1.6, 1.6), "s", frame_ids=times)
+    meta = {realism.TIMESTAMP_IDS_KEY: True}
+    return Sweep(images.astype(np.float32), poses, (1.6, 1.6), "s", frame_ids=times, metadata=meta)
 
 
 def test_consistency_separates_same_pass_from_revisits(tiny_case):
@@ -69,15 +70,33 @@ def test_consistency_separates_same_pass_from_revisits(tiny_case):
     assert abs(real_like["revisit_ncc_median"]) < 0.3 and real_like["revisit_to_same_ratio"] < 0.4
 
 
+def test_turnaround_neighbours_are_not_revisits(tiny_case):
+    """Frames either side of a turnaround are in different passes but moments apart: neither same nor revisit."""
+    sweep = _two_pass_sweep(tiny_case)  # 6.1 s in all; frames 50 ms apart, passes split at the far end
+    short = realism.consistency_stats(sweep, hysteresis_mm=5.0, same_pass_window_s=0.3)
+    assert short["revisit_pairs"] > 0
+    # A window longer than the whole sweep leaves no pair of passes far enough apart to be a revisit.
+    long = realism.consistency_stats(sweep, hysteresis_mm=5.0, same_pass_window_s=10.0)
+    assert long["revisit_pairs"] == 0 and long["revisit_to_same_ratio"] is None
+    assert long["same_pairs"] > 0
+
+
 def test_frame_times_from_freehand_metadata_and_timestamp_ids():
     poses = _linear_poses(3, 1.0)
     images = np.full((3, 4, 4), 0.5, dtype=np.float32)
     meta = {"frames": {f"f/{i}": {"time_s": 0.1 * i} for i in range(3)}}
     sweep = Sweep(images, poses, (1.0, 1.0), "s", frame_ids=[f"f/{i}" for i in range(3)], metadata=meta)
     assert np.allclose(realism.sweep_frame_times(sweep), [0.0, 0.1, 0.2])
-    stamped = Sweep(images, poses, (1.0, 1.0), "s", frame_ids=["1000", "1050", "1100"])
+    flag = {realism.TIMESTAMP_IDS_KEY: True}
+    stamped = Sweep(images, poses, (1.0, 1.0), "s", frame_ids=["1000", "1050", "1100"], metadata=flag)
     assert np.allclose(realism.sweep_frame_times(stamped), [1.0, 1.05, 1.1])
+    assert np.allclose(realism.sweep_frame_times(stamped.subset([0, 2])), [1.0, 1.1])  # subsets keep the flag
     assert realism.sweep_frame_times(Sweep(images, poses, (1.0, 1.0), "s")) is None
+    # Digit ids are not times without the flag: a subset of default ids is all digits and increasing.
+    default = Sweep(np.repeat(images, 3, axis=0), _linear_poses(9, 1.0), (1.0, 1.0), "s")
+    assert default.subset([0, 3, 7]).frame_ids == ["0000", "0003", "0007"]
+    assert realism.sweep_frame_times(default.subset([0, 3, 7])) is None
+    assert realism.sweep_frame_times(Sweep(images, poses, (1.0, 1.0), "s", frame_ids=["1000", "1050", "1100"])) is None
 
 
 def test_pose_error_stats_and_scorecard_families(tiny_case):
