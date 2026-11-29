@@ -9,7 +9,9 @@ medical imaging libraries and PyVista/VTK.
 > through this pipeline: `data=ultra_nerf_bench` / `data=segthy`, `withheld_block=...`,
 > `recon=nearest|idw|fourier_mlp|hashgrid|gaussian_field|compounding_gaussian|compounding_idw`
 > and `eval.reconstruction.gap_diagnostics=true` reproduce his `results/*/results.jsonl` rows
-> (see [docs/results_bench.md](docs/results_bench.md)). The original harness in `bench/`,
+> (see [docs/results_bench.md](docs/results_bench.md)). `recon=compounding_idwfill` is our hybrid of
+> compounding and his IDW (compounding where frames were observed, IDW elsewhere); it has no row in
+> his results, so `scripts/compare_bench_results.py` does not accept it. The original harness in `bench/`,
 > `analysis/` and `experiments/` and its [`bench/README.md`](bench/README.md) are kept as the
 > record of those runs.
 

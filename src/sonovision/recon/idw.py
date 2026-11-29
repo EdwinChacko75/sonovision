@@ -33,6 +33,13 @@ def positive_int(name: str, value: object, minimum: int = 1) -> int:
     return value
 
 
+def query_workers(name: str, value: object) -> int:
+    """Validate a cKDTree ``workers`` setting (a positive integer, or -1 for every core) and return it."""
+    if not isinstance(value, int) or isinstance(value, bool) or (value < 1 and value != -1):
+        raise ValueError(f"{name} must be a positive integer or -1 (every core), got {value!r}")
+    return value
+
+
 def training_points(sweep: Sweep) -> tuple[np.ndarray, np.ndarray]:
     """World-mm pixel centres ``[N, 3]`` and intensities ``[N]`` of every pixel of every frame of ``sweep``.
 
@@ -84,9 +91,7 @@ class IDWReconstructor(Reconstructor):
     ) -> None:
         super().__init__(grid_spacing_xyz=grid_spacing_xyz, grid_margin_mm=grid_margin_mm)
         self.k = positive_int("k", k)
-        if not isinstance(workers, int) or isinstance(workers, bool) or (workers < 1 and workers != -1):
-            raise ValueError(f"workers must be a positive integer or -1 (every core), got {workers!r}")
-        self.workers = workers
+        self.workers = query_workers("workers", workers)
         if self.k == 1:
             self.info = replace(self.info, name="nearest")
 
