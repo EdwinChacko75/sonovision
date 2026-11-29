@@ -248,7 +248,7 @@ def test_every_method_is_scored_on_the_same_footprint(tmp_path, tiny_case):
     from sonovision.recon.idw import IDWReconstructor
 
     case = SweepCase(tiny_case.sweep, tiny_case.label_volume, tiny_case.intensity_volume)
-    spacing = {"grid_spacing_xyz": (1.6, 1.6, 1.6)}
+    spacing = {"grid_spacing_xyz": (1.0, 1.0, 1.0)}  # the baseline grid, where the identity below holds
     compounding = run_case(
         case, CompoundingReconstructor(method="distance_weighted", **spacing), None, tmp_path / "c", seed=7
     )
@@ -300,3 +300,19 @@ def test_common_support_can_be_switched_off(tmp_path, tiny_case):
     names = {m.name for m in result.report.metrics}
     assert "common_support_fraction" not in names and not any(n.startswith("reference_common/") for n in names)
     assert "withheld_inside_psnr" not in names
+
+
+def test_methods_on_different_grids_share_the_baseline_footprint(tmp_path, tiny_case):
+    """The footprint is defined once on the baseline grid, so the inside/beyond split never depends on the method."""
+    from sonovision.recon.idw import IDWReconstructor
+
+    case = SweepCase(tiny_case.sweep, tiny_case.label_volume, tiny_case.intensity_volume)
+    fine = run_case(case, CompoundingReconstructor(grid_spacing_xyz=(1.0, 1.0, 1.0)), None, tmp_path / "f", seed=7)
+    coarse = run_case(case, IDWReconstructor(grid_spacing_xyz=(2.0, 2.0, 2.0)), None, tmp_path / "c", seed=7)
+    for name in ("withheld_inside_count", "withheld_beyond_count"):
+        assert fine.report.get(name).value == coarse.report.get(name).value, name
+    per_frame = [m for m in fine.report.metrics if m.name.endswith("/support_fraction")]
+    assert per_frame and all(coarse.report.get(m.name).value == m.value for m in per_frame)
+    assert (
+        abs(fine.report.get("common_support_fraction").value - coarse.report.get("common_support_fraction").value) < 0.1
+    )

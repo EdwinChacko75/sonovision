@@ -88,3 +88,30 @@ def test_organ_psnr_is_undefined_on_a_frame_without_organ(tiny_case):
     blank = replace(withheld, masks=masks)
     metrics = {m.name: m for m in evaluate_withheld(result, blank, None)}
     assert not metrics[f"withheld/0000_{withheld.frame_ids[0]}/organ_psnr"].defined
+
+
+def test_organ_psnr_is_reported_undefined_when_frames_carry_no_masks(tiny_case):
+    model, withheld = _fitting(tiny_case)
+    result = CompoundingReconstructor(grid_spacing_xyz=(1.6,) * 3).fit(model)
+    metrics = {m.name: m for m in evaluate_withheld(result, replace(withheld, masks=None), None, mask_metrics=False)}
+    assert not metrics["withheld_organ_psnr"].defined and metrics["withheld_organ_psnr"].unit == "dB"
+
+
+def test_footprint_lives_on_the_baseline_grid_and_is_resampled_to_other_grids(tiny_case):
+    from sonovision.eval.support import resample_support, support_grid
+
+    model, _ = _fitting(tiny_case)
+    base_grid = support_grid(model, 1.0, 2.0)
+    base = observed_support(model, base_grid)
+    assert np.array_equal(resample_support(base, base_grid, base_grid), base)
+    coarse = support_grid(model, 2.0, 2.0)
+    resampled = resample_support(base, base_grid, coarse)
+    assert resampled.shape == coarse.shape_zyx
+    assert abs(resampled.mean() - base.mean()) < 0.1  # the same region, at another resolution
+    compounding = CompoundingReconstructor(method="distance_weighted", kernel_radius_mm=1.5)
+    result = compounding.fit(model, base_grid)
+    assert reusable_support(compounding, result, 1.5, base_grid) is not None
+    other = compounding.fit(model, coarse)
+    assert reusable_support(compounding, other, 1.5, base_grid) is None  # not on the baseline grid
+    with pytest.raises(ValueError, match="source grid shape"):
+        resample_support(base[:-1], base_grid, coarse)

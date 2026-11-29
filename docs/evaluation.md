@@ -75,7 +75,12 @@ frame looked, in a proportion fixed by the geometry. Every run therefore also sc
 footprint, the same for every method on a case: the voxels the locked compounding baseline
 observes from the fitting frames (distance-weighted kernel of radius 1.5 mm, before hole filling;
 `eval.reconstruction.common_support`, `support_kernel_mm`). It is built from the modelling sweep
-only, never from a reference.
+only, never from a reference, on the baseline's own grid (1 mm, 2 mm margin around the fitting
+frames; `support_grid_mm`, `support_margin_mm`). A method on another grid is scored on the footprint
+resampled to its grid (nearest voxel), and every method's withheld frames are classified against
+the baseline-grid footprint, so the inside/beyond split never depends on the method. A frame's
+field of view is its non-zero measured pixels (the `fov_psnr` convention, so the zero padding of a
+resliced frame does not count against it), whereas the footprint counts every fitting pixel.
 
 | metric | support |
 |---|---|

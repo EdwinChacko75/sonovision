@@ -16,6 +16,25 @@ from sonovision.geometry.transforms import frame_pixel_centers_world, resample_p
 from sonovision.recon.base import ReconstructionResult
 
 
+def modelling_sweep(fitting: Sweep, *, dataset: Any, synthetic: bool) -> Sweep:
+    """The sweep a reconstructor sees: the fitting frames without masks, labels or reference metadata.
+
+    The one key passed on is ``rigid_atol``, a pose-validation tolerance an adapter sets when it
+    knowingly admits slightly non-orthonormal source poses (the simulated liver's ``l2`` sweep); it
+    carries no reference information, and without it those poses fail validation.
+    """
+    return replace(
+        fitting,
+        masks=None,
+        labels=None,
+        metadata={
+            "dataset": dataset,
+            "synthetic": synthetic,
+            **({"rigid_atol": fitting.metadata["rigid_atol"]} if "rigid_atol" in fitting.metadata else {}),
+        },
+    )
+
+
 def split_withheld(
     sweep: Sweep,
     fraction: float = 0.2,
@@ -341,8 +360,13 @@ def evaluate_withheld(
                 f"{role}_{key}_undefined_count", float(sum(not v.defined for v in values)), category="consistency"
             )
         )
-    if image_metrics and withheld.masks is not None:
-        metrics.append(mean_defined(organ, f"{role}_organ_psnr", category="image_similarity", unit="dB"))
+    if image_metrics:
+        # Same name for every subject: undefined, not missing, when the frames carry no masks.
+        metrics.append(
+            mean_defined(organ, f"{role}_organ_psnr", category="image_similarity", unit="dB")
+            if withheld.masks is not None
+            else MetricValue.undefined(f"{role}_organ_psnr", "no frame masks", "dB", "image_similarity")
+        )
     if image_metrics and support_fractions is not None:
         for name, values in split.items():
             unit = "dB" if name.endswith("psnr") else ""

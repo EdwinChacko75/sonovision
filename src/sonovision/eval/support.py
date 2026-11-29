@@ -3,10 +3,11 @@
 Whole-grid 3D scores and whole-sweep withheld scores mix two questions: how well a method fills
 in between the frames it was given, and what it guesses where no frame looked. The *common
 support* separates them. It is the set of voxels the locked compounding baseline observes
-(``recon=compounding``: distance-weighted kernel of radius 1.5 mm, before hole filling), that is,
-every voxel whose centre lies within ``kernel_radius_mm`` of a fitting pixel centre. It depends only
-on the fitting frames and the grid, never on a reference, so it is the same footprint for every
-method scored on the same case.
+(``recon=compounding``: distance-weighted kernel of radius 1.5 mm, before hole filling, on its 1 mm
+grid with a 2 mm margin), that is, every voxel whose centre lies within ``kernel_radius_mm`` of a
+fitting pixel centre. It is computed once on that baseline grid from the fitting frames alone,
+never from a reference, so it is the same footprint for every method scored on the same case; a
+method on another grid is scored on the footprint resampled to it (nearest voxel).
 
 - 3D: ``reference_common/*`` scores the volume on the support, ``reference_unobserved/*`` on the
   rest of the reference's support (extrapolation, reported separately, never mixed in).
@@ -21,7 +22,7 @@ from __future__ import annotations
 import numpy as np
 
 from sonovision.data.types import Sweep, VolumeGrid
-from sonovision.geometry.transforms import frame_pixel_centers_world
+from sonovision.geometry.transforms import frame_pixel_centers_world, grid_from_sweep
 from sonovision.recon.base import ReconstructionResult, Reconstructor
 from sonovision.recon.cache import ReconstructionCache, reconstruct
 from sonovision.recon.compounding import CompoundingReconstructor
@@ -31,6 +32,37 @@ SUPPORT_KERNEL_MM = 1.5
 
 INSIDE_FRACTION = 0.95
 """A withheld frame is inside the fitted sweeps when this share of its field of view is in the support."""
+
+SUPPORT_GRID_MM = 1.0
+"""Isotropic spacing of the baseline grid the footprint is defined on (``configs/recon/compounding.yaml``)."""
+
+SUPPORT_MARGIN_MM = 2.0
+"""Margin of the baseline grid around the fitting frames (``Reconstructor`` default)."""
+
+
+def support_grid(sweep: Sweep, spacing_mm: float = SUPPORT_GRID_MM, margin_mm: float = SUPPORT_MARGIN_MM) -> VolumeGrid:
+    """The baseline grid the footprint is defined on: axis-aligned around the fitting frames."""
+    if not np.isfinite(spacing_mm) or spacing_mm <= 0:
+        raise ValueError("support grid spacing must be positive finite")
+    return grid_from_sweep(sweep, (float(spacing_mm),) * 3, margin_mm=float(margin_mm))
+
+
+def resample_support(support: np.ndarray, source: VolumeGrid, target: VolumeGrid) -> np.ndarray:
+    """The footprint on ``target``: each target voxel takes the value of the source voxel nearest its centre.
+
+    Target voxels whose centre falls outside the source grid are unsupported.
+    """
+    support = np.asarray(support, dtype=bool)
+    if support.shape != source.shape_zyx:
+        raise ValueError("support must match the source grid shape")
+    if target.same_geometry(source):
+        return support.copy()
+    ijk = np.floor(source.world_to_index(target.voxel_centers_world().reshape(-1, 3)) + 0.5).astype(np.int64)
+    inside = np.all((ijk >= 0) & (ijk < np.asarray(source.shape_xyz)), axis=1)
+    out = np.zeros(len(ijk), dtype=bool)
+    i, j, k = ijk[inside].T
+    out[inside] = support[k, j, i]
+    return out.reshape(target.shape_zyx)
 
 
 def _check_kernel(kernel_radius_mm: float) -> float:
@@ -63,13 +95,19 @@ def observed_support(
 
 
 def reusable_support(
-    reconstructor: Reconstructor, result: ReconstructionResult, kernel_radius_mm: float = SUPPORT_KERNEL_MM
+    reconstructor: Reconstructor,
+    result: ReconstructionResult,
+    kernel_radius_mm: float = SUPPORT_KERNEL_MM,
+    grid: VolumeGrid | None = None,
 ) -> np.ndarray | None:
     """The method's own observed mask when it is the baseline footprint by construction, else ``None``.
 
     True for distance-weighted compounding (and subclasses such as ``compounding_idwfill``) with the
-    same kernel radius: its ``coverage_mask`` is taken before hole filling or backfill.
+    same kernel radius, on the baseline ``grid`` when one is given: its ``coverage_mask`` is taken
+    before hole filling or backfill.
     """
+    if grid is not None and not result.volume.grid.same_geometry(grid):
+        return None
     if not isinstance(reconstructor, CompoundingReconstructor):
         return None
     if reconstructor.method != "distance_weighted":
@@ -87,9 +125,13 @@ def frame_support_fractions(
 ) -> np.ndarray:
     """Per frame, the share of its field of view whose pixel centres fall in a support voxel.
 
-    The field of view is the measured pixels above ``fov_threshold``; each pixel centre is assigned to
-    its nearest voxel, and centres outside the grid count as unsupported. A frame with an empty field
-    of view gets NaN (neither inside nor beyond).
+    The field of view is the measured pixels above ``fov_threshold``, the convention of ``fov_psnr``:
+    resliced frames are exactly zero where they leave the source volume, and that padding should not
+    count against a frame. The support itself counts every fitting pixel, zeros included, because
+    compounding observes a voxel whatever the intensity. A frame whose genuine tissue is exactly zero
+    over large areas (anechoic fluid stored as 0) is therefore judged on its non-zero pixels only.
+    Each pixel centre is assigned to its nearest voxel, and centres outside the grid count as
+    unsupported. A frame with an empty field of view gets NaN (neither inside nor beyond).
     """
     support = np.asarray(support, dtype=bool)
     if support.shape != grid.shape_zyx:

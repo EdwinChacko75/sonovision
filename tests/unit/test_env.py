@@ -54,3 +54,38 @@ def test_untracked_only_checkout_is_dirty_without_tracked_changes(tmp_path, repo
     (repo / "notes.txt").write_text("log\n")
     git = json.loads(save_environment_info(tmp_path / "run", repo).read_text())["git"]
     assert git["dirty"] is True and git["tracked_changes"] is False and "diff_file" not in git
+
+
+def test_patch_restores_new_directories_spaced_paths_and_crlf_files(tmp_path, repo):
+    (repo / "src" / "crlf.cfg").write_bytes(b"a = 1\r\nb = 2\r\n")
+    _git(repo, "add", "src/crlf.cfg")
+    _git(repo, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "crlf")
+    (repo / "src" / "crlf.cfg").write_bytes(b"a = 1\r\nb = 3\r\n")
+    (repo / "src" / "newpkg").mkdir()
+    (repo / "src" / "newpkg" / "__init__.py").write_text("")
+    (repo / "src" / "newpkg" / "core.py").write_text("z = 4\n")
+    (repo / "src" / "b c.py").write_text("w = 5\n")
+    git = json.loads(save_environment_info(tmp_path / "run", repo).read_text())["git"]
+    # Every file of an untracked directory is listed, and paths are not quoted.
+    assert {"src/newpkg/__init__.py", "src/newpkg/core.py", "src/b c.py"} <= set(git["untracked"])
+    assert "diff_skipped" not in git
+    patch = tmp_path / "run" / DIFF_FILE
+    assert git["diff_sha256"] == __import__("hashlib").sha256(patch.read_bytes()).hexdigest()
+    _git(repo, "checkout", "-q", "--", "src/crlf.cfg")
+    shutil.rmtree(repo / "src" / "newpkg")
+    (repo / "src" / "b c.py").unlink()
+    _git(repo, "apply", str(patch))
+    assert (repo / "src" / "crlf.cfg").read_bytes() == b"a = 1\r\nb = 3\r\n"
+    assert (repo / "src" / "newpkg" / "core.py").read_text() == "z = 4\n"
+    assert (repo / "src" / "b c.py").read_text() == "w = 5\n"
+
+
+def test_untracked_source_too_large_for_the_patch_is_recorded(tmp_path, repo, monkeypatch):
+    import sonovision.utils.env as env
+
+    monkeypatch.setattr(env, "_UNTRACKED_MAX_BYTES", 10)
+    (repo / "src" / "big.py").write_text("x" * 100)
+    (repo / "src" / "a.py").write_text("x = 2\n")
+    git = json.loads(save_environment_info(tmp_path / "run", repo).read_text())["git"]
+    assert git["diff_skipped"] == ["src/big.py"]
+    assert "x" * 100 not in (tmp_path / "run" / DIFF_FILE).read_text()

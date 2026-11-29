@@ -20,16 +20,21 @@ from sonovision.eval.protocols import (
     fitting_subset_metrics,
     gap_diagnostics,
     internal_validation_indices,
+    modelling_sweep,
     split_block,
     split_withheld,
 )
 from sonovision.eval.report import aggregate_reports as aggregate_metrics
 from sonovision.eval.support import (
     INSIDE_FRACTION,
+    SUPPORT_GRID_MM,
     SUPPORT_KERNEL_MM,
+    SUPPORT_MARGIN_MM,
     frame_support_fractions,
     observed_support,
+    resample_support,
     reusable_support,
+    support_grid,
 )
 from sonovision.eval.types import MetricReport, MetricValue
 from sonovision.geometry.resample import resample_reference, resample_volume
@@ -120,17 +125,10 @@ def run_case(
     else:
         fitting, withheld = split_withheld(case.sweep, withheld_fraction, seed)
         withheld_policy = {"mode": "fraction", "fraction": withheld_fraction, "seed": seed}
-    model_sweep = replace(
+    model_sweep = modelling_sweep(
         fitting,
-        masks=None,
-        labels=None,
-        metadata={
-            "dataset": case.sweep.metadata.get("dataset"),
-            "synthetic": case.sweep.metadata.get("synthetic", False),
-            # Validation parameter, not reference information: an adapter that admitted
-            # slightly non-orthonormal source poses must keep admitting them here.
-            **({"rigid_atol": fitting.metadata["rigid_atol"]} if "rigid_atol" in fitting.metadata else {}),
-        },
+        dataset=case.sweep.metadata.get("dataset"),
+        synthetic=case.sweep.metadata.get("synthetic", False),
     )
     reconstruction, cache_record = reconstruct(reconstructor, model_sweep, cache=cache)
     grid = reconstruction.volume.grid
@@ -181,12 +179,21 @@ def run_case(
         )
     # One observation footprint for every method (audit F-03/F-11): the voxels the locked compounding
     # baseline observes from these fitting frames. Built from the modelling sweep only, never a reference.
+    # Defined once on the baseline grid; a method on another grid is scored on it resampled.
     common: np.ndarray | None = None
+    fractions: np.ndarray | None = None
     if images_enabled and bool(reconstruction_options.get("common_support", True)):
         kernel_mm = float(reconstruction_options.get("support_kernel_mm", SUPPORT_KERNEL_MM))
-        common = reusable_support(reconstructor, reconstruction, kernel_mm)
-        if common is None:
-            common = observed_support(model_sweep, grid, kernel_mm, cache=cache)
+        base_grid = support_grid(
+            model_sweep,
+            float(reconstruction_options.get("support_grid_mm", SUPPORT_GRID_MM)),
+            float(reconstruction_options.get("support_margin_mm", SUPPORT_MARGIN_MM)),
+        )
+        base = reusable_support(reconstructor, reconstruction, kernel_mm, base_grid)
+        if base is None:
+            base = observed_support(model_sweep, base_grid, kernel_mm, cache=cache)
+        common = resample_support(base, base_grid, grid)
+        fractions = np.empty(0) if withheld is None else frame_support_fractions(withheld, base, base_grid)
         report.add(MetricValue("common_support_fraction", float(common.mean()), category="coverage"))
     report.extend(
         evaluate_withheld(
@@ -196,9 +203,7 @@ def run_case(
             window_size=ssim_window,
             image_metrics=images_enabled,
             mask_metrics=consistency_enabled,
-            support_fractions=None
-            if common is None
-            else (np.empty(0) if withheld is None else frame_support_fractions(withheld, common, grid)),
+            support_fractions=fractions,
             inside_fraction=float(reconstruction_options.get("inside_fraction", INSIDE_FRACTION)),
         )
     )

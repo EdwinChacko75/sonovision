@@ -381,16 +381,17 @@ excluded. Masked variants say so in their name: `fov_psnr` (non-zero measured pi
 **One footprint for every method.** Whole-grid 3D scores and whole-sweep withheld scores mix
 interpolation with extrapolation, and the mix depends only on the geometry (audit findings F-03
 and F-11). Since 2026-11-29 every run also scores against the *common support*: the voxels the
-locked compounding baseline observes from the fitting frames (1.5 mm kernel, before hole filling;
-`src/sonovision/eval/support.py`). It never reads a reference and is the same for every method on
-a case. `reference_common/*` scores the volume on it, `reference_unobserved/*` on the rest of the
+locked compounding baseline observes from the fitting frames (1.5 mm kernel, before hole filling,
+on the baseline's 1 mm grid; `src/sonovision/eval/support.py`). It never reads a reference and is
+the same for every method on a case: a method on another grid is scored on it resampled. `reference_common/*` scores the volume on it, `reference_unobserved/*` on the rest of the
 source volume. Each withheld frame records the share of its field of view inside it
 (`support_fraction`); frames at 95 % or more are *inside* the fitted sweeps
 (`withheld_inside_psnr`, `withheld_inside_ssim`), the rest *beyond* them (`withheld_beyond_*`).
 On TRUSTED the baseline observes 78.1 % of the grid on every kidney. Runs made before that date
 get the same metrics from their saved files with `scripts/rescore_common_support.py`
 (`<subject>/rescored.json`, which `sonovision-results` reads and never lets replace a recorded
-metric).
+metric; the file records the hash of the `metrics.json` it was computed beside and is ignored
+if that file changes).
 
 **Surface distances.** `mssd_mm` averages the two directed mean distances; MONAI's symmetric
 ASSD pools them and runs 16 to 45 % higher on these masks (DynUNet 4.84 against 6.16 mm). Never

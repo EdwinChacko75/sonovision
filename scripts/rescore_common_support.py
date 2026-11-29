@@ -30,7 +30,6 @@ import json
 import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -39,9 +38,18 @@ import numpy as np
 from sonovision.data.io import load_sweep, load_volume
 from sonovision.data.types import Sweep
 from sonovision.eval.metrics import image_similarity
-from sonovision.eval.protocols import evaluate_withheld, mean_defined
-from sonovision.eval.results_table import RESCORED_FILE
-from sonovision.eval.support import INSIDE_FRACTION, SUPPORT_KERNEL_MM, frame_support_fractions, observed_support
+from sonovision.eval.protocols import evaluate_withheld, mean_defined, modelling_sweep
+from sonovision.eval.results_table import RESCORED_FILE, file_sha256
+from sonovision.eval.support import (
+    INSIDE_FRACTION,
+    SUPPORT_GRID_MM,
+    SUPPORT_KERNEL_MM,
+    SUPPORT_MARGIN_MM,
+    frame_support_fractions,
+    observed_support,
+    resample_support,
+    support_grid,
+)
 from sonovision.eval.types import MetricReport, MetricValue
 from sonovision.geometry.resample import resample_reference
 from sonovision.recon.base import IntegrationStatus, MethodInfo, ReconstructionResult
@@ -113,17 +121,22 @@ def rescore_subject(
     kernel_mm: float,
     inside: float,
     cache_dir: Path | None = None,
+    grid_mm: float = SUPPORT_GRID_MM,
+    margin_mm: float = SUPPORT_MARGIN_MM,
 ) -> dict[str, Any]:
     case_dir = run_dir / subject
     report = MetricReport.load(case_dir / "metrics.json")
     volume = load_volume(case_dir / "reconstruction.nii.gz")
     fitting = load_sweep(case_dir / "fitting.npz")
-    model = replace(
-        fitting, masks=None, labels=None, metadata={"synthetic": bool(report.metadata.get("synthetic", False))}
+    # The pipeline's own modelling sweep (keeps rigid_atol, which pose validation needs for some adapters).
+    model = modelling_sweep(
+        fitting, dataset=fitting.metadata.get("dataset"), synthetic=bool(report.metadata.get("synthetic", False))
     )
     # Runs that share fitting frames and grid (every method on one gap row) share the footprint: cached.
     cache = None if cache_dir is None else ReconstructionCache(cache_dir, mode="read_write")
-    support = observed_support(model, volume.grid, kernel_mm, cache=cache)
+    base_grid = support_grid(model, grid_mm, margin_mm)
+    base = observed_support(model, base_grid, kernel_mm, cache=cache)
+    support = resample_support(base, base_grid, volume.grid)
     window = _ssim_window(run_dir)
     metrics: list[MetricValue] = [MetricValue("common_support_fraction", float(support.mean()), category="coverage")]
     notes: dict[str, Any] = {}
@@ -142,7 +155,7 @@ def rescore_subject(
     withheld_path = case_dir / "withheld.npz"
     if withheld_path.is_file():
         withheld = load_sweep(withheld_path)
-        fractions = frame_support_fractions(withheld, support, volume.grid)
+        fractions = frame_support_fractions(withheld, base, base_grid)
         render_mode = (report.metadata.get("reconstruction") or {}).get("render_mode")
         planes, source = _scored_planes(case_dir, withheld, render_mode)
         notes["withheld_planes"] = source
@@ -196,7 +209,12 @@ def rescore_subject(
         metadata={
             "source": "scripts/rescore_common_support.py",
             "commit": _commit(),
+            # sonovision-results merges this file only beside this exact metrics.json.
+            "metrics_sha256": file_sha256(case_dir / "metrics.json"),
             "support_kernel_mm": kernel_mm,
+            "support_grid_mm": grid_mm,
+            "support_margin_mm": margin_mm,
+            "volume_on_support_grid": bool(volume.grid.same_geometry(base_grid)),
             "inside_fraction": inside,
             **notes,
         },
@@ -218,6 +236,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("runs", nargs="+", type=Path, help="run directories (<run>/<subject>/metrics.json)")
     parser.add_argument("--data-root", default=None, help="move the runs' recorded data paths here")
     parser.add_argument("--kernel-mm", type=float, default=SUPPORT_KERNEL_MM)
+    parser.add_argument("--grid-mm", type=float, default=SUPPORT_GRID_MM)
+    parser.add_argument("--margin-mm", type=float, default=SUPPORT_MARGIN_MM)
     parser.add_argument("--inside-fraction", type=float, default=INSIDE_FRACTION)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument(
@@ -241,7 +261,15 @@ def main(argv: list[str] | None = None) -> int:
     with ProcessPoolExecutor(max_workers=max(1, args.workers)) as pool:
         futures = [
             pool.submit(
-                rescore_subject, run, subject, args.data_root, args.kernel_mm, args.inside_fraction, args.cache_dir
+                rescore_subject,
+                run,
+                subject,
+                args.data_root,
+                args.kernel_mm,
+                args.inside_fraction,
+                args.cache_dir,
+                args.grid_mm,
+                args.margin_mm,
             )
             for run, subject in jobs
         ]

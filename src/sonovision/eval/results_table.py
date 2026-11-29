@@ -8,7 +8,9 @@ that means are paired; undefined metrics are counted, never imputed.
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -33,14 +35,28 @@ DEFAULT_METRICS = (
 RESCORED_FILE = "rescored.json"
 """Metrics a later script computed from a finished run's saved files (``scripts/rescore_common_support.py``)."""
 
+logger = logging.getLogger(__name__)
 
-def _merge_rescored(report: MetricReport, path: Path) -> None:
-    """Append rescored metrics the run did not record itself; a recorded metric is never replaced."""
+
+def file_sha256(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _merge_rescored(report: MetricReport, metrics_path: Path) -> None:
+    """Append rescored metrics the run did not record itself; a recorded metric is never replaced.
+
+    The file must name the exact ``metrics.json`` it was computed beside (``metrics_sha256``): a
+    subject re-run into the same directory leaves a stale file, which is then skipped with a warning.
+    """
+    path = metrics_path.parent / RESCORED_FILE
     if not path.is_file():
         return
     rescored = MetricReport.load(path)
     if rescored.subject_id != report.subject_id:
         raise ValueError(f"{path}: subject id {rescored.subject_id!r} disagrees with metrics.json")
+    if rescored.metadata.get("metrics_sha256") != file_sha256(metrics_path):
+        logger.warning("%s: computed for a different metrics.json (re-run since?); not merged", path)
+        return
     present = {m.name for m in report.metrics}
     report.metrics.extend(m for m in rescored.metrics if m.name not in present)
 
@@ -76,7 +92,7 @@ def load_run(directory: str | Path, label: str | None = None) -> RunRecord:
         report = MetricReport.load(metrics_path)
         if report.subject_id != metrics_path.parent.name:
             raise ValueError(f"{metrics_path}: subject id {report.subject_id!r} disagrees with its directory")
-        _merge_rescored(report, metrics_path.parent / RESCORED_FILE)
+        _merge_rescored(report, metrics_path)
         run.reports[report.subject_id] = report
     if not run.reports:
         raise ValueError(f"{directory}: no <subject>/metrics.json found")
