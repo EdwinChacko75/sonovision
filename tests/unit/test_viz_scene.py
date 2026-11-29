@@ -157,6 +157,8 @@ def test_cohort_labels_must_be_unique(runs):
     ("data", "message"),
     [
         ({"_target_": "collections.OrderedDict"}, "not a SonoVision dataset adapter"),
+        ({"_target_": "sonovision.data.datasets.nowhere.Missing"}, "cannot be imported here"),
+        ({"_target_": "sonovision.data.datasets.base.SweepCase"}, "not a SonoVision dataset adapter"),
         ({**DATA, "phantom": {"_target_": "collections.OrderedDict"}}, "nested _target_"),
     ],
 )
@@ -170,3 +172,9 @@ def test_references_build_only_dataset_adapters(runs, tmp_path, data, message):
 def test_moving_the_data_root_needs_a_recorded_one(runs):
     with pytest.raises(ValueError, match=r"paths\.data_root"):
         load_references(load_viewer_run(runs["idw"], SUBJECT), data_root="/elsewhere")
+
+
+def test_a_run_opened_as_the_current_directory_keeps_its_name(runs, monkeypatch):
+    monkeypatch.chdir(runs["idw"])
+    assert load_viewer_run(".", SUBJECT).label == "idw"
+    assert [record.label for record in load_records([(".", None)])] == ["idw"]

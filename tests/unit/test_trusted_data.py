@@ -121,7 +121,7 @@ def test_viewer_references_follow_runs_made_on_another_machine(trusted_root, tmp
 
     from sonovision.viz.scene import load_references
 
-    elsewhere = "/home/ubuntu/capstone/data"  # the machine the run was made on
+    elsewhere = "/nonexistent-machine/capstone/data"  # the machine the run was made on
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     data = {

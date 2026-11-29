@@ -113,9 +113,12 @@ def compare_labels(
     predicted = prediction.array > 0
     errors = segmentation_errors(predicted.astype(np.int16), target)
     expert = target > 0
-    overlap = float(np.count_nonzero(predicted & expert & support))
-    total = float(np.count_nonzero(predicted & support) + np.count_nonzero(expert))
     outside = outside_grid_voxels(reference, prediction.grid) if outside_voxels is None else int(outside_voxels)
+    outside_mm3 = outside * float(np.prod(reference.grid.spacing_xyz))
+    # Expert tissue the grid cannot reach is missed in the scored Dice too: count it, in display voxels.
+    unreachable = outside_mm3 / float(np.prod(prediction.grid.spacing_xyz))
+    overlap = float(np.count_nonzero(predicted & expert & support))
+    total = float(np.count_nonzero(predicted & support) + np.count_nonzero(expert)) + unreachable
     return LabelComparison(
         errors=errors,
         predicted=predicted,
@@ -123,7 +126,7 @@ def compare_labels(
         support=support,
         dice=None if total == 0 else 2.0 * overlap / total,
         outside_grid_reference_voxels=outside,
-        outside_grid_reference_mm3=outside * float(np.prod(reference.grid.spacing_xyz)),
+        outside_grid_reference_mm3=outside_mm3,
     )
 
 
@@ -152,13 +155,20 @@ def frame_grid(pose: np.ndarray, shape_hw: tuple[int, int], spacing_rc: tuple[fl
     """A one-slice lattice whose voxel centres are a frame's pixel centres in world mm.
 
     Index ``(i, j, 0)`` is pixel ``(row j, col i)``; drawing a frame through this grid (with
-    ``Volume(image[None], frame_grid(...))``) places it exactly where the pose says, without
-    texture coordinates.
+    ``Volume(image[None], frame_grid(...))``) places it where the pose says, without texture
+    coordinates. Sweeps admit poses that are rigid only to a tolerance (``Sweep.rigid_atol``, up to
+    0.01 for the UltraNeRF ``l2`` sweep), while a grid needs orthonormal axes: the rotation is
+    replaced by its nearest rotation (polar decomposition), which moves pixels by at most that
+    tolerance times their distance from the frame origin. Display only.
     """
     h, w = shape_hw
     sr, sc = spacing_rc
     pose = np.asarray(pose, dtype=np.float64)
-    return VolumeGrid((1, h, w), (sc, sr, 1.0), tuple(pose[:3, 3]), pose[:3, :3])
+    u, _, vt = np.linalg.svd(pose[:3, :3])
+    rotation = u @ vt
+    if np.linalg.det(rotation) < 0:  # a reflection is not a pose; keep the frame's handedness
+        rotation = u @ np.diag([1.0, 1.0, -1.0]) @ vt
+    return VolumeGrid((1, h, w), (sc, sr, 1.0), tuple(pose[:3, 3]), rotation)
 
 
 def predicted_outline(

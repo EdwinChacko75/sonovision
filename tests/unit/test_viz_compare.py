@@ -58,7 +58,8 @@ def test_label_errors_use_the_foreground_union_and_count_unshowable_expert_voxel
     assert not (comparison.errors == 3).any()
     assert comparison.false_positive.sum() == 16 and comparison.false_negative.sum() == 16
     assert comparison.false_positive[1:5, 2:6, 6].all() and comparison.false_negative[1:5, 2:6, 2].all()
-    assert comparison.dice == pytest.approx(2 * 48 / (64 + 64))
+    # 48 shared voxels; 64 predicted, 64 expert on the grid, plus 8 expert voxels the grid cannot reach.
+    assert comparison.dice == pytest.approx(2 * 48 / (64 + 64 + 8))
     assert comparison.outside_grid_reference_voxels == 8 == outside_grid_voxels(reference, display)
     assert comparison.outside_grid_reference_mm3 == pytest.approx(8.0)
     on_grid, support = reference_labels_on_grid(reference, display)
@@ -84,7 +85,10 @@ def test_voxels_without_reference_support_are_marked_not_scored():
     comparison = compare_labels(predicted, reference)
     assert (comparison.errors[..., :5] == OUTSIDE_REFERENCE).all()
     assert not (comparison.errors[..., 5:] == FALSE_POSITIVE).any()
-    assert comparison.dice == 1.0 and FALSE_NEGATIVE == 2
+    # Inside the overlap the prediction is exact; the expert's 240 voxels beyond the grid are missed,
+    # as they are in the scored Dice.
+    assert comparison.outside_grid_reference_voxels == 240
+    assert comparison.dice == pytest.approx(2 * 240 / (240 + 240 + 240)) and FALSE_NEGATIVE == 2
 
 
 def test_frame_grid_places_pixels_where_the_pose_says():
@@ -136,3 +140,16 @@ def test_images_colour_outline_and_encode():
     assert url.startswith("data:image/png;base64,")
     decoded = iio.imread(base64.b64decode(url.split(",", 1)[1]), extension=".png")
     assert decoded.shape == (6, 8, 3) and decoded[0, 0].tolist() == [0, 255, 0]
+
+
+def test_frames_with_nearly_rigid_poses_are_placed_within_their_tolerance():
+    pose = make_pose(rotation_matrix("z", 0.3), (5.0, -2.0, 7.0))
+    pose[:3, :3] *= 1.004  # rigid only to ~0.01, as the UltraNeRF l2 sweep is admitted
+    shape, spacing = (5, 7), (0.6, 0.8)
+    grid = frame_grid(pose, shape, spacing)
+    assert np.allclose(grid.direction.T @ grid.direction, np.eye(3))
+    rows, cols = np.meshgrid(np.arange(5), np.arange(7), indexing="ij")
+    ijk = np.stack([cols, rows, np.zeros_like(rows)], axis=-1).reshape(-1, 3)
+    expected = frame_pixel_centers_world(pose, shape, spacing).reshape(-1, 3)
+    reach = np.linalg.norm(expected - pose[:3, 3], axis=1).max()
+    assert np.abs(grid.index_to_world(ijk) - expected).max() <= 0.01 * reach

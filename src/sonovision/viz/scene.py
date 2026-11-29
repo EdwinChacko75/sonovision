@@ -36,6 +36,8 @@ SCORED_SOURCE_TEXT: dict[str, str] = {
     "unscored_volume_reslice": "volume reslice, NOT the scored render (run saved no renders)",
 }
 FRAME_SCORE_KEYS = ("psnr", "ssim", "organ_dice")
+#: Reference adapters are imported only from here: run folders travel between machines and people.
+ADAPTER_MODULE_PREFIX = "sonovision.data.datasets."
 
 
 @dataclass
@@ -177,7 +179,7 @@ def load_viewer_run(run_dir: str | Path, subject: str, label: str | None = None)
         if mask.grid.same_geometry(volume.grid):
             coverage = mask.array > 0.5  # saved as a float volume
     return ViewerRun(
-        label=label or run_dir.name,
+        label=label or run_dir.resolve().name,
         directory=run_dir,
         subject=subject,
         volume=volume,
@@ -238,7 +240,7 @@ def load_runs(specs: Sequence[tuple[str | Path, str | None]], subject: str) -> l
 
 def load_records(specs: Sequence[tuple[str | Path, str | None]]) -> list[RunRecord]:
     """Per-subject metric reports of every run, for cohort tables (no volumes are read)."""
-    records = [load_run(path, label) for path, label in specs]
+    records = [load_run(path, label or Path(path).resolve().name) for path, label in specs]
     _unique_labels([record.label for record in records])
     return records
 
@@ -304,7 +306,13 @@ def load_references(run: ViewerRun, data_root: str | Path | None = None) -> Refe
         raise ValueError(f"{config_path} has no data adapter")
     data = OmegaConf.to_container(cfg.data, resolve=True)
     assert isinstance(data, dict)
-    target = get_class(str(data["_target_"]))
+    target_path = str(data["_target_"])
+    if not target_path.startswith(ADAPTER_MODULE_PREFIX):
+        raise ValueError(f"{config_path}: data._target_ {target_path!r} is not a SonoVision dataset adapter")
+    try:
+        target = get_class(target_path)  # imports only modules under sonovision.data.datasets
+    except (ImportError, AttributeError, ValueError) as exc:
+        raise ValueError(f"{config_path}: dataset adapter {target_path!r} cannot be imported here: {exc}") from exc
     if not (isinstance(target, type) and issubclass(target, SweepDataset)):
         raise ValueError(f"{config_path}: data._target_ {data['_target_']!r} is not a SonoVision dataset adapter")
     if _nested_targets(data):
