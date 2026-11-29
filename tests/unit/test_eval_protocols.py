@@ -156,7 +156,8 @@ def test_summary_mixes_subjects_with_and_without_withheld_frames_and_omits_per_f
     assert (psnr["unit"], psnr["defined_count"], psnr["undefined_count"], psnr["missing_count"]) == ("dB", 1, 1, 0)
     assert summary["fitting_psnr"]["defined_count"] == 1 and summary["fitting_psnr"]["missing_count"] == 1
     # Per-frame scores of both roles stay in each subject's metrics.json.
-    assert sum(m.name.startswith("fitting/") for m in scored) == 2 * len(fit)
+    # psnr, ssim and organ_psnr (the frames carry masks)
+    assert sum(m.name.startswith("fitting/") for m in scored) == 3 * len(fit)
     assert not [name for name in summary if name.startswith(("withheld/", "fitting/"))]
 
 

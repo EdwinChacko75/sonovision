@@ -241,3 +241,62 @@ def test_run_case_without_cache_records_nothing(tmp_path):
     result = run_case(_case(), _reconstructor(), _segmenter(), tmp_path, withheld_fraction=0.25, seed=0)
     assert result.report.metadata["reconstruction_cache"] is None
     assert result.report.get("reconstruction_cache_hit").value == 0
+
+
+def test_every_method_is_scored_on_the_same_footprint(tmp_path, tiny_case):
+    """Audit F-03/F-11: the 3D common support and the inside/beyond split do not depend on the method."""
+    from sonovision.recon.idw import IDWReconstructor
+
+    case = SweepCase(tiny_case.sweep, tiny_case.label_volume, tiny_case.intensity_volume)
+    spacing = {"grid_spacing_xyz": (1.6, 1.6, 1.6)}
+    compounding = run_case(
+        case, CompoundingReconstructor(method="distance_weighted", **spacing), None, tmp_path / "c", seed=7
+    )
+    idw = run_case(case, IDWReconstructor(**spacing), None, tmp_path / "i", seed=7)
+    for name in ("common_support_fraction", "withheld_inside_count", "withheld_beyond_count"):
+        assert compounding.report.get(name).value == idw.report.get(name).value, name
+    withheld = len(compounding.report.metadata["withheld_frame_ids"])
+    counts = (
+        compounding.report.get("withheld_inside_count").value + compounding.report.get("withheld_beyond_count").value
+    )
+    assert counts == withheld
+    # For the baseline itself the common support is its own observed footprint.
+    for key in ("psnr", "ssim"):
+        assert compounding.report.get(f"reference_common/{key}").value == pytest.approx(
+            compounding.report.get(f"reference_observed/{key}").value
+        )
+        assert idw.report.get(f"reference_unobserved/{key}") is not None
+    assert compounding.report.get("withheld_organ_psnr").unit == "dB"
+
+
+def test_common_support_never_reads_the_reference(tmp_path, tiny_case):
+    reference = tiny_case.intensity_volume
+    changed = Volume(np.clip(reference.array * 0.3 + 0.2, 0, 1).astype(np.float32), reference.grid)
+    spacing = {"grid_spacing_xyz": (1.6, 1.6, 1.6)}
+    runs = [
+        run_case(
+            SweepCase(tiny_case.sweep, tiny_case.label_volume, volume),
+            CompoundingReconstructor(**spacing),
+            None,
+            tmp_path / name,
+            seed=7,
+        )
+        for name, volume in (("a", reference), ("b", changed))
+    ]
+    assert runs[0].report.get("common_support_fraction").value == runs[1].report.get("common_support_fraction").value
+    assert runs[0].report.get("reference_common/psnr").value != runs[1].report.get("reference_common/psnr").value
+
+
+def test_common_support_can_be_switched_off(tmp_path, tiny_case):
+    case = SweepCase(tiny_case.sweep, tiny_case.label_volume, tiny_case.intensity_volume)
+    result = run_case(
+        case,
+        CompoundingReconstructor(grid_spacing_xyz=(1.6, 1.6, 1.6)),
+        None,
+        tmp_path / "off",
+        seed=7,
+        evaluation={"reconstruction": {"common_support": False}},
+    )
+    names = {m.name for m in result.report.metrics}
+    assert "common_support_fraction" not in names and not any(n.startswith("reference_common/") for n in names)
+    assert "withheld_inside_psnr" not in names

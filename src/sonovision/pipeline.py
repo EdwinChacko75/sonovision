@@ -24,6 +24,13 @@ from sonovision.eval.protocols import (
     split_withheld,
 )
 from sonovision.eval.report import aggregate_reports as aggregate_metrics
+from sonovision.eval.support import (
+    INSIDE_FRACTION,
+    SUPPORT_KERNEL_MM,
+    frame_support_fractions,
+    observed_support,
+    reusable_support,
+)
 from sonovision.eval.types import MetricReport, MetricValue
 from sonovision.geometry.resample import resample_reference, resample_volume
 from sonovision.recon.base import ReconstructionResult, Reconstructor
@@ -172,6 +179,15 @@ def run_case(
         report.add(
             MetricValue("idw_filled_coverage", float(np.asarray(extrapolated, dtype=bool).mean()), category="coverage")
         )
+    # One observation footprint for every method (audit F-03/F-11): the voxels the locked compounding
+    # baseline observes from these fitting frames. Built from the modelling sweep only, never a reference.
+    common: np.ndarray | None = None
+    if images_enabled and bool(reconstruction_options.get("common_support", True)):
+        kernel_mm = float(reconstruction_options.get("support_kernel_mm", SUPPORT_KERNEL_MM))
+        common = reusable_support(reconstructor, reconstruction, kernel_mm)
+        if common is None:
+            common = observed_support(model_sweep, grid, kernel_mm, cache=cache)
+        report.add(MetricValue("common_support_fraction", float(common.mean()), category="coverage"))
     report.extend(
         evaluate_withheld(
             reconstruction,
@@ -180,6 +196,10 @@ def run_case(
             window_size=ssim_window,
             image_metrics=images_enabled,
             mask_metrics=consistency_enabled,
+            support_fractions=None
+            if common is None
+            else (np.empty(0) if withheld is None else frame_support_fractions(withheld, common, grid)),
+            inside_fraction=float(reconstruction_options.get("inside_fraction", INSIDE_FRACTION)),
         )
     )
     withheld_rendered = (
@@ -227,6 +247,21 @@ def run_case(
                     window_size=ssim_window,
                 )
             )
+        if common is not None:
+            # The same voxels for every method, and the rest of the reference reported apart (extrapolation).
+            for prefix, region in (
+                ("reference_common/", support & common),
+                ("reference_unobserved/", support & ~common),
+            ):
+                report.extend(
+                    image_similarity(
+                        reconstruction.volume.array,
+                        reference.array,
+                        mask=region,
+                        prefix=prefix,
+                        window_size=ssim_window,
+                    )
+                )
         report.metadata["intensity_reference"] = (
             "synthetic view-independent echogenicity (input frames include degradations)"
             if report.metadata["synthetic"]
