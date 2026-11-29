@@ -192,3 +192,24 @@ def test_dataset_citations_come_from_each_runs_dataset_record(tmp_path):
     (tmp_path / "e").mkdir()
     (tmp_path / "e" / "dataset.json").write_text("not json")
     assert dataset_citations([tmp_path / n for n in "abcde"]) == ["Paper A", "Paper C"]
+
+
+def test_frames_route_runs_open_beside_volume_runs(runs, tmp_path):
+    from sonovision.recon.compounding import CompoundingReconstructor
+    from sonovision.seg.frames import IntensityFrameSegmenter
+    from sonovision.seg.fusion import FrameRouteSegmenter
+
+    frames = make_viewer_run(
+        tmp_path,
+        "frames",
+        CompoundingReconstructor(grid_spacing_xyz=(1.6, 1.6, 1.6), kernel_radius_mm=2.4),
+        segmenter=FrameRouteSegmenter(IntensityFrameSegmenter()),
+    )
+    run = load_viewer_run(frames, SUBJECT)
+    assert run.segmentation_route == "frames"
+    assert run.segmenter == "frame_intensity+compounding_fusion"
+    assert run.segmentation is not None and run.segmentation.grid.same_geometry(run.volume.grid)
+    assert (frames / SUBJECT / "foreground_probability.nii.gz").is_file()
+    volume_route = load_viewer_run(runs["compounding"], SUBJECT)
+    assert volume_route.segmentation_route == "volume"
+    check_comparable([volume_route, run])  # same subject and withheld frames: one review session

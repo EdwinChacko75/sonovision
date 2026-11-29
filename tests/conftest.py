@@ -98,8 +98,12 @@ def fake_aws_installer():
     return install_fake_aws
 
 
-def make_viewer_run(root: Path, name: str, reconstructor, seed: int = 0) -> Path:
-    """A finished run directory (pipeline outputs + resolved config) of the viewer test subject."""
+def make_viewer_run(root: Path, name: str, reconstructor, seed: int = 0, segmenter=None) -> Path:
+    """A finished run directory (pipeline outputs + resolved config) of the viewer test subject.
+
+    ``segmenter`` defaults to the threshold baseline (volume route); pass a ``SweepSegmenter`` for the
+    frames route.
+    """
     from hydra.utils import instantiate
     from omegaconf import OmegaConf
 
@@ -111,7 +115,7 @@ def make_viewer_run(root: Path, name: str, reconstructor, seed: int = 0) -> Path
     run_case(
         case,
         reconstructor,
-        ThresholdSegmenter(min_component_voxels=20),
+        ThresholdSegmenter(min_component_voxels=20) if segmenter is None else segmenter,
         run / VIEWER_SUBJECT,
         withheld_fraction=0.25,
         seed=seed,

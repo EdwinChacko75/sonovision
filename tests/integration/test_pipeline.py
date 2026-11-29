@@ -14,6 +14,8 @@ from sonovision.geometry.transforms import grid_from_sweep, rotation_matrix
 from sonovision.pipeline import run_case
 from sonovision.recon.cache import ReconstructionCache
 from sonovision.recon.compounding import CompoundingReconstructor
+from sonovision.seg.frames import IntensityFrameSegmenter
+from sonovision.seg.fusion import FrameRouteSegmenter
 from sonovision.seg.threshold import ThresholdSegmenter
 
 
@@ -316,3 +318,101 @@ def test_methods_on_different_grids_share_the_baseline_footprint(tmp_path, tiny_
     assert (
         abs(fine.report.get("common_support_fraction").value - coarse.report.get("common_support_fraction").value) < 0.1
     )
+
+
+class SpyFrames(IntensityFrameSegmenter):
+    """Records every sweep the frames route hands to the 2D segmenter."""
+
+    def __init__(self):
+        super().__init__()
+        self.seen = []
+
+    def predict_frames(self, sweep):
+        self.seen.append(sweep)
+        return super().predict_frames(sweep)
+
+
+def _frames_route(spy=None):
+    return FrameRouteSegmenter(
+        spy or SpyFrames(), fusion=CompoundingReconstructor(method="nearest", grid_margin_mm=1, hole_fill_passes=0)
+    )
+
+
+def test_frames_route_sees_only_fitting_images(tmp_path):
+    case = _case()
+    spy = SpyFrames()
+    recon = _reconstructor()
+    result = run_case(case, recon, _frames_route(spy), tmp_path, withheld_fraction=0.25, seed=0)
+    expected_fit, expected_held = split_withheld(case.sweep, 0.25, seed=0)
+    fused, scored = spy.seen  # fusion first; then the withheld frames, for scoring only
+    assert fused.frame_ids == expected_fit.frame_ids == result.report.metadata["fitting_frame_ids"]
+    assert fused is recon.fit_input  # the very object the reconstructor saw
+    for sweep in (fused, scored):
+        assert sweep.masks is None and sweep.labels is None
+        assert "config" not in sweep.metadata
+    assert scored.frame_ids == expected_held.frame_ids
+    route = result.report.metadata["frame_segmentation"]
+    assert route["n_frames_segmented"] == len(expected_fit)
+    assert route["frame_inputs"] == "fitting frames, images only"
+    assert result.report.metadata["segmentation_route"] == "frames"
+    assert result.segmentation.labels.grid.same_geometry(result.reconstruction.volume.grid)
+
+
+def test_frames_route_labels_ignore_reference_and_mask_changes(tmp_path):
+    case = _case()
+    original = run_case(case, _reconstructor(), _frames_route(), tmp_path / "a", withheld_fraction=0.25, seed=0)
+    altered_grid = VolumeGrid((7, 8, 9), (2, 3, 4), (50, -200, 300), rotation_matrix("x", 0.6))
+    altered = replace(
+        case,
+        sweep=replace(case.sweep, masks=1 - case.sweep.masks),
+        reference_label_volume=Volume(np.ones(altered_grid.shape_zyx, np.uint8), altered_grid, "label", {1: "organ"}),
+        reference_intensity_volume=Volume(np.zeros(altered_grid.shape_zyx, np.float32), altered_grid),
+    )
+    changed = run_case(altered, _reconstructor(), _frames_route(), tmp_path / "b", withheld_fraction=0.25, seed=0)
+    assert np.array_equal(
+        load_volume(tmp_path / "a" / "segmentation.nii.gz").array,
+        load_volume(tmp_path / "b" / "segmentation.nii.gz").array,
+    )
+    np.testing.assert_array_equal(
+        original.segmentation.extras["foreground_probability"], changed.segmentation.extras["foreground_probability"]
+    )
+
+
+def test_frames_route_end_to_end_artifacts_and_metrics(tmp_path, tiny_case):
+    case = SweepCase(tiny_case.sweep, tiny_case.label_volume, tiny_case.intensity_volume)
+    recon = CompoundingReconstructor(grid_spacing_xyz=(1.6, 1.6, 1.6), kernel_radius_mm=2.4)
+    route = FrameRouteSegmenter(IntensityFrameSegmenter(), fusion=CompoundingReconstructor(grid_spacing_xyz=(3.0,) * 3))
+    cache = ReconstructionCache(tmp_path / "cache")
+    result = run_case(case, recon, route, tmp_path / "run", seed=7, withheld_fraction=0.2, cache=cache)
+    run = tmp_path / "run"
+    segmentation = load_volume(run / "segmentation.nii.gz")
+    assert segmentation.grid.same_geometry(result.reconstruction.volume.grid)  # the run grid, not the fusion's own
+    for key in ("foreground_probability", "label_coverage_mask"):
+        artifact = load_volume(run / f"{key}.nii.gz")
+        assert artifact.grid.same_geometry(segmentation.grid)
+    metadata = _strict_json(run / "metadata.json")
+    assert metadata["segmentation_route"] == "frames"
+    assert metadata["segmentation"]["method"]["name"] == "frame_intensity+compounding_fusion"
+    assert metadata["frame_segmentation"]["fusion_cache"]["hit"] is False
+    report = result.report
+    for name in (
+        "whole_organ_dice",
+        "false_positive_volume_ml",
+        "label_support_reference_fraction",
+        "frame_segmentation/withheld_dice_pooled",
+    ):
+        assert report.get(name).defined, name
+    assert report.get("frame_segmentation/withheld_frames_scored").value + report.get(
+        "frame_segmentation/withheld_frames_empty"
+    ).value == len(load_sweep(run / "withheld.npz"))
+    again = run_case(case, recon, route, tmp_path / "again", seed=7, withheld_fraction=0.2, cache=cache)
+    assert again.report.metadata["frame_segmentation"]["fusion_cache"]["hit"] is True
+    assert again.report.get("whole_organ_dice").value == report.get("whole_organ_dice").value
+
+
+def test_volume_route_records_its_route_and_saves_no_frame_artifacts(tmp_path):
+    result = run_case(_case(), _reconstructor(), _segmenter(), tmp_path, withheld_fraction=0.25, seed=0)
+    assert result.report.metadata["segmentation_route"] == "volume"
+    assert result.report.metadata["frame_segmentation"] is None
+    assert not (tmp_path / "label_coverage_mask.nii.gz").exists()
+    assert result.report.get("frame_segmentation/withheld_dice") is None

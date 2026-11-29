@@ -35,6 +35,12 @@ class DynUNetSegmenter(Segmenter):
     argmax, the step MedSAM2 and the threshold baseline already apply, so every segmenter is
     scored after the same post-processing. Turn it off when the reference holds several separate
     structures (the UltraBones merged bone model).
+
+    ``foreground_threshold`` (binary models only) labels voxels whose softmax foreground probability
+    exceeds it instead of taking the argmax; ``None`` keeps the argmax, and 0.5 agrees with it except
+    at exact ties. A validation-tuned value is passed explicitly, never chosen on the test split.
+    ``save_probability`` returns that probability as ``extras["foreground_probability"]`` so a run
+    can be rescored at other thresholds without inference.
     """
 
     info = SegmentationModule.info
@@ -45,6 +51,8 @@ class DynUNetSegmenter(Segmenter):
         device: str = "cpu",
         model: Mapping[str, Any] | None = None,
         keep_largest_component: bool = True,
+        foreground_threshold: float | None = None,
+        save_probability: bool = False,
     ) -> None:
         if checkpoint_path is None:
             raise ValueError("DynUNet inference requires checkpoint_path; train the adapted baseline first")
@@ -64,12 +72,27 @@ class DynUNetSegmenter(Segmenter):
         self.class_names = dict(self.module.class_names)
         self.checkpoint_path = str(path.resolve())
         self.keep_largest_component = bool(keep_largest_component)
+        if (foreground_threshold is not None or save_probability) and self.module.num_classes != 2:
+            raise ValueError("foreground_threshold and save_probability need a binary (num_classes=2) model")
+        if foreground_threshold is not None and not (
+            np.isfinite(foreground_threshold) and 0 < foreground_threshold < 1
+        ):
+            raise ValueError("foreground_threshold must be in (0, 1) or null")
+        self.foreground_threshold = None if foreground_threshold is None else float(foreground_threshold)
+        self.save_probability = bool(save_probability)
 
     def _segment(self, volume: Volume, prompts: list[BoxPrompt]) -> SegmentationResult:
         # Keep source/output volumes on CPU; only inference windows move to the model device.
         image = torch.from_numpy(volume.array.copy()).float()[None, None]
         logits = self.module.infer_logits(image)
-        array = logits.argmax(dim=1)[0].cpu().numpy().astype(np.uint8)
+        probability = None
+        if self.foreground_threshold is not None or self.save_probability:
+            probability = torch.softmax(logits, dim=1)[0, 1].cpu().numpy().astype(np.float32)
+        if self.foreground_threshold is None:
+            array = logits.argmax(dim=1)[0].cpu().numpy().astype(np.uint8)
+        else:
+            assert probability is not None
+            array = (probability > self.foreground_threshold).astype(np.uint8)
         if self.keep_largest_component:
             array = keep_largest_foreground(array)
         return SegmentationResult(
@@ -83,6 +106,7 @@ class DynUNetSegmenter(Segmenter):
                     "checkpoint": self.checkpoint_path,
                     "checkpoint_sha256": self.checkpoint_sha256,
                     "keep_largest_component": self.keep_largest_component,
+                    "foreground_threshold": self.foreground_threshold,
                 },
             ),
             method=self.info,
@@ -93,6 +117,8 @@ class DynUNetSegmenter(Segmenter):
                 "checkpoint_sha256": self.checkpoint_sha256,
                 "inference": "sliding_window",
                 "keep_largest_component": self.keep_largest_component,
+                "foreground_threshold": self.foreground_threshold,
                 "prompts_used": False,
+                **({} if probability is None or not self.save_probability else {"foreground_probability": probability}),
             },
         )

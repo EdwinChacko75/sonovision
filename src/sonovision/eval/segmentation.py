@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+import numpy as np
+
 from sonovision.data.types import Volume
 from sonovision.eval.metrics import dice, label_error_metrics, per_class_dice, surface_distances
 from sonovision.eval.types import MetricValue
@@ -50,3 +52,47 @@ def score_labels(
     if settings.get("label_errors", True):
         metrics.extend(label_error_metrics(organ, reference_organ, reference.grid))
     return metrics
+
+
+def frame_dice_metrics(predicted: np.ndarray, masks: np.ndarray, prefix: str) -> list[MetricValue]:
+    """2D whole-organ Dice of per-frame predicted masks against frame masks ``[N, H, W]``.
+
+    ``<prefix>_dice`` is the mean over frames where either mask has foreground (frames empty in both are
+    excluded and counted in ``<prefix>_frames_empty``); ``<prefix>_dice_pooled`` pools every pixel.
+    """
+    pred, ref = np.asarray(predicted).astype(bool), np.asarray(masks) > 0
+    if pred.shape != ref.shape or pred.ndim != 3:
+        raise ValueError("frame predictions and masks must both be [N, H, W] with matching shapes")
+    category = "segmentation_accuracy"
+    scores = [
+        2.0 * np.count_nonzero(p & r) / (np.count_nonzero(p) + np.count_nonzero(r))
+        for p, r in zip(pred, ref, strict=True)
+        if p.any() or r.any()
+    ]
+    empty = len(pred) - len(scores)
+    mean = (
+        MetricValue(f"{prefix}_dice", float(np.mean(scores)), category=category)
+        if scores
+        else MetricValue.undefined(f"{prefix}_dice", "no frame has foreground in either mask", category=category)
+    )
+    pooled = dice(pred, ref, f"{prefix}_dice_pooled")
+    return [
+        mean,
+        pooled,
+        MetricValue(f"{prefix}_frames_scored", float(len(scores)), category=category),
+        MetricValue(f"{prefix}_frames_empty", float(empty), category=category),
+    ]
+
+
+def reference_fraction_inside(support: Volume, reference: Volume) -> MetricValue:
+    """Share of reference foreground (on the reference lattice) inside a predicted label support.
+
+    Separates organ the prediction could never label (unobserved) from organ it observed and missed.
+    """
+    inside = resample_volume(support, reference.grid).array > 0
+    organ = reference.array > 0
+    if not organ.any():
+        return MetricValue.undefined(
+            "label_support_reference_fraction", "reference foreground is empty", category="coverage"
+        )
+    return MetricValue("label_support_reference_fraction", float(inside[organ].mean()), category="coverage")

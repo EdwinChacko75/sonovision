@@ -181,3 +181,34 @@ def _resampled(labels, grid):
     from sonovision.geometry.resample import resample_volume
 
     return resample_volume(labels, grid).array > 0
+
+
+def test_frame_dice_excludes_and_counts_frames_empty_in_both():
+    from sonovision.eval.segmentation import frame_dice_metrics
+
+    masks = np.zeros((3, 4, 4), np.uint8)
+    masks[0, :2] = 1  # 8 pixels
+    masks[1, 0, 0] = 1
+    predicted = np.zeros_like(masks, dtype=bool)
+    predicted[0, :1] = True  # 4 of 8: Dice 2*4/12
+    values = {m.name: m.value for m in frame_dice_metrics(predicted, masks, "f")}
+    assert values["f_dice"] == pytest.approx(np.mean([8 / 12, 0.0]))  # frame 2 is empty in both
+    assert values["f_dice_pooled"] == pytest.approx(2 * 4 / (4 + 9))
+    assert values["f_frames_scored"] == 2 and values["f_frames_empty"] == 1
+    empty = {m.name: m for m in frame_dice_metrics(np.zeros_like(predicted), np.zeros_like(masks), "f")}
+    assert not empty["f_dice"].defined and not empty["f_dice_pooled"].defined
+    with pytest.raises(ValueError):
+        frame_dice_metrics(predicted[0], masks[0], "f")
+
+
+def test_label_support_fraction_is_measured_on_the_reference_lattice():
+    from sonovision.eval.segmentation import reference_fraction_inside
+
+    grid = VolumeGrid((4, 4, 4), (1.0, 1.0, 1.0))
+    reference = np.zeros(grid.shape_zyx, np.uint8)
+    reference[:, 1:3, 1:3] = 1  # 16 voxels, 4 per slice
+    support = np.zeros(grid.shape_zyx, np.uint8)
+    support[:3] = 1  # three of four slices observed
+    value = reference_fraction_inside(Volume(support, grid, "label"), Volume(reference, grid, "label"))
+    assert value.name == "label_support_reference_fraction" and value.value == pytest.approx(0.75)
+    assert not reference_fraction_inside(Volume(support, grid, "label"), Volume(0 * reference, grid, "label")).defined
