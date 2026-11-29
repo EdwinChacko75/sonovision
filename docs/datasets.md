@@ -319,6 +319,17 @@ surfaces are not guaranteed watertight. PNG is the visible educational scene. Ke
 metadata with meshes when sharing artifacts. These display surfaces are separate from the boundary
 voxel-centre surfaces used by quantitative metrics.
 
+Viewers read finished runs through `viz/scene.py`, never by refitting. The reconstructed plane shown
+for a withheld pose is `withheld_rendered.npz` when the run saved it (the planes that were scored),
+a reslice of the volume for volume-rendered methods (identical to what was scored), and otherwise a
+volume reslice labelled as *not* the scored render: for model-rendered methods the two differ, and
+for Ultra-NeRF the volume is only a display surrogate. Runs are shown side by side only when they
+withheld the same frames. References come from the run's own adapter (`<run>/config.yaml`) through
+`SweepDataset.reference_volumes`, which TRUSTED answers from its cache without reslicing a sweep, and
+must lie on the lattice recorded as `segmentation_evaluation_grid`. `viz/compare.py` puts them on
+the reconstruction grid for display; its overlays use the same foreground union as the scored Dice,
+but the scores shown beside them are always the stored ones.
+
 ## Real-data evidence and blockers
 
 The following is historical evidence from the November 8 handoff audit, not a new upstream or

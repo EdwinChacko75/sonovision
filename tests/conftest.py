@@ -13,6 +13,20 @@ import pytest
 
 from sonovision.data.synthetic import FrameSimConfig, PhantomConfig, SweepSpec, SyntheticCase, generate_synthetic_case
 
+#: One-subject synthetic dataset config shared by the viewer tests (runs, references and cohort).
+VIEWER_DATA = {
+    "_target_": "sonovision.data.datasets.synthetic.SyntheticSweepDataset",
+    "n_subjects": 1,
+    "base_seed": 1000,
+    "phantom": {"shape_zyx": [40, 48, 48], "spacing_xyz": [1.6, 1.6, 1.6], "organ_radii_mm": [26.0, 17.0, 20.0]},
+    "frames": {"shape_hw": [40, 48], "spacing_rc": [1.6, 1.6]},
+    "sweeps": [
+        {"kind": "linear", "n_frames": 12, "extent_mm": 48.0},
+        {"kind": "linear", "n_frames": 12, "extent_mm": 48.0, "azimuth_deg": 90.0},
+    ],
+}
+VIEWER_SUBJECT = "synthetic_001000"
+
 
 @pytest.fixture(scope="session")
 def tiny_phantom_cfg() -> PhantomConfig:
@@ -82,3 +96,40 @@ def install_fake_aws(bin_dir: Path) -> Path:
 @pytest.fixture
 def fake_aws_installer():
     return install_fake_aws
+
+
+def make_viewer_run(root: Path, name: str, reconstructor, seed: int = 0) -> Path:
+    """A finished run directory (pipeline outputs + resolved config) of the viewer test subject."""
+    from hydra.utils import instantiate
+    from omegaconf import OmegaConf
+
+    from sonovision.pipeline import run_case
+    from sonovision.seg.threshold import ThresholdSegmenter
+
+    case = instantiate(OmegaConf.create(VIEWER_DATA)).load(VIEWER_SUBJECT)
+    run = root / name
+    run_case(
+        case,
+        reconstructor,
+        ThresholdSegmenter(min_component_voxels=20),
+        run / VIEWER_SUBJECT,
+        withheld_fraction=0.25,
+        seed=seed,
+    )
+    OmegaConf.save(OmegaConf.create({"data": VIEWER_DATA}), run / "config.yaml")
+    return run
+
+
+@pytest.fixture(scope="session")
+def viewer_runs(tmp_path_factory) -> dict[str, Path]:
+    """A volume-rendered (compounding) and a model-rendered (IDW) run of the same subject and frames."""
+    from sonovision.recon.compounding import CompoundingReconstructor
+    from sonovision.recon.idw import IDWReconstructor
+
+    root = tmp_path_factory.mktemp("viewer_runs")
+    return {
+        "compounding": make_viewer_run(
+            root, "compounding", CompoundingReconstructor(grid_spacing_xyz=(1.6, 1.6, 1.6), kernel_radius_mm=2.4)
+        ),
+        "idw": make_viewer_run(root, "idw", IDWReconstructor(grid_spacing_xyz=(1.6, 1.6, 1.6))),
+    }

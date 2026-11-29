@@ -50,6 +50,8 @@ evaluation. It rejects real datasets; real evaluation references cannot be reuse
 | `pipeline.py` | Scientific orchestration and subject artifacts |
 | `cli/` | Hydra commands, selected subject splits and environment/config capture |
 | `viz/viewer.py` | Optional PyVista/VTK educational display and exports |
+| `viz/scene.py` | Finished run directories as viewer input: volumes, frames, the planes that were scored, stored scores, references through the run's own adapter |
+| `viz/compare.py` | Display-only comparisons on the reconstruction grid: reference intensity and support, foreground FP/FN, slices, frame placement, PNG panes |
 | `viz/diagnostics.py`, `training/diagnostics.py` | Optional static error reports, fixed validation-case overlays and learning curves |
 
 Concrete methods declare `MethodInfo` and `IntegrationStatus`. `ReconstructionResult` contains the
