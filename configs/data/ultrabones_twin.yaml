@@ -1,0 +1,20 @@
+# UltraBones records resliced from their own compounded volume (docs/realism.md): real anatomy, field of
+# view, pixel size, frame timing and per-frame labels, but every view of a point reads the same value, as in
+# a resliced dataset. Compare with data=ultrabones on the same records to separate image formation from
+# anatomy. CC BY 4.0 (Wu et al. 2025), as data=ultrabones.
+_target_: sonovision.data.datasets.ultrabones_twin.UltraBonesTwinDataset
+root: ${paths.raw_dir}/ultrabones100k/extracted
+specimens: null
+anatomies: null
+subjects: null
+poses: tracked               # poses the sweep carries: tracked (real tracker error) | optimized (exact)
+source_poses: optimized      # poses the volume is compounded at and frames are resampled at (the truth)
+volume_voxel_mm: 0.6         # twin volume voxel (TRUSTED's 0.6 mm)
+volume_kernel_mm: 0.9        # distance-weighted compounding radius: 1.5 voxels, little extra smoothing
+frame_labels: Labels
+downsample: 4
+frame_stride: 1
+reference: merged
+reference_voxel_mm: 0.5
+reference_margin_mm: 5.0
+cache_dir: ${paths.cache_dir}/ultrabones100k

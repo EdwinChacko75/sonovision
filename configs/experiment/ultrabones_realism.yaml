@@ -1,0 +1,22 @@
+# @package _global_
+# Real vs resliced on the same anatomy (docs/realism.md): the tier-1 TRUSTED protocol (compounding on its
+# default 1 mm grid, threshold segmenter, 10 % of frames withheld) on UltraBones fibula and tibia records
+# at TRUSTED's 0.6 mm pixel. Choose the frames with data=:
+#   sonovision-evaluate data=ultrabones      +experiment=ultrabones_realism                      # real, tracked
+#   sonovision-evaluate data=ultrabones      +experiment=ultrabones_realism data.poses=optimized  # real, refined
+#   sonovision-evaluate data=ultrabones_twin +experiment=ultrabones_realism                      # twin, tracked
+#   sonovision-evaluate data=ultrabones_twin +experiment=ultrabones_realism data.poses=optimized  # twin, exact
+defaults:
+  - override /recon: compounding
+  - override /seg: threshold
+
+experiment_name: ultrabones_realism
+split: all                   # evaluation only: every record of the chosen specimens
+withheld_fraction: 0.1
+data:
+  specimens: [specimen01, specimen02, specimen03, specimen04]
+  anatomies: [fibula, tibia]
+  downsample: 11             # 0.593 mm pixels, as the realism scorecard
+
+sync:
+  after_run: null
