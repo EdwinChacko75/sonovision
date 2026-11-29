@@ -12,6 +12,8 @@ downsample: 4                # block mean: 0.216 mm pixels, 237 x 202 frames
 frame_stride: 1
 reference: merged            # merged (CT_bone_model_merged.stl: every bone of the specimen, the main number) |
                              # anatomy (<anatomy>.stl: per-bone view; neighbouring bones count as background)
+                             # specimens 11 and 13 fail to load with merged (hole in the tibia mesh): see
+                             # "Known mesh defects" in docs/datasets.md
 reference_voxel_mm: 0.5      # solid voxelisation of the CT mesh on the sweep box + margin (background elsewhere)
 reference_margin_mm: 5.0
 cache_dir: ${paths.cache_dir}/ultrabones100k

@@ -236,14 +236,35 @@ bone predicted anywhere in the box is scored, including away from the mesh). `re
 default and the main number, voxelises the specimen's complete bone model, so every bone the sweep can
 see is in the reference. `reference: anatomy` is the per-bone view against the record's own bone only;
 a neighbouring bone inside the scanned box is background there, so predicting it correctly counts as a
-false positive. The merged models of specimens 11 and 13 are not watertight (a hole in the tibia mesh)
-and are refused, as are those two tibia meshes; their fibula and foot records load with
-`reference: anatomy`. Frames and voxelised meshes are
+false positive. Specimens 11 and 13 do not load with the default reference: see "Known mesh defects"
+below. Frames and voxelised meshes are
 cached as NPZ under `data/cache/ultrabones100k`, keyed by the content of their source files (the
 selected image and label PNGs and `tracking.csv`, or the STL), so corrected sources are never served
 stale. There is no intensity reference: these are the only
 measurements of the specimen, so `reference/ssim` is undefined by design and the frames can disagree
 between passes, which is exactly what the neural reconstructors are meant to model.
+
+### Known mesh defects (specimens 11 and 13)
+
+Four released meshes are not watertight: `tibia.stl` and `CT_bone_model_merged.stl` of specimens 11 and
+13. The tibia surface has a hole (about 45 x 38 x 21 mm near the proximal end in specimen 11, about
+6 x 1 x 3 mm in specimen 13; 162 and 14 boundary edges), and the merged model contains the same tibia. A
+mesh with a hole has no defined inside, so `voxelize_mesh` refuses it with
+`SweepValidationError: ... is not watertight`. Measured 2026-11-28 on the local extraction.
+
+What this means in practice:
+
+- With `reference: merged` (the default) all 19 records of specimens 11 and 13 fail to load, out of 135.
+  A run over every specimen stops at the first of them.
+- With `reference: anatomy` their 13 fibula and foot records load; the 6 tibia records fail in either mode.
+- The failure is always this error at load time. It never produces a score against a wrong reference.
+
+To run across specimens, leave these two out (`data.specimens=[specimen01,...]`) or use
+`data.reference=anatomy` for their fibula and foot records. The meshes are deliberately not repaired:
+capping specimen 13's hole would change almost nothing, but closing specimen 11's opening means deciding
+where the bone ends, which would bias scores there. If that check is ever relaxed or a repair is added,
+these 19 records are the ones whose references change; `tests/unit/test_ultrabones_data.py` asserts that
+an open mesh is refused.
 
 `+experiment=ultrabones_smoke` runs compounding on one fibula sweep (every 4th frame, 10 % withheld,
 0.5 mm grid) with bone Dice and surface distances against the mesh. First run (2026-11-27, specimen 1

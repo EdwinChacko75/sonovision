@@ -128,7 +128,13 @@ def voxelize_mesh(path: Path, pitch_mm: float) -> Volume:
     if not isinstance(mesh, trimesh.Trimesh):
         raise SweepValidationError(f"{path.name} did not load as a triangle mesh")
     if not mesh.is_watertight:
-        raise SweepValidationError(f"{path.name} is not watertight; cannot voxelise a solid reference")
+        # Known in the release: tibia.stl and CT_bone_model_merged.stl of specimens 11 and 13 have a hole in
+        # the tibia surface, so every record of those specimens stops here with reference="merged".
+        # See "Known mesh defects" under UltraBones100k in docs/datasets.md before repairing or bypassing this.
+        raise SweepValidationError(
+            f"{path} is not watertight; cannot voxelise a solid reference "
+            '(known for specimens 11 and 13: see "Known mesh defects" in docs/datasets.md)'
+        )
     if not mesh.is_winding_consistent:
         raise SweepValidationError(f"{path.name} has inconsistent face winding; cannot voxelise a solid reference")
     try:
