@@ -185,11 +185,16 @@ def smooth_noise(rng: np.random.Generator, n: int, sigma_samples: float, sd: flo
     pad = int(np.ceil(4 * sigma_samples)) + 1
     white = rng.standard_normal(n + 2 * pad)
     smooth = gaussian_filter1d(white, sigma_samples, mode="wrap")[pad : pad + n] if sigma_samples > 0 else white[:n]
-    # Normalise by the filter's theoretical gain, not the sample SD: short sequences keep their
-    # natural sample-to-sample variation instead of being forced to exactly ``sd``.
+    # Normalise by the filter's gain, not the sample SD: short sequences keep their natural
+    # sample-to-sample variation instead of being forced to exactly ``sd``. The gain is that of the
+    # discrete kernel actually applied (the continuous 1 / sqrt(2 sqrt(pi) sigma) is wrong below
+    # about one sample, where the kernel collapses to the identity).
     if sigma_samples > 0:
-        gain = 1.0 / np.sqrt(2.0 * np.sqrt(np.pi) * sigma_samples)
-        smooth = smooth / gain
+        radius = int(4.0 * sigma_samples + 0.5)  # gaussian_filter1d's default truncation
+        impulse = np.zeros(2 * radius + 1)
+        impulse[radius] = 1.0
+        kernel = gaussian_filter1d(impulse, sigma_samples, mode="constant")
+        smooth = smooth / np.sqrt(np.sum(kernel**2))
     return sd * smooth
 
 

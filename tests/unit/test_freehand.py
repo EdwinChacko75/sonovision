@@ -118,6 +118,12 @@ def test_beam_alignment_flips_about_the_centre_and_identity_for_legacy():
             freehand.beam_alignment(direction, centre)
 
 
+def test_smooth_noise_has_the_requested_sd_at_every_time_scale():
+    for sigma in (0.1, 0.3, 0.6, 1.0, 4.0, 20.0):
+        noise = freehand.smooth_noise(np.random.default_rng(3), 200_000, sigma, sd=2.0)
+        assert abs(noise.std() / 2.0 - 1.0) < 0.03, sigma
+
+
 def test_pose_error_magnitude_determinism_and_zero_spec():
     traj = _trajectory(0, n_passes=6)
     zero = PoseErrorSpec(0, 0, (0, 0, 0), 0, 1.0, (0, 0, 0), 0)
