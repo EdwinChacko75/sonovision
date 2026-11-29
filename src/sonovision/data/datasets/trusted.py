@@ -25,7 +25,7 @@ import hashlib
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 from omegaconf import OmegaConf
@@ -318,7 +318,8 @@ class TrustedFreehandDataset(TrustedKidneyDataset):
     ) -> None:
         super().__init__(
             root,
-            sweeps,
+            # _parse_sweeps is overridden below, so the base class builds FreehandSpecs, not SweepSpecs.
+            cast(Sequence[Any], sweeps),
             frame=frame,
             subjects=subjects,
             annotator=annotator,
