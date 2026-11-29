@@ -243,6 +243,12 @@ class TrustedKidneyDataset(SweepDataset):
             )
         return intensity, labels
 
+    def reference_volumes(self, subject_id: str) -> tuple[Volume, Volume]:
+        """The source volume and expert mask without reslicing a sweep (seconds from the cache, not minutes)."""
+        if subject_id not in self._subjects:
+            raise KeyError(subject_id)
+        return self._volumes(subject_id)
+
     def load(self, subject_id: str) -> SweepCase:
         if subject_id not in self._subjects:
             raise KeyError(subject_id)

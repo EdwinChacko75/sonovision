@@ -2,14 +2,14 @@
 PY ?= python
 PYTEST_ARGS ?= -q
 
-.PHONY: install install-cpu test test-fast test-gpu lint format typecheck ci synth clean aws-status aws-start aws-stop aws-ssh aws-upload-data aws-upload-cache aws-pull-data aws-pull-outputs sync-push sync-pull sync-push-cache sync-pull-cache sync-list
+.PHONY: install install-cpu test test-fast test-gpu lint format typecheck ci synth clean aws-status aws-start aws-stop aws-ssh aws-upload-data aws-upload-cache aws-pull-data aws-pull-outputs sync-push sync-pull sync-push-cache sync-pull-cache sync-list view
 
 install:            ## editable install with all extras (GPU torch from PyPI/cu wheels pre-installed)
 	$(PY) -m pip install -e ".[all]"
 
 install-cpu:        ## editable install with CPU-only torch (CI / laptops)
 	$(PY) -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-	$(PY) -m pip install -e ".[dev,viz,monai]"
+	$(PY) -m pip install -e ".[dev,viz,web,monai]"
 
 test:               ## full CPU test suite
 	$(PY) -m pytest $(PYTEST_ARGS)
@@ -35,6 +35,13 @@ ci: lint typecheck test-fast
 
 synth:              ## write a synthetic dataset manifest under the Hydra output directory
 	sonovision-synth
+
+# Browser viewer: make view MODE=review SUBJECT=263L RUNS="compounding=outputs/run-a implicitvol=outputs/run-b"
+#                 make view MODE=learn SUBJECT=263L RUNS=outputs/run-a
+MODE ?= review
+view:               ## serve the browser viewer for RUNS on this machine (prints the URL to open)
+	@test -n "$(RUNS)" || (echo "set RUNS to one or more run directories (LABEL=path allowed)"; exit 2)
+	sonovision-web $(MODE) $(RUNS) $(if $(SUBJECT),--subject $(SUBJECT),)
 
 # --- AWS: one persistent GPU instance, stopped when idle (see scripts/aws/instance.sh) ---
 aws-status:         ## our instance plus every other instance in the account

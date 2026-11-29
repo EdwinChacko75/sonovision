@@ -76,6 +76,16 @@ class SweepDataset(ABC):
     def load(self, subject_id: str) -> SweepCase:
         """Load one subject. Raises ``KeyError`` for unknown ids and ``SweepValidationError`` for bad data."""
 
+    def reference_volumes(self, subject_id: str) -> tuple[Volume | None, Volume | None]:
+        """Evaluation references ``(intensity, labels)`` of one subject, for display and analysis.
+
+        Never an input to reconstruction or segmentation (constraint C3). The default loads the
+        whole case; adapters whose sweep is expensive to build next to the references (e.g.
+        resliced from them) override this to skip the sweep.
+        """
+        case = self.load(subject_id)
+        return case.reference_intensity_volume, case.reference_label_volume
+
     def __len__(self) -> int:
         return len(self.subject_ids)
 

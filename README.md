@@ -129,6 +129,21 @@ frame with its reconstructed plane. Exports include VTI volumes, unsmoothed labe
 `synthetic_001001`. Red shows threshold foreground, not validated organ anatomy. The screenshot
 was reused from an existing run and compressed losslessly; all imagery comes from the synthetic pipeline.*
 
+### Browser viewer: review and learn
+
+`sonovision-web` serves finished runs to a browser tab, also on a headless GPU machine reached
+through VS Code: **review** compares methods against the reference (prediction vs expert surfaces,
+false positives and negatives, the withheld frames that were scored, stored scores, the cohort), and
+**learn** shows one reconstruction with its labelled structures and the 2D frames placed in 3D.
+
+```bash
+pip install -e ".[web]"
+sonovision-web review --subject 263L compounding=outputs/run-a implicitvol=outputs/run-b
+sonovision-web learn outputs/run-a --subject 263L
+```
+
+Open the printed URL with VS Code's **Simple Browser: Show**. See [docs/viewer.md](docs/viewer.md).
+
 ### Example quantitative output
 
 The same configuration was rerun for this README at revision `8734fe7`. One **synthetic** subject
