@@ -17,7 +17,9 @@ from skimage.io import imsave
 
 from sonovision.data.datasets import ultrabones as module
 from sonovision.data.datasets.base import subject_level_split
-from sonovision.data.types import SweepValidationError
+from sonovision.data.types import SweepValidationError, Volume, VolumeGrid
+from sonovision.eval.metrics import dice
+from sonovision.geometry.resample import resample_reference
 from sonovision.geometry.transforms import frame_pixel_centers_world
 from sonovision.pipeline import run_case
 from sonovision.recon.compounding import CompoundingReconstructor
@@ -25,6 +27,7 @@ from sonovision.recon.compounding import CompoundingReconstructor
 REPO = Path(__file__).resolve().parents[2]
 H, W = module.SOURCE_SHAPE_HW
 N_FRAMES = 12
+BONE_CENTRE = (-45.0, 70.0, 232.0)
 
 
 def authors_pixels_to_world(row: dict, cols: np.ndarray, rows: np.ndarray) -> np.ndarray:
@@ -54,7 +57,7 @@ def ultrabones_root(tmp_path_factory):
         ct = root / specimen / "CT_bone_segmentations"
         ct.mkdir(parents=True)
         box = trimesh.creation.box(extents=(20.0, 30.0, 60.0))
-        box.apply_translation([100.0, 50.0, 200.0])
+        box.apply_translation(BONE_CENTRE)  # inside the box the fixture's sweeps scan
         for name in ("fibula", "tibia", "foot", "CT_bone_model_merged"):
             box.export(ct / f"{name}.stl")
         for anatomy, names in records.items():
@@ -187,23 +190,68 @@ def test_frames_masks_cache_and_optimised_poses(ultrabones_root):
     assert case.reference_intensity_volume is None
 
 
-def test_reference_is_the_voxelised_mesh_cropped_to_the_sweep(ultrabones_root):
+def test_reference_covers_the_scanned_box_with_background_beyond_the_mesh(ultrabones_root):
     dataset = _dataset(ultrabones_root, downsample=4, reference_voxel_mm=1.0, reference_margin_mm=2.0)
+    assert dataset.reference == "merged" and dataset.describe()["reference"] == "merged"  # the main number
     case = dataset.load("specimen01_fibula_record01")
     reference = case.reference_label_volume
     assert reference.kind == "label" and reference.labels == {1: "bone"}
     assert reference.grid.spacing_xyz == (1.0, 1.0, 1.0)
-    assert reference.array.sum() > 0
-    full = module.voxelize_mesh(ultrabones_root / "specimen01/CT_bone_segmentations/fibula.stl", 1.0)
+    assert reference.metadata["source"].endswith("CT_bone_model_merged.stl")
+    assert reference.metadata["reference_scope"] == "every bone of the specimen"
+    full = module.voxelize_mesh(ultrabones_root / "specimen01/CT_bone_segmentations/CT_bone_model_merged.stl", 1.0)
     # the solid box 20 x 30 x 60 mm at 1 mm voxels: exactly its volume, with no extra shell of surface voxels
     assert int(full.array.sum()) == 20 * 30 * 60
-    assert all(a <= b for a, b in zip(reference.grid.shape_zyx, full.grid.shape_zyx, strict=True))
-    lo, hi = reference.metadata["crop_box_mm"]
-    assert all(l_ <= h_ for l_, h_ in zip(lo, hi, strict=True))
-    merged = _dataset(ultrabones_root, downsample=4, reference="merged", reference_voxel_mm=1.0).load(
-        "specimen01_fibula_record01"
+
+    # The lattice is the scanned box (every pixel centre plus the margin), wherever the mesh lies in it.
+    first = np.asarray(reference.grid.origin_xyz)
+    last = first + (np.asarray(reference.grid.shape_xyz) - 1) * 1.0
+    pixels = np.concatenate(
+        [
+            frame_pixel_centers_world(pose, case.sweep.frame_shape_hw, case.sweep.spacing_rc).reshape(-1, 3)
+            for pose in case.sweep.poses
+        ]
     )
-    assert merged.reference_label_volume.metadata["source"].endswith("CT_bone_model_merged.stl")
+    lo, hi = reference.metadata["crop_box_mm"]
+    np.testing.assert_allclose(lo, pixels.min(0) - 2.0)
+    np.testing.assert_allclose(hi, pixels.max(0) + 2.0)
+    assert (first <= lo).all() and (last >= hi).all() and (last - first < np.subtract(hi, lo) + 2.0).all()
+
+    # Bone is where the mesh is; the rest of the box, including beyond the mesh's bounding box, is background.
+    expected, inside_mesh_box = resample_reference(full, reference.grid)
+    np.testing.assert_array_equal(reference.array, expected.array)
+    assert reference.array.sum() > 0 and not reference.array[~inside_mesh_box].any()
+    assert (~inside_mesh_box).sum() > 1000
+
+    # So bone predicted away from the mesh is scored: it lowers Dice instead of falling off the lattice.
+    prediction = reference.array.copy()
+    assert dice(prediction > 0, reference.array > 0).value == 1.0
+    prediction[~inside_mesh_box] = 1
+    assert dice(prediction > 0, reference.array > 0).value < 0.9
+
+    anatomy = _dataset(
+        ultrabones_root, downsample=4, reference="anatomy", reference_voxel_mm=1.0, reference_margin_mm=2.0
+    ).load("specimen01_fibula_record01")
+    per_bone = anatomy.reference_label_volume
+    assert per_bone.metadata["source"].endswith("fibula.stl")
+    assert per_bone.metadata["reference_scope"] == "the record's own bone only"
+    assert per_bone.grid.same_geometry(reference.grid)  # the same scanned box either way
+
+
+def test_crop_volume_pads_with_background_where_the_box_leaves_the_volume():
+    grid = VolumeGrid((4, 3, 2), (0.5, 0.5, 0.5), (10.0, 20.0, 30.0))
+    volume = Volume(np.arange(1, 25, dtype=np.float32).reshape(4, 3, 2), grid)
+    padded = module.crop_volume(volume, np.array([9.0, 20.0, 30.5]), np.array([11.5, 20.5, 33.0]))
+    assert padded.grid.origin_xyz == (9.0, 20.0, 30.5) and padded.grid.shape_xyz == (6, 2, 6)
+    assert padded.array.dtype == np.float32 and padded.grid.spacing_xyz == grid.spacing_xyz
+    expected = np.zeros((6, 2, 6), np.float32)
+    expected[:3, :, 2:4] = volume.array[1:, :2, :]  # the overlap keeps its world position
+    np.testing.assert_array_equal(padded.array, expected)
+    for lo, hi in (([50.0, 50.0, 50.0], [52.0, 51.0, 51.0]), ([-9.0, 0.0, 0.0], [-7.0, 1.0, 1.0])):
+        apart = module.crop_volume(volume, np.array(lo), np.array(hi))
+        assert apart.grid.shape_xyz == (5, 3, 3) and not apart.array.any()
+    inside = module.crop_volume(volume, np.array([10.0, 20.0, 30.0]), np.array([10.5, 21.0, 31.5]))
+    np.testing.assert_array_equal(inside.array, volume.array)
 
 
 def test_reference_voxels_are_the_voxel_centres_inside_the_mesh(tmp_path):
@@ -240,7 +288,7 @@ def test_caches_follow_the_content_of_their_sources(ultrabones_root, tmp_path, m
     shutil.copytree(ultrabones_root / "specimen02", root / "specimen02")
     record = root / "specimen02/ultrasound_records/fibula/record01"
     image_path, label_path = record / "UltrasoundImages/1000.png", record / "Labels/1000_label.png"
-    mesh_path = root / "specimen02/CT_bone_segmentations/fibula.stl"
+    mesh_path = root / "specimen02/CT_bone_segmentations/CT_bone_model_merged.stl"
     for path in (image_path, label_path):  # room for a same-size replacement
         path.write_bytes(path.read_bytes().ljust(path.stat().st_size + 4096, b"\0"))
 
@@ -249,7 +297,7 @@ def test_caches_follow_the_content_of_their_sources(ultrabones_root, tmp_path, m
 
     first = load()
     assert sorted(p.name for p in cache.iterdir()) == [
-        "specimen02_fibula_1mm_v2.npz",
+        "specimen02_CT_bone_model_merged_1mm_v2.npz",
         f"{subject}_tracked_Labels_ds4_stride1.npz",
     ]
     with monkeypatch.context() as patched:  # an unchanged record is served without decoding or voxelising again
@@ -279,7 +327,7 @@ def test_caches_follow_the_content_of_their_sources(ultrabones_root, tmp_path, m
     assert (after_label.sweep.masks[0] > 0).sum() == 10 * 75 != (first.sweep.masks[0] > 0).sum()
 
     smaller = trimesh.creation.box(extents=(20.0, 10.0, 60.0))
-    smaller.apply_translation([100.0, 50.0, 200.0])
+    smaller.apply_translation(BONE_CENTRE)
     corrected_mesh = tmp_path / "fibula.stl"
     smaller.export(corrected_mesh)
     _replace_keeping_size_and_timestamp(mesh_path, corrected_mesh.read_bytes())

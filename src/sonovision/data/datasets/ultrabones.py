@@ -16,11 +16,15 @@ centres at ``(col + 0.5, row + 0.5)``; this adapter folds it into the package's 
 pose convention and was checked against the released point clouds (median 0.05 mm, one pixel).
 
 A subject is one record (``specimen01_fibula_record01``); records of one specimen share a cadaver,
-so splits group by specimen. The reference label volume is the anatomy's CT mesh voxelised (solid:
-the voxels whose centres lie inside the mesh) at ``reference_voxel_mm``, cropped to the sweep's
-bounding box plus a margin so that Dice and surface distances describe the scanned region. There is
-no intensity reference: the frames are the only measurement, so ``reference/ssim`` is undefined by
-design.
+so splits group by specimen. The reference label volume is a CT bone mesh voxelised (solid: the
+voxels whose centres lie inside the mesh) at ``reference_voxel_mm`` on the sweep's bounding box plus
+a margin, background wherever that box holds no bone, so that Dice and surface distances describe
+the whole scanned region: bone predicted anywhere in it is scored, not only near the mesh.
+``reference="merged"`` (the default) uses the specimen's complete bone model, so every bone the
+sweep can see is in the reference. ``reference="anatomy"`` is the per-bone view: only the record's
+own bone is foreground, and any neighbouring bone in the scanned box counts as background, which
+makes a correct prediction of that neighbour a false positive. There is no intensity reference: the
+frames are the only measurement, so ``reference/ssim`` is undefined by design.
 """
 
 from __future__ import annotations
@@ -160,27 +164,42 @@ def _sources_digest(paths: Sequence[Path]) -> str:
 
 
 def crop_volume(volume: Volume, lo_xyz: np.ndarray, hi_xyz: np.ndarray) -> Volume:
-    """Sub-volume covering world box ``[lo, hi]`` (clipped to the volume); empty overlap keeps one voxel."""
+    """The volume on the part of its (axis-aligned) lattice that covers world box ``[lo, hi]``.
+
+    The result's voxel centres span the whole box: where the box extends beyond the volume it is
+    padded with zeros (background for a label volume), and it is all zeros when the two do not
+    overlap. Clipping the box to the volume instead would confine every later score to the volume's
+    own bounding box.
+    """
     grid = volume.grid
+    if not np.allclose(grid.direction, np.eye(3)):
+        raise ValueError("crop_volume needs an axis-aligned volume")
     lo_idx = np.floor((lo_xyz - np.asarray(grid.origin_xyz)) / np.asarray(grid.spacing_xyz)).astype(int)
-    hi_idx = np.ceil((hi_xyz - np.asarray(grid.origin_xyz)) / np.asarray(grid.spacing_xyz)).astype(int)
-    shape_xyz = np.asarray(grid.shape_xyz)
-    lo_idx = np.clip(lo_idx, 0, shape_xyz - 1)
-    hi_idx = np.clip(hi_idx, lo_idx + 1, shape_xyz)
-    array = volume.array[lo_idx[2] : hi_idx[2], lo_idx[1] : hi_idx[1], lo_idx[0] : hi_idx[0]]
+    # Exclusive end one past the first centre at or beyond ``hi``, so the centres reach both faces of the box.
+    hi_idx = np.ceil((hi_xyz - np.asarray(grid.origin_xyz)) / np.asarray(grid.spacing_xyz)).astype(int) + 1
+    src_lo = np.clip(lo_idx, 0, np.asarray(grid.shape_xyz))
+    src_hi = np.clip(hi_idx, src_lo, np.asarray(grid.shape_xyz))
+    dst_lo, dst_hi = src_lo - lo_idx, src_hi - lo_idx
+    size = hi_idx - lo_idx
+    array = np.zeros((int(size[2]), int(size[1]), int(size[0])), dtype=volume.array.dtype)
+    array[dst_lo[2] : dst_hi[2], dst_lo[1] : dst_hi[1], dst_lo[0] : dst_hi[0]] = volume.array[
+        src_lo[2] : src_hi[2], src_lo[1] : src_hi[1], src_lo[0] : src_hi[0]
+    ]
     origin = np.asarray(grid.origin_xyz) + lo_idx * np.asarray(grid.spacing_xyz)
     new_grid = VolumeGrid(
         shape_zyx=(int(array.shape[0]), int(array.shape[1]), int(array.shape[2])),
         spacing_xyz=grid.spacing_xyz,
         origin_xyz=(float(origin[0]), float(origin[1]), float(origin[2])),
     )
-    return Volume(
-        np.ascontiguousarray(array), new_grid, kind=volume.kind, labels=volume.labels, metadata=dict(volume.metadata)
-    )
+    return Volume(array, new_grid, kind=volume.kind, labels=volume.labels, metadata=dict(volume.metadata))
 
 
 class UltraBonesDataset(SweepDataset):
-    """One subject per tracked sweep record; CT bone mesh as the voxelised reference label."""
+    """One subject per tracked sweep record; CT bone mesh voxelised on the sweep box as the reference label.
+
+    ``reference="merged"`` scores against every bone of the specimen; ``reference="anatomy"`` is the
+    per-bone view against the record's own bone only (see the module docstring for what that scores).
+    """
 
     name = "ultrabones100k"
     is_synthetic = False
@@ -197,7 +216,7 @@ class UltraBonesDataset(SweepDataset):
         frame_labels: LabelChoice = "Labels",
         downsample: int = 4,
         frame_stride: int = 1,
-        reference: ReferenceChoice = "anatomy",
+        reference: ReferenceChoice = "merged",
         reference_voxel_mm: float = 0.5,
         reference_margin_mm: float = 5.0,
         cache_dir: str | Path | None = None,
@@ -426,11 +445,16 @@ class UltraBonesDataset(SweepDataset):
             ]
         )
         lo, hi = corners.min(0) - self.reference_margin_mm, corners.max(0) + self.reference_margin_mm
+        # The reference lattice is the scanned box itself, not its overlap with the mesh's bounding
+        # box, so bone predicted anywhere in the scanned region meets a reference voxel.
         cropped = crop_volume(full, lo, hi)
         cropped.metadata.update(
             {
                 "crop_box_mm": [lo.tolist(), hi.tolist()],
                 "reference": self.reference,
+                "reference_scope": (
+                    "every bone of the specimen" if self.reference == "merged" else "the record's own bone only"
+                ),
                 "voxel_mm": self.reference_voxel_mm,
             }
         )

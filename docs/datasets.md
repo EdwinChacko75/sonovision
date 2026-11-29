@@ -227,11 +227,18 @@ and was checked on specimen 1: label pixels projected with it land within 0.05 m
 authors' released point cloud, and 0.6 mm (median, optimised poses) from the CT fibula surface. One
 subject is one sweep record (`specimen01_fibula_record01`); splits group by specimen. Options:
 `poses` tracked or optimized, `frame_labels`, `downsample` (block mean, default 4: 0.216 mm pixels,
-237 x 202 frames; masks keep any labelled pixel of the block), `frame_stride`, `reference` anatomy or
-merged mesh, `reference_voxel_mm` (solid voxelisation: a voxel is bone when its centre lies inside the
-mesh, so the labelled volume matches the mesh volume; under a second per bone at 0.5 mm) and
-`reference_margin_mm` (the reference is cropped to the sweep's box plus this margin, so bone Dice and
-surface distances describe the scanned region, not the whole bone). Frames and voxelised meshes are
+237 x 202 frames; masks keep any labelled pixel of the block), `frame_stride`, `reference` (below),
+`reference_voxel_mm` (solid voxelisation: a voxel is bone when its centre lies inside the mesh, so the
+labelled volume matches the mesh volume; under a second per bone at 0.5 mm) and `reference_margin_mm`
+(the reference lattice is the sweep's bounding box plus this margin, background wherever the box holds
+no bone, so bone Dice and surface distances describe the whole scanned region and not the whole bone:
+bone predicted anywhere in the box is scored, including away from the mesh). `reference: merged`, the
+default and the main number, voxelises the specimen's complete bone model, so every bone the sweep can
+see is in the reference. `reference: anatomy` is the per-bone view against the record's own bone only;
+a neighbouring bone inside the scanned box is background there, so predicting it correctly counts as a
+false positive. The merged models of specimens 11 and 13 are not watertight (a hole in the tibia mesh)
+and are refused, as are those two tibia meshes; their fibula and foot records load with
+`reference: anatomy`. Frames and voxelised meshes are
 cached as NPZ under `data/cache/ultrabones100k`, keyed by the content of their source files (the
 selected image and label PNGs and `tracking.csv`, or the STL), so corrected sources are never served
 stale. There is no intensity reference: these are the only
