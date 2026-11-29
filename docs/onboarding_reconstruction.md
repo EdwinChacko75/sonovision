@@ -695,7 +695,7 @@ document carries them.
 |---|---|---|---|
 | threshold floor, test split | locked protocol, 8 kidneys | Dice 0.25, MSSD 23.1 mm | written up |
 | MedSAM2 oracle box, test split | zero-shot | Dice 0.66, MSSD 6.4 mm, 9.1 s | written up |
-| DynUNet trained, test split | 42 train kidneys, 60 epochs, seed 0 | Dice 0.79, MSSD 4.8 mm, 1.5 s | written up; seeds 1 and 2 run, not yet written up |
+| DynUNet trained, test split | 42 train kidneys, 60 epochs, seeds 0, 1, 2 | Dice 0.77 ± 0.03 over seeds (seed 0: 0.79, MSSD 4.8 mm, 1.5 s) | written up |
 | compounding, test split | locked protocol | 34.06 ± 0.73 dB / 0.873 / 0.842, 53 s | written up |
 | Ultra-NeRF 206L sweep | published size, 200k steps, fp32 | 26.08 dB / 0.494 / 0.246, 30 min; plateau from 100k | written up |
 | Ultra-NeRF, test split | 100k steps per kidney | 27.09 ± 1.27 dB / 0.584 / 0.320, 19 min | written up |
@@ -706,17 +706,17 @@ document carries them.
 | UltraGauss, test split | N = 100k, 1 h per kidney, scored at t = 5, t = 20 and 1 h | 32.45 / 34.60 / 35.15 dB, SSIM 0.874 / 0.897 / 0.901; above compounding on 7 of 8 kidneys at 1 h; 3D SSIM 0.832 | written up |
 | UltraGauss, test split | N = 300k, same budget | 31.82 / 34.35 / 35.44 dB, SSIM 0.875 / 0.909 / 0.913; above compounding on all 8 kidneys at 1 h; 3D SSIM 0.817 | written up |
 | paper-style protocol, compounding, Ultra-NeRF, ImplicitVol | 3 kidneys, on and 0.3 mm off the lattice | table in section 5.3; ImplicitVol 0.934 on-lattice, 0.528 off | written up |
-| paper-style protocol, UltraGauss | 3 kidneys, 1 h | | run, not yet written up |
-| cross-sweep at the locked geometry | fit `linear0` and the fan, withhold all of `linear1`, 8 kidneys, all four methods | | run, not yet written up |
-| reconstructors after segmentation | DynUNet and MedSAM2 on the neural test-split volumes | | run, not yet written up |
-| gap protocol on TRUSTED (`gap_trusted`) | 8 kidneys, buffers 0, 2, 5, 10; compounding, IDW, nearest, UltraGauss t = 20 min, ImplicitVol | | run (ImplicitVol rows were still finishing on 2026-11-28), not yet written up |
+| paper-style protocol, UltraGauss | 3 kidneys, 1 h, on and 0.3 mm off the lattice | 40.5 / 0.981 on, 39.9 / 0.979 off, 3D SSIM 0.96: interpolates where ImplicitVol memorised | written up |
+| cross-sweep at the locked geometry | fit `linear0` and the fan, withhold all of `linear1`, 8 kidneys, all four methods | ImplicitVol 29.5 dB leads; compounding 26.5, UltraGauss 26.2, Ultra-NeRF 22.9 | written up |
+| reconstructors after segmentation | DynUNet and MedSAM2 on the neural test-split volumes | no neural volume beats compounding: DynUNet Dice 0.79 vs 0.71 to 0.73 | written up |
+| gap protocol on TRUSTED (`gap_trusted`) | 8 kidneys, buffers 0, 2, 5, 10; compounding, IDW, nearest, UltraGauss t = 20 min, ImplicitVol | IDW 27.8 to 20.1 dB wins every buffer; ImplicitVol bridges the block (24.7 to 15.5); compounding and UltraGauss leave a hole | written up; Tanish's remaining methods running |
 | Tanish's benchmark through the package | simulated liver E1, SegThy E1 on 8 scans, E3 cross | deterministic rows equal to his to 3e-6 dB and 0 SSIM; learned rows within his seed spread | written up, `docs/results_bench.md` |
 | SegThy at full scale | all 32 expert scans (`subjects=null`), 504 network scans; E7 volumetry and E8 2D U-Net ports | | not rerun through the package; the ports have parity tests on fixtures only |
 | UltraBones100k compounding smoke | specimen 1 fibula, every 4th frame, 0.5 mm grid | 21.6 dB / 0.56 on withheld planes; bone Dice 0.09 with the threshold segmenter (not a bone segmenter) | done, `docs/datasets.md`; neural methods and a bone-surface predictor not started |
 | Ultra-NeRF denser export | render more planes than the fitting set before compounding the surrogate | | not started |
 | Ultra-NeRF loss ablation | 0.9 SSIM plus 0.1 L2 as in the paper | | not started |
 | Ultra-NeRF encoding ablation | 14 to 16 bands | | not started |
-| compounding default | larger hole fill or an IDW fallback for unobserved voxels | | decision pending; the TRUSTED gap rows are the evidence for it |
+| compounding default | IDW fallback for unobserved voxels (`recon=compounding_idwfill`) | | implemented 2026-11-29, gap rows pending |
 | one SSIM definition across both repos | | the package's metric reproduces his rows with zero SSIM difference | settled (section 4.1) |
 | deleting `bench/`, `analysis/`, `experiments/` | follow-up to the merge | | pending |
 
@@ -726,9 +726,10 @@ beat compounding (by about 1 dB at one hour). It does not lead on 3D agreement w
 ImplicitVol lands within 0.3 dB of compounding under the locked protocol and level on 3D SSIM,
 but its high paper-protocol score is memorisation of the fitted lattice. Ultra-NeRF at the published size reproduces the paper's
 SSIM range and is capped by its renderer, not by budget.
-Open: whether any neural row changes post-segmentation Dice, which is the number the proposal
-scores (measured, being written up); how the methods rank when the gap between fitted frames
-grows (the TRUSTED gap rows); and what any of this looks like on real freehand sweeps.
+Measured since: no neural volume improves post-segmentation Dice (compounding 0.79, the neural
+volumes 0.71 to 0.73 with DynUNet); under a growing gap the point methods (IDW, nearest) lead at
+every buffer and only ImplicitVol among the neural methods bridges the block; under the
+cross-sweep test ImplicitVol leads by 3 dB. Open: what any of this looks like on real freehand sweeps.
 UltraBones100k now gives us those sweeps with a CT bone reference, but scoring it needs a
 bone-surface segmenter first.
 
