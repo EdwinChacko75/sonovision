@@ -1,7 +1,8 @@
 """Figure: reconstruction accuracy per method on the TRUSTED test split, plus one withheld plane per method.
 
 Row 1: withheld-plane PSNR and SSIM per kidney (dots) with the mean (diamond) per method, and the
-UltraGauss wall-clock curve against the compounding mean. Row 2: one withheld frame of one kidney as
+UltraGauss wall-clock curve against the compounding mean (the first method's when no label starts
+with "compounding"; the line is labelled with the method it shows). Row 2: one withheld frame of one kidney as
 measured and as each method rendered it, with absolute-error maps on a shared scale.
 
 usage: plot_reconstruction_accuracy.py --out FIG.png \\
@@ -76,7 +77,19 @@ def dot_panel(ax: plt.Axes, rows: list[tuple[str, np.ndarray]], label: str, digi
     ax.grid(axis="y", visible=False)
 
 
-def curve_panel(ax: plt.Axes, curves: dict[str, Path], subjects: list[str], reference: float) -> None:
+def reference_row(rows: list[tuple[str, np.ndarray]]) -> tuple[str, np.ndarray]:
+    """The method the wall-clock curve is compared against: compounding when plotted, else the first method."""
+    return next((row for row in rows if row[0].lower().startswith("compounding")), rows[0])
+
+
+def example_caption(subject: str, frame_id: str, frame_was_chosen: bool) -> str:
+    how = "chosen with --frame" if frame_was_chosen else "the frame with the median score of the first method"
+    return f"One withheld plane ({subject}, frame {frame_id}; {how})"
+
+
+def curve_panel(
+    ax: plt.Axes, curves: dict[str, Path], subjects: list[str], reference: float, reference_name: str = "compounding"
+) -> None:
     style(ax)
     minutes = [5, 20, 60]
     for (name, root), colour in zip(curves.items(), (BLUE, ORANGE), strict=False):
@@ -93,7 +106,13 @@ def curve_panel(ax: plt.Axes, curves: dict[str, Path], subjects: list[str], refe
         ax.text(minutes[-1] + 1.5, means_a[-1], name, va="center", fontsize=9, color=INK)
     ax.axhline(reference, color=MUTED, linewidth=1.2, linestyle=(0, (4, 3)))
     ax.text(
-        77, reference - 0.12, f"compounding mean {reference:.2f} dB", fontsize=8.5, color=MUTED, va="top", ha="right"
+        77,
+        reference - 0.12,
+        f"{reference_name} mean {reference:.2f} dB",
+        fontsize=8.5,
+        color=MUTED,
+        va="top",
+        ha="right",
     )
     ax.set_xticks(minutes, ["5 min", "20 min", "60 min"])
     ax.set_xlim(2, 78)
@@ -167,15 +186,15 @@ def main() -> None:
     dot_panel(ax, ssim_rows, "withheld-plane SSIM", 3)
     ax.set_yticklabels([])
     ax = figure.add_subplot(grid[0, 2])
-    compounding = next((v for k, v in psnr_rows if k.lower().startswith("compounding")), psnr_rows[0][1])
-    curve_panel(ax, curves, subjects, float(np.nanmean(compounding)))
+    reference_name, reference_values = reference_row(psnr_rows)
+    curve_panel(ax, curves, subjects, float(np.nanmean(reference_values)), reference_name)
     ax.set_title("UltraGauss against its wall-clock budget", fontsize=10, color=INK, loc="left")
 
     sub = grid[1, :].subgridspec(2, len(examples) + 1, hspace=0.08, wspace=0.08)
     axes = np.array([[figure.add_subplot(sub[r, c]) for c in range(len(examples) + 1)] for r in range(2)])
     frame_id = example_panels(axes, examples, args.frame)
     subject = next(iter(examples.values())).name
-    caption = f"One withheld plane ({subject}, frame {frame_id}; the frame with the median score of the first method)"
+    caption = example_caption(subject, frame_id, frame_was_chosen=args.frame is not None)
     figure.text(0.11, 0.015, caption, fontsize=9, color=INK, va="bottom")
     figure.suptitle(args.title, fontsize=12, color=INK, x=0.11, ha="left")
     figure.text(0.96, 0.955, DISCLAIMER, fontsize=8, color=MUTED, ha="right")
