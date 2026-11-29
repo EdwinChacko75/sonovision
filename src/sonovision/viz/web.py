@@ -210,6 +210,7 @@ class ViewerApp:
         self.plotter = pv.Plotter(off_screen=True, window_size=list(window_size))
         self.scene = Scene(self.plotter)
         self._label_ids: list[int] = []
+        self._pending: str | None = None  # subject being loaded off the event loop
         self._initial_state()
         self._bind()
         self.show_subject(session.current)
@@ -319,7 +320,7 @@ class ViewerApp:
         c.pick_frame = self.pick_frame
         c.toggle_label = self.toggle_label
         c.label_opacity = self.set_label_opacity
-        c.save_screenshot = self.save_screenshot
+        c.save_screenshot = self._on_screenshot
         c.reset_camera = self.reset_camera
 
     def _refresh(self, *updates: Callable[[], None]) -> None:
@@ -329,11 +330,18 @@ class ViewerApp:
 
     # ------------------------------------------------------------------ subject and method
     def _on_subject(self, subject: str, **_: Any) -> None:
-        if subject != self.data.subject:
+        if subject not in (self.data.subject, self._pending):
             self.request_subject(subject)
 
-    def request_subject(self, subject: str) -> None:
-        """Load a subject off the event loop (a cold TRUSTED cache takes minutes), then redraw."""
+    def request_subject(self, subject: str) -> bool:
+        """Load a subject off the event loop (a cold TRUSTED cache takes minutes), then redraw.
+
+        One load at a time: a request while another is pending is ignored (returns False), and the
+        page's own ``subject`` update does not schedule a second load of the same subject.
+        """
+        if self._pending is not None or subject == self.data.subject:
+            return False
+        self._pending = subject
         self.state.subject = subject
         self.state.busy = True
         self.state.status = f"Loading {subject}…"
@@ -341,11 +349,13 @@ class ViewerApp:
         async def switch() -> None:
             try:
                 data = await asyncio.get_running_loop().run_in_executor(None, self.session.load, subject)
-            except Exception as exc:
+            except Exception as exc:  # reported on the page; the server keeps running
+                self._pending = None
                 with self.state:
                     self.state.busy, self.state.status = False, f"Could not load {subject}: {exc}"
                     self.state.subject = self.data.subject
                 return
+            self._pending = None
             with self.state:
                 self.show_subject(data)
                 self.state.busy, self.state.status = False, ""
@@ -354,6 +364,7 @@ class ViewerApp:
         from trame.app import asynchronous
 
         asynchronous.create_task(switch())
+        return True
 
     def show_subject(self, data: SubjectData) -> None:
         """Make ``data`` current and redraw every layer and pane for it."""
@@ -383,6 +394,13 @@ class ViewerApp:
         s.has_support = run.coverage is not None
         if not s.has_reference and s.volume_source == "reference":
             s.volume_source = "reconstruction"
+        # Slider ranges follow the run on show: runs of one subject may sit on different grids.
+        shape = run.volume.grid.shape_xyz
+        s.slice_max = [n - 1 for n in shape]
+        s.slice_i, s.slice_j, s.slice_k = [
+            int(np.clip(int(value), 0, n - 1))
+            for value, n in zip((s.slice_i, s.slice_j, s.slice_k), shape, strict=True)
+        ]
         self.update_volume()
         self.update_slices()
         self.update_clip()
@@ -435,6 +453,13 @@ class ViewerApp:
         self.scene.set_clip(bool(s.clip_on), int(s.clip_axis), float(s.clip_pos), self.run.volume.grid)
 
     # ------------------------------------------------------------------ review layers and panes
+    def _expert_mask(self, run: ViewerRun) -> np.ndarray | None:
+        comparison = self.data.labels.get(run.label)
+        if comparison is not None:
+            return comparison.reference
+        expert = self.data.expert_labels.get(run.label)
+        return None if expert is None else expert.array > 0
+
     def update_review_layers(self, rebuild: bool = False) -> None:
         if self.mode != "review":
             return
@@ -457,8 +482,12 @@ class ViewerApp:
                 )
             else:
                 scene.remove("predicted")
+            expert = self._expert_mask(run)
+            if expert is not None:
+                scene.set_surface("expert", mask_volume(expert, grid, "expert"), 1, EXPERT_COLOUR)
+            else:
+                scene.remove("expert")
             if comparison is not None:
-                scene.set_surface("expert", mask_volume(comparison.reference, grid, "expert"), 1, EXPERT_COLOUR)
                 scene.set_surface(
                     "false-positive", mask_volume(comparison.false_positive, grid, "FP"), 1, FALSE_POSITIVE_COLOUR
                 )
@@ -473,9 +502,14 @@ class ViewerApp:
                     f"{comparison.outside_grid_reference_voxels} expert voxels lie outside this grid."
                 )
             else:
-                for name in ("expert", "false-positive", "false-negative"):
+                for name in ("false-positive", "false-negative"):
                     scene.remove(name)
-                s.overlay_note = "No expert labels for this run." if self.session.with_references else "References off."
+                if expert is not None:
+                    s.overlay_note = "Expert labels shown; this run has no segmentation to compare with them."
+                elif self.session.with_references:
+                    s.overlay_note = "No expert labels for this run."
+                else:
+                    s.overlay_note = "References off."
             if run.coverage is not None:
                 scene.set_surface("support", mask_volume(run.coverage, grid, "observed"), 1, SUPPORT_COLOUR)
             else:
@@ -526,14 +560,14 @@ class ViewerApp:
             return
         s, run = self.state, self.run
         axis = int(s.strip_axis)
-        index = int((s.slice_i, s.slice_j, s.slice_k)[axis])
         grid = run.volume.grid
+        index = int(np.clip(int((s.slice_i, s.slice_j, s.slice_k)[axis]), 0, grid.shape_xyz[axis] - 1))
         spacing = slice_spacing(grid, axis)
         recon = grid_slice(run.volume.array, axis, index)
         outlines: list[tuple[np.ndarray, tuple[int, int, int]]] = []
-        comparison = self.data.labels.get(run.label)
-        if comparison is not None:
-            outlines.append((grid_slice(comparison.reference, axis, index), EXPERT_RGB))
+        expert = self._expert_mask(run)
+        if expert is not None:
+            outlines.append((grid_slice(expert, axis, index), EXPERT_RGB))
         if run.segmentation is not None:
             outlines.append((grid_slice(run.segmentation.array > 0, axis, index), PREDICTED_RGB))
         s.strip_recon = panel_image(recon, vmin=0.0, vmax=1.0, outlines=outlines, spacing_rc=spacing)
@@ -669,9 +703,17 @@ class ViewerApp:
         self.scene.set_frame(image, pose, spacing)
 
     # ------------------------------------------------------------------ actions
+    def _on_screenshot(self) -> None:
+        """Page trigger: returns nothing, since a trigger's result goes back over the websocket."""
+        self.save_screenshot()
+
     def save_screenshot(self) -> Path:
-        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-        path = self.snapshot_dir / self.data.subject / f"{stamp}_{self.mode}_{self.state.method}.png"
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%f")[:-3] + "Z"
+        stem = f"{stamp}_{self.mode}_{self.state.method}"
+        path = self.snapshot_dir / self.data.subject / f"{stem}.png"
+        counter = 1
+        while path.exists():
+            path, counter = path.with_name(f"{stem}_{counter}.png"), counter + 1
         self.scene.screenshot(path)
         self.state.snapshot = f"Saved {path}"
         return path
@@ -965,6 +1007,11 @@ class ViewerApp:
             )
 
 
+def url_host(host: str) -> str:
+    """Host part of a URL: IPv6 addresses go in brackets."""
+    return f"[{host}]" if ":" in host else host
+
+
 def launch(
     specs: Sequence[tuple[str | Path, str | None]],
     mode: Mode,
@@ -1001,7 +1048,7 @@ def launch(
         announce(
             "SonoVision viewer ready (educational use only).\n"
             f"Open in VS Code (Command Palette > 'Simple Browser: Show') or a local browser:\n"
-            f"  http://127.0.0.1:{server.port}/?secret={key}\n"
+            f"  http://{url_host(host)}:{server.port}/?secret={key}\n"
             "The page drops the key from its address after loading: to reload, paste this URL again. Ctrl+C stops."
         )
 

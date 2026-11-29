@@ -179,3 +179,60 @@ def test_cli_data_root_defaults_to_the_environment(monkeypatch):
     assert build_parser().parse_args(["review", "outputs/x", "--data-root", "/d"]).data_root == "/d"
     monkeypatch.delenv("SONOVISION_DATA_ROOT")
     assert build_parser().parse_args(["review", "outputs/x"]).data_root is None
+
+
+def test_one_subject_load_at_a_time(review, monkeypatch):
+    from trame.app import asynchronous
+
+    scheduled = []
+    monkeypatch.setattr(asynchronous, "create_task", lambda coroutine: (scheduled.append(coroutine), coroutine.close()))
+    assert review.request_subject("other") is True
+    review.state.flush()  # the page's subject update must not schedule a second load
+    assert len(scheduled) == 1 and review.state.busy
+    assert review.request_subject("third") is False and len(scheduled) == 1
+    assert review.request_subject(SUBJECT) is False
+
+
+def test_slices_follow_the_shown_runs_grid(review):
+    s, run = review.state, review.run
+    s.slice_k = 10_000  # e.g. left over from a run on a larger grid
+    review.update_method()
+    assert s.slice_max == [n - 1 for n in run.volume.grid.shape_xyz] and s.slice_k == s.slice_max[2]
+    s.slice_k, s.strip_axis = 10_000, 2
+    review.update_strip()
+    assert s.strip_recon.startswith("data:image/png")
+
+
+def test_expert_surface_without_a_segmentation(viewer_runs, tmp_path):
+    import shutil
+
+    path = shutil.copytree(viewer_runs["compounding"], tmp_path / "unsegmented")
+    for name in ("segmentation.nii.gz", "segmentation.nii.gz.json"):
+        (path / SUBJECT / name).unlink()
+    app = _app([(path, None)], "review", tmp_path)
+    assert "expert" in app.scene.actors and "false-positive" not in app.scene.actors
+    assert "no segmentation" in app.state.overlay_note
+
+
+def test_screenshot_trigger_returns_nothing_and_never_overwrites(review):
+    assert review.ctrl.save_screenshot() is None
+    first, second = review.save_screenshot(), review.save_screenshot()
+    assert first != second and first.is_file() and second.is_file()
+
+
+def test_ipv6_loopback_gets_a_bracketed_url(viewer_runs, monkeypatch):
+    from trame_server.core import Server
+
+    def fake_start(self, **kwargs):
+        self._running_port = 43210
+        self.controller.on_server_ready()
+
+    monkeypatch.setattr(Server, "start", fake_start)
+    messages = []
+    launch([(viewer_runs["idw"], None)], "learn", with_references=False, host="::1", announce=messages.append)
+    assert "http://[::1]:43210/?secret=" in messages[0]
+
+
+def test_cli_reports_user_errors_in_one_line(tmp_path):
+    with pytest.raises(SystemExit, match=r"^sonovision-web: "):
+        web_main(["learn", str(tmp_path / "missing-run")])

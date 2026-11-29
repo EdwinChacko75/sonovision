@@ -72,24 +72,27 @@ def main(argv: list[str] | None = None) -> None:
     if args.egl_device < 0:
         raise SystemExit("--egl-device must be a non-negative GPU index")
     specs = [_split_run(item) for item in (args.runs if args.mode == "review" else [args.run])]
-    specs = [(path, label) for path, label in specs]
     _use_headless_gpu(args.egl_device)
     try:
         from sonovision.viz.web import launch
     except ImportError as exc:
         raise SystemExit(f"the browser viewer needs the web extra: pip install -e '.[web]' ({exc})") from exc
-    launch(
-        specs,
-        args.mode,
-        subject=args.subject,
-        with_references=not (args.mode == "review" and args.no_reference)
-        and not (args.mode == "learn" and args.labels == "prediction"),
-        data_root=args.data_root,
-        label_source="prediction" if args.mode == "review" else args.labels,
-        host=args.host,
-        port=args.port,
-        snapshot_dir=args.snapshot_dir,
-    )
+    try:
+        launch(
+            specs,
+            args.mode,
+            subject=args.subject,
+            with_references=not (args.mode == "review" and args.no_reference)
+            and not (args.mode == "learn" and args.labels == "prediction"),
+            data_root=args.data_root,
+            label_source="prediction" if args.mode == "review" else args.labels,
+            host=args.host,
+            port=args.port,
+            snapshot_dir=args.snapshot_dir,
+        )
+    except (FileNotFoundError, KeyError, ValueError) as exc:  # user errors: one line, not a traceback
+        message = exc.args[0] if isinstance(exc, KeyError) and exc.args else exc
+        raise SystemExit(f"sonovision-web: {message}") from exc
 
 
 if __name__ == "__main__":

@@ -109,3 +109,13 @@ def test_label_colours_follow_the_label_id_not_its_position():
         viewer.close()
     with pytest.raises(ValueError):
         label_color(0)
+
+
+def test_negative_labels_mark_ignored_voxels_and_are_not_drawn():
+    volume, labels, _ = _scene()
+    with_ignored = Volume(np.where(labels.array > 0, 1, -1).astype(np.int16), labels.grid, "label")
+    viewer = EducationalViewer(volume, with_ignored, off_screen=True, interactive=False)
+    try:
+        assert set(viewer.label_actors) == {1}
+    finally:
+        viewer.close()

@@ -154,7 +154,7 @@ class EducationalViewer:
                     title_height=0.018,
                 )
         if segmentation is not None:
-            labels = [int(v) for v in np.unique(segmentation.array) if v != 0]
+            labels = [int(v) for v in np.unique(segmentation.array) if v > 0]  # negatives mark ignored voxels
             for pos, label in enumerate(labels):
                 mesh = label_surface(segmentation, label)
                 if mesh.n_points == 0:
