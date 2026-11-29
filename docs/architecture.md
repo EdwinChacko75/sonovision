@@ -16,6 +16,7 @@ run_case: withhold frames → remove masks/reference metadata → Reconstructor.
          → evaluate withheld frames and independent references → persist report/artifacts
 
 EducationalViewer: persisted intensity + optional labels/frames → interactive scene / exports
+sonovision-web: finished run directories (+ references via the run's adapter) → browser review / learn
 ```
 
 `Sweep.images` is `[N,H,W]`; `Volume.array` is `[D,H,W]`. Poses are proper rigid
@@ -52,6 +53,7 @@ evaluation. It rejects real datasets; real evaluation references cannot be reuse
 | `viz/viewer.py` | Optional PyVista/VTK educational display and exports |
 | `viz/scene.py` | Finished run directories as viewer input: volumes, frames, the planes that were scored, stored scores, references through the run's own adapter |
 | `viz/compare.py` | Display-only comparisons on the reconstruction grid: reference intensity and support, foreground FP/FN, slices, frame placement, PNG panes |
+| `viz/layers.py`, `viz/web.py`, `cli/web.py` | Browser viewer (`sonovision-web`, trame): named 3D layers on one server-side PyVista scene; review and learn modes over finished runs; loopback-only server with a per-launch key |
 | `viz/diagnostics.py`, `training/diagnostics.py` | Optional static error reports, fixed validation-case overlays and learning curves |
 
 Concrete methods declare `MethodInfo` and `IntegrationStatus`. `ReconstructionResult` contains the
