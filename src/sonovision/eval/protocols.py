@@ -264,9 +264,13 @@ def evaluate_withheld(
     if mask_metrics:
         families["dice"] = []
     if withheld is None:
-        return [
-            MetricValue.undefined(f"{role}_{name}", f"no {role} frames", category="consistency") for name in families
-        ]
+        # Same names and units as a scored subject, so a run that mixes both still aggregates.
+        for key in families:
+            unit = "dB" if key == "psnr" else ""
+            metrics.append(MetricValue.undefined(f"{role}_{key}", f"no {role} frames", unit, "consistency"))
+            for count in ("defined_count", "undefined_count"):
+                metrics.append(MetricValue(f"{role}_{key}_{count}", 0.0, category="consistency"))
+        return metrics
     for index, pose in enumerate(withheld.poses):
         frame_id = withheld.frame_ids[index] if withheld.frame_ids is not None else str(index)
         # Acquisition sources may repeat frame names; the stable positional index disambiguates.

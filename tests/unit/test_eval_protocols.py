@@ -3,8 +3,10 @@ import pytest
 
 from sonovision.data.types import Sweep, Volume, VolumeGrid
 from sonovision.eval.protocols import evaluate_withheld, split_withheld
+from sonovision.eval.types import MetricReport
 from sonovision.geometry.resample import resample_reference, resample_volume
 from sonovision.geometry.transforms import rotation_matrix
+from sonovision.pipeline import aggregate_reports
 from sonovision.recon.base import IntegrationStatus, MethodInfo, ReconstructionResult
 
 
@@ -122,3 +124,30 @@ def test_whole_sweep_withholding_requires_explicit_permission_and_names_role():
     names = {m.name for m in evaluate_withheld(result, held, None, mask_metrics=False, role="fitting")}
     assert {"fitting_psnr", "fitting_ssim", "fitting_psnr_defined_count"} <= names
     assert not any(n.startswith("withheld") for n in names)
+
+
+def test_summary_mixes_subjects_with_and_without_withheld_frames_and_omits_per_frame_scores():
+    sweep = _sweep()
+    fit, held = split_withheld(sweep, indices=[1, 4])
+    result = ReconstructionResult(
+        Volume(np.zeros((4, 8, 8), np.float32), VolumeGrid((4, 8, 8), (1, 1, 1))),
+        MethodInfo("m", IntegrationStatus.SIMPLIFIED, "ref"),
+        0.0,
+        fit.poses,
+        "simulated",
+    )
+    scored = evaluate_withheld(result, held, None)
+    scored += evaluate_withheld(result, fit, None, mask_metrics=False, role="fitting")
+    empty = evaluate_withheld(result, None, None)  # a subject whose sweeps cannot spare a frame
+    family = {m.name: m.unit for m in scored if m.name.startswith("withheld_")}
+    assert {m.name: m.unit for m in empty} == family and family["withheld_psnr"] == "dB"
+    assert not next(m for m in empty if m.name == "withheld_psnr").defined
+    assert next(m for m in empty if m.name == "withheld_psnr_undefined_count").value == 0
+
+    summary = aggregate_reports([MetricReport("scored", "m", scored), MetricReport("empty", "m", empty)])["metrics"]
+    psnr = summary["withheld_psnr"]
+    assert (psnr["unit"], psnr["defined_count"], psnr["undefined_count"], psnr["missing_count"]) == ("dB", 1, 1, 0)
+    assert summary["fitting_psnr"]["defined_count"] == 1 and summary["fitting_psnr"]["missing_count"] == 1
+    # Per-frame scores of both roles stay in each subject's metrics.json.
+    assert sum(m.name.startswith("fitting/") for m in scored) == 2 * len(fit)
+    assert not [name for name in summary if name.startswith(("withheld/", "fitting/"))]

@@ -25,6 +25,8 @@ from sonovision.seg.base import SegmentationResult, Segmenter
 from sonovision.seg.prompts import describe_prompts, prompts_from_options
 
 DISCLAIMER = "Educational research prototype only. Not clinically validated. Never for diagnosis or commercial use."
+#: Metric-name prefixes of per-frame scores (one family per ``role`` passed to ``evaluate_withheld``).
+PER_FRAME_PREFIXES = ("withheld/", "fitting/")
 
 
 @dataclass
@@ -280,9 +282,14 @@ def run_case(
 
 
 def aggregate_reports(reports: list[MetricReport]) -> dict[str, Any]:
-    """Aggregate each metric with explicit defined/undefined subject counts."""
+    """Aggregate each metric with explicit defined/undefined subject counts.
+
+    Per-frame scores (``withheld/<frame>/...`` and ``fitting/<frame>/...``) stay in each subject's
+    ``metrics.json``; frame names differ between subjects, so they are not cross-subject metrics.
+    """
     filtered = [
-        replace(report, metrics=[m for m in report.metrics if not m.name.startswith("withheld/")]) for report in reports
+        replace(report, metrics=[m for m in report.metrics if not m.name.startswith(PER_FRAME_PREFIXES)])
+        for report in reports
     ]
     aggregate = aggregate_metrics(filtered)
     return {"subjects": [r.subject_id for r in reports], "metrics": aggregate, "disclaimer": DISCLAIMER}
