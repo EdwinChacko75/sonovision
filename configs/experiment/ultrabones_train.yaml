@@ -1,0 +1,32 @@
+# @package _global_
+# First bone-surface predictor on real tracked sweeps: the adapted DynUNet trained on compounded UltraBones100k
+# fibula and tibia records, supervised by the voxelised CT bone model, split by specimen (cadaver).
+#   sonovision-train +experiment=ultrabones_train                       # GPU, 75 records (55/11/9), 60 epochs
+#   sonovision-evaluate +experiment=ultrabones_train split=test seg.checkpoint_path=outputs/<run>/last.ckpt
+# Specimens 11 and 13 are left out: their merged bone model is not watertight and refuses to load
+# (docs/datasets.md, "Known mesh defects"); decide repair-or-exclude before quoting a 14-specimen number.
+# Specimen 10 is left out too: its frames are 884 x 829 px at 0.0579 mm/px (a deeper probe setting), which the
+# adapter's fixed pixel size rejects until per-record pixel sizes land (found 2026-11-29 on feat/freehand-realism).
+# Foot records are left out of this first model: short sweeps over several small bones.
+defaults:
+  - override /data: ultrabones
+  - override /recon: compounding
+  - override /seg: dynunet_bone
+  - override /trainer: gpu
+
+experiment_name: ultrabones_train
+device: cuda
+data:
+  specimens: [specimen01, specimen02, specimen03, specimen04, specimen05, specimen06, specimen07, specimen08,
+              specimen09, specimen12, specimen14]
+  anatomies: [fibula, tibia]
+  frame_stride: 4
+recon:
+  grid_spacing_xyz: [1.0, 1.0, 1.0]   # 1 mm: the sweep boxes are up to 100 x 145 x 435 mm; 0.5 mm costs 8x per record
+withheld_fraction: 0.1
+training:
+  batch_size: 2
+  patches_per_subject: 8
+  num_workers: 0
+trainer:
+  max_epochs: 60
