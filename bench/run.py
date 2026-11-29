@@ -102,7 +102,9 @@ def environment() -> dict:
 def oracle_gain(pred: np.ndarray, truth: np.ndarray) -> dict:
     """Best global a*pred+b fitted ON THE TEST IMAGES (an oracle). If metrics jump after this,
     much of the error is a brightness/contrast offset rather than structure."""
-    a, b = np.polyfit(pred.ravel(), truth.ravel(), 1)
+    # float64: on float32 input polyfit's default rcond (N * float32 eps) exceeds the small singular
+    # value of a low-contrast fit and silently returns a rank-1 solution instead of the least-squares one.
+    a, b = np.polyfit(pred.ravel().astype(np.float64), truth.ravel().astype(np.float64), 1)
     m = image_metrics(np.clip(a * pred + b, 0, 1), truth)
     return {"oracle_gain_a": float(a), "oracle_gain_b": float(b),
             "oracle_gain_psnr_db": m["mean_psnr_db"], "oracle_gain_ssim": m["mean_ssim"]}

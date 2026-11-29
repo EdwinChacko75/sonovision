@@ -140,3 +140,14 @@ def test_pipeline_runs_block_protocol_with_gap_diagnostics(tiny_case, tmp_path):
     assert len(result.report.metadata["withheld_frame_ids"]) == 2
     assert len(result.report.metadata["fitting_frame_ids"]) == n_first - 2 - 2 * 1  # other sweep dropped
     assert (tmp_path / "withheld_rendered.npz").is_file()
+
+
+def test_bench_oracle_gain_is_the_least_squares_fit_for_low_contrast_float32_predictions():
+    rng = np.random.default_rng(0)
+    shape = (200, 128, 64)  # cross mode at --downsample 4: enough pixels for polyfit's float32 rcond to bite
+    predictions = np.clip(rng.normal(0.4, 0.4 * 0.35, shape), 0, 1).astype(np.float32)
+    truth = np.clip(0.7 * predictions + 0.15 + rng.normal(0, 0.02, shape), 0, 1).astype(np.float32)
+    gain = bench_run.oracle_gain(predictions, truth)
+    # Fitted on float32 the rank-truncated solution is a = 0.53, b = 0.22.
+    assert gain["oracle_gain_a"] == pytest.approx(0.7, abs=0.01)
+    assert gain["oracle_gain_b"] == pytest.approx(0.15, abs=0.01)
