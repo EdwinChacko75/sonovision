@@ -378,7 +378,11 @@ from sonovision.data.types import Sweep  # noqa: E402
 from sonovision.geometry.transforms import grid_from_sweep, make_pose, rotation_matrix  # noqa: E402
 from sonovision.recon.base import IntegrationStatus  # noqa: E402
 from sonovision.recon.ultragauss import UltraGaussReconstructor, dominant_beam_axis  # noqa: E402
-from sonovision.training.ultragauss_module import UltraGaussModule, WallClockSnapshot  # noqa: E402
+from sonovision.training.ultragauss_module import (  # noqa: E402
+    UltraGaussModule,
+    WallClockSnapshot,
+    snapshot_names,
+)
 
 
 def _sweep(n: int = 8):
@@ -583,8 +587,23 @@ def test_wall_clock_snapshots_are_written_once_per_budget(tmp_path):
     result = adapter.fit(sweep)
     saved = result.extras["snapshots"]
     assert len(saved) == 2 and all(Path(path).is_file() for path in saved.values())
+    assert len(set(saved.values())) == 2  # one file per budget, not one file written twice
     callback = WallClockSnapshot(tmp_path, [0.0, -1.0])
     assert callback.pending == []
+
+
+def test_snapshot_budgets_map_to_distinct_checkpoint_names(tmp_path):
+    assert snapshot_names([20, 5]) == {5.0: "snapshot_t05min.ckpt", 20.0: "snapshot_t20min.ckpt"}
+    assert list(snapshot_names([5, 5.4, 0.07, 0.02, 0, -1, 5.0]).values()) == [
+        "snapshot_t0.02min.ckpt",
+        "snapshot_t0.07min.ckpt",
+        "snapshot_t05min.ckpt",
+        "snapshot_t5.4min.ckpt",
+    ]
+    with pytest.raises(ValueError, match="distinct checkpoint names"):
+        snapshot_names([5.0000001, 5.0000002])
+    with pytest.raises(ValueError, match="distinct checkpoint names"):
+        UltraGaussReconstructor(tmp_path, snapshot_minutes=[5.0000001, 5.0000002])
 
 
 def test_checkpoint_restores_the_next_random_density_split(tmp_path):
