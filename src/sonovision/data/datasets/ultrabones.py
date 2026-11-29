@@ -324,23 +324,31 @@ class UltraBonesDataset(SweepDataset):
             raise SweepValidationError(f"{subject}: empty tracking.csv")
         suffix = "" if self.poses == "tracked" else "_optimized"
         timestamps, poses = [], []
-        for row in rows:
-            factor = float(row.get("space_factor", PIXEL_MM))
-            if not np.isclose(factor, PIXEL_MM, atol=1e-6):
-                raise SweepValidationError(
-                    f"{subject}: space_factor {factor} differs from the authors' {PIXEL_MM} mm/px"
-                )
-            # Two released schemas: specimen 1 carries width/height columns; specimens 2-14 carry
-            # file_path/sweep_index/error instead. The decoded frame is checked against SOURCE_SHAPE_HW either way.
-            if "height" in row and "width" in row and (int(row["height"]), int(row["width"])) != SOURCE_SHAPE_HW:
-                raise SweepValidationError(
-                    f"{subject}: frame size {(row['height'], row['width'])} is not {SOURCE_SHAPE_HW}"
-                )
-            translation = [float(row[f"{axis}{suffix}"]) for axis in ("x", "y", "z")]
-            euler = [float(row[f"euler_{axis}{suffix}"]) for axis in ("x", "y", "z")]
-            timestamps.append(int(row["timestamp"]))
-            poses.append(frame_pose(pose_matrix(translation, euler), self.downsample))
+        for line, row in enumerate(rows, start=2):  # line 1 is the header
+            try:
+                timestamp, pose = self._tracking_row(subject, row, suffix)
+            except SweepValidationError:
+                raise
+            except (TypeError, ValueError) as exc:  # blank cells or a short row (DictReader fills None)
+                raise SweepValidationError(f"{subject}: tracking.csv line {line} is malformed: {exc}") from exc
+            timestamps.append(timestamp)
+            poses.append(pose)
         return timestamps, np.stack(poses)
+
+    def _tracking_row(self, subject: str, row: dict[str, Any], suffix: str) -> tuple[int, np.ndarray]:
+        """Timestamp and frame pose of one tracking.csv row; raises SweepValidationError on a bad value."""
+        factor = float(row.get("space_factor", PIXEL_MM))
+        if not np.isclose(factor, PIXEL_MM, atol=1e-6):
+            raise SweepValidationError(f"{subject}: space_factor {factor} differs from the authors' {PIXEL_MM} mm/px")
+        # Two released schemas: specimen 1 carries width/height columns; specimens 2-14 carry
+        # file_path/sweep_index/error instead. The decoded frame is checked against SOURCE_SHAPE_HW either way.
+        if "height" in row and "width" in row and (int(row["height"]), int(row["width"])) != SOURCE_SHAPE_HW:
+            raise SweepValidationError(
+                f"{subject}: frame size {(row['height'], row['width'])} is not {SOURCE_SHAPE_HW}"
+            )
+        translation = [float(row[f"{axis}{suffix}"]) for axis in ("x", "y", "z")]
+        euler = [float(row[f"euler_{axis}{suffix}"]) for axis in ("x", "y", "z")]
+        return int(row["timestamp"]), frame_pose(pose_matrix(translation, euler), self.downsample)
 
     def _cache_path(self, subject: str) -> Path | None:
         if self.cache_dir is None:

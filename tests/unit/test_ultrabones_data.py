@@ -174,6 +174,54 @@ def test_second_tracking_schema_without_frame_size_columns(ultrabones_root, tmp_
         module.UltraBonesDataset(root, cache_dir=None).load("specimen02_fibula_record01")
 
 
+def _rewrite_tracking(root, edit):
+    """Rewrite specimen02 fibula record01's tracking.csv through ``edit(header, rows) -> (header, rows)``."""
+    path = root / "specimen02/ultrasound_records/fibula/record01/tracking.csv"
+    with path.open() as handle:
+        header, *rows = list(csv.reader(handle))
+    header, rows = edit(header, rows)
+    with path.open("w", newline="") as handle:
+        csv.writer(handle).writerows([header, *rows])
+
+
+def _second_layout(header, rows):
+    """The specimens 2-14 layout: file_path/sweep_index after the timestamp, error after the poses, no size."""
+    names = [name for name in header if name not in ("width", "height")]
+    split = names.index("euler_z") + 1
+    out = []
+    for row in rows:
+        values = [row[header.index(name)] for name in names]
+        out.append([values[0], f"{values[0]}.png", "1", *values[1:split], "0.42", *values[split:]])
+    return [names[0], "file_path", "sweep_index", *names[1:split], "error", *names[split:]], out
+
+
+@pytest.mark.parametrize(
+    ("edit", "match"),
+    [
+        # specimen-1 layout: a wrong frame size in the width/height columns is still refused
+        (lambda h, r: (h, [[*row[:-1], "400"] for row in r]), "frame size"),
+        # second layout: the space_factor that keeps specimens 10 and 11 out (0.057947 mm/px)
+        (
+            lambda h, r: (
+                _second_layout(h, r)[0],
+                [[*row[:3], "0.057947", *row[4:]] for row in _second_layout(h, r)[1]],
+            ),
+            "space_factor 0.057947",
+        ),
+        # a blank cell or a short row: a SweepValidationError naming the line, not a bare ValueError/TypeError
+        (lambda h, r: (h, [r[0], [r[1][0], "", *r[1][2:]], *r[2:]]), "line 3 is malformed"),
+        (lambda h, r: (h, [r[0], r[1][:5], *r[2:]]), "line 3 is malformed"),
+    ],
+    ids=["layout1-bad-height", "layout2-space-factor", "blank-cell", "short-row"],
+)
+def test_bad_tracking_rows_are_refused_as_validation_errors(ultrabones_root, tmp_path, edit, match):
+    root = tmp_path / "extracted"
+    shutil.copytree(ultrabones_root, root)
+    _rewrite_tracking(root, edit)
+    with pytest.raises(SweepValidationError, match=match):
+        module.UltraBonesDataset(root, cache_dir=None).load("specimen02_fibula_record01")
+
+
 def test_poses_reproduce_the_authors_pixel_to_world_chain(ultrabones_root):
     for downsample in (1, 4):
         sweep = (

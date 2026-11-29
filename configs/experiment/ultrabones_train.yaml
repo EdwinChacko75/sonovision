@@ -1,7 +1,7 @@
 # @package _global_
 # First bone-surface predictor on real tracked sweeps: the adapted DynUNet trained on compounded UltraBones100k
 # fibula and tibia records, supervised by the voxelised CT bone model, split by specimen (cadaver).
-#   sonovision-train +experiment=ultrabones_train                       # GPU, ~96 records, 60 epochs
+#   sonovision-train +experiment=ultrabones_train                       # GPU, 75 records (55/11/9), 60 epochs
 #   sonovision-evaluate +experiment=ultrabones_train split=test seg.checkpoint_path=outputs/<run>/last.ckpt
 # Specimens 11 and 13 are left out: their merged bone model is not watertight and refuses to load
 # (docs/datasets.md, "Known mesh defects"); decide repair-or-exclude before quoting a 14-specimen number.

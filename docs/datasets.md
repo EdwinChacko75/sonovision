@@ -280,12 +280,13 @@ the reference.
 
 First bone-surface predictor (2026-11-29, `+experiment=ultrabones_train`, `seg=dynunet_bone`): the
 adapted DynUNet trained on 55 compounded fibula and tibia records (1 mm grid, every 4th frame) of
-nine specimens with the voxelised CT bone model as the label, 11 records of a tenth specimen for
-validation (Dice 0.61 at epoch 60), scored on the 9 records of the held-out specimen 02: bone Dice
-0.53 ± 0.11 (fibula 0.41 over 4 records, tibia 0.62 over 5), MSSD 6.9 ± 0.6 mm, HD95 35 ± 3 mm,
-6 s per record (`outputs/ultrabones-dynunet-v1{,-test}`). One test specimen, one seed: the first
-real-sweep bone number, not a benchmark. Compounding scores 18.0 ± 1.0 dB / 0.41 SSIM on the
-withheld planes of those sweeps, against 34 dB on resliced kidneys.
+eight specimens (01, 03 to 08, 14) with the voxelised CT bone model as the label, 11 records of two
+more specimens for validation (09 and 12; Dice 0.61 at epoch 60), scored on the 9 records of the
+held-out specimen 02: bone Dice 0.53 ± 0.11 (fibula 0.41 over 4 records, tibia 0.62 over 5), MSSD
+6.9 ± 0.6 mm, HD95 35 ± 3 mm (`outputs/ultrabones-dynunet-v1{,-test}`). Segmentation inference takes
+6 s per record; the whole record takes 128 ± 15 s, almost all of it the 1 mm compounding (93 ± 15 s).
+One test specimen, one seed: the first real-sweep bone number, not a benchmark. Compounding scores
+18.0 ± 1.0 dB / 0.41 SSIM on the withheld planes of those sweeps, against 34 dB on resliced kidneys.
 
 ## On-disk contract
 
