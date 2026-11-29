@@ -228,10 +228,13 @@ authors' released point cloud, and 0.6 mm (median, optimised poses) from the CT 
 subject is one sweep record (`specimen01_fibula_record01`); splits group by specimen. Options:
 `poses` tracked or optimized, `frame_labels`, `downsample` (block mean, default 4: 0.216 mm pixels,
 237 x 202 frames; masks keep any labelled pixel of the block), `frame_stride`, `reference` anatomy or
-merged mesh, `reference_voxel_mm` (solid voxelisation with trimesh, 5 s per bone at 0.5 mm) and
+merged mesh, `reference_voxel_mm` (solid voxelisation: a voxel is bone when its centre lies inside the
+mesh, so the labelled volume matches the mesh volume; under a second per bone at 0.5 mm) and
 `reference_margin_mm` (the reference is cropped to the sweep's box plus this margin, so bone Dice and
 surface distances describe the scanned region, not the whole bone). Frames and voxelised meshes are
-cached as NPZ under `data/cache/ultrabones100k`. There is no intensity reference: these are the only
+cached as NPZ under `data/cache/ultrabones100k`, keyed by the content of their source files (the
+selected image and label PNGs and `tracking.csv`, or the STL), so corrected sources are never served
+stale. There is no intensity reference: these are the only
 measurements of the specimen, so `reference/ssim` is undefined by design and the frames can disagree
 between passes, which is exactly what the neural reconstructors are meant to model.
 

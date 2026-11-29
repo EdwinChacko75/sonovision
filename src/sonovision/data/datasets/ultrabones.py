@@ -16,10 +16,11 @@ centres at ``(col + 0.5, row + 0.5)``; this adapter folds it into the package's 
 pose convention and was checked against the released point clouds (median 0.05 mm, one pixel).
 
 A subject is one record (``specimen01_fibula_record01``); records of one specimen share a cadaver,
-so splits group by specimen. The reference label volume is the anatomy's CT mesh voxelised (solid)
-at ``reference_voxel_mm``, cropped to the sweep's bounding box plus a margin so that Dice and surface
-distances describe the scanned region. There is no intensity reference: the frames are the only
-measurement, so ``reference/ssim`` is undefined by design.
+so splits group by specimen. The reference label volume is the anatomy's CT mesh voxelised (solid:
+the voxels whose centres lie inside the mesh) at ``reference_voxel_mm``, cropped to the sweep's
+bounding box plus a margin so that Dice and surface distances describe the scanned region. There is
+no intensity reference: the frames are the only measurement, so ``reference/ssim`` is undefined by
+design.
 """
 
 from __future__ import annotations
@@ -35,9 +36,10 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 from skimage.io import imread
 
-from sonovision.data.datasets.base import SweepCase, SweepDataset
+from sonovision.data.datasets.base import SweepCase, SweepDataset, save_npz_atomically
 from sonovision.data.types import Sweep, SweepValidationError, Volume, VolumeGrid
 from sonovision.geometry.transforms import frame_pixel_centers_world
+from sonovision.geometry.voxelize import voxelize_closed_mesh
 
 SOURCE_URL = "https://huggingface.co/datasets/luohwu/UltraBones100k"
 CODE_URL = "https://github.com/luohwu/UltraBones100k"
@@ -59,6 +61,12 @@ SUBJECT_PATTERN = re.compile(r"^(?P<specimen>specimen\d{2})_(?P<anatomy>fibula|f
 PoseChoice = Literal["tracked", "optimized"]
 LabelChoice = Literal["Labels", "Labels_full"]
 ReferenceChoice = Literal["anatomy", "merged"]
+#: Frame cache layout. 2: the entry is keyed by the content of the selected image and label files as
+#: well as tracking.csv (1 checked tracking.csv only, so corrected PNGs were served stale).
+FRAME_CACHE_SCHEMA = 2
+#: Voxelised-mesh cache layout, part of the entry's file name. 2: voxel-centre containment and the
+#: mesh's content hash (1 marked every voxel the surface touched and had no source identity).
+MESH_CACHE_SCHEMA = 2
 
 
 def pose_matrix(translation: Sequence[float], euler_xyz_deg: Sequence[float]) -> np.ndarray:
@@ -103,7 +111,13 @@ def block_any(masks: np.ndarray, factor: int) -> np.ndarray:
 
 
 def voxelize_mesh(path: Path, pitch_mm: float) -> Volume:
-    """Solid label volume of a watertight STL on an axis-aligned grid of ``pitch_mm`` (trimesh fill)."""
+    """Solid label volume of a watertight STL on an axis-aligned grid of ``pitch_mm``.
+
+    A voxel is bone when its centre lies inside the mesh, so the labelled volume matches the mesh
+    volume. Voxel centres sit at integer multiples of ``pitch_mm`` in the mesh's (tracker) frame.
+    Marking every voxel the surface touches instead would add a shell about a third of a voxel
+    thick (+4 % and +11 % volume on specimen 1's tibia and fibula meshes at 0.5 mm).
+    """
     import trimesh
 
     mesh = trimesh.load(str(path), force="mesh")
@@ -111,23 +125,38 @@ def voxelize_mesh(path: Path, pitch_mm: float) -> Volume:
         raise SweepValidationError(f"{path.name} did not load as a triangle mesh")
     if not mesh.is_watertight:
         raise SweepValidationError(f"{path.name} is not watertight; cannot voxelise a solid reference")
-    grid = mesh.voxelized(pitch_mm).fill()
-    matrix = np.asarray(grid.matrix, dtype=bool)  # indexed [x, y, z]
-    transform = np.asarray(grid.transform, dtype=np.float64)
-    if not np.allclose(transform[:3, :3], np.eye(3) * pitch_mm, atol=1e-9):
-        raise SweepValidationError("unexpected voxel grid orientation from trimesh")
+    if not mesh.is_winding_consistent:
+        raise SweepValidationError(f"{path.name} has inconsistent face winding; cannot voxelise a solid reference")
+    try:
+        matrix, low = voxelize_closed_mesh(mesh.vertices, mesh.faces, pitch_mm)  # indexed [x, y, z]
+    except ValueError as error:
+        raise SweepValidationError(f"{path.name}: {error}") from error
     volume_grid = VolumeGrid(
         shape_zyx=(int(matrix.shape[2]), int(matrix.shape[1]), int(matrix.shape[0])),
         spacing_xyz=(pitch_mm, pitch_mm, pitch_mm),
-        origin_xyz=(float(transform[0, 3]), float(transform[1, 3]), float(transform[2, 3])),
+        origin_xyz=(float(low[0] * pitch_mm), float(low[1] * pitch_mm), float(low[2] * pitch_mm)),
     )
     return Volume(
         matrix.transpose(2, 1, 0).astype(np.uint8),
         volume_grid,
         kind="label",
         labels=dict(LABELS),
-        metadata={"source": str(path), "voxel_mm": pitch_mm, "faces": len(mesh.faces)},
+        metadata={
+            "source": str(path),
+            "voxel_mm": pitch_mm,
+            "faces": len(mesh.faces),
+            "voxelisation": "voxel centres inside the mesh",
+        },
     )
+
+
+def _sources_digest(paths: Sequence[Path]) -> str:
+    """One SHA-256 over the names and contents of ``paths``, in order: the identity of a cache entry."""
+    digest = hashlib.sha256()
+    for path in paths:
+        with path.open("rb") as stream:
+            digest.update(f"{path.name}\0{hashlib.file_digest(stream, 'sha256').hexdigest()}\n".encode())
+    return digest.hexdigest()
 
 
 def crop_volume(volume: Volume, lo_xyz: np.ndarray, hi_xyz: np.ndarray) -> Volume:
@@ -295,21 +324,29 @@ class UltraBonesDataset(SweepDataset):
         )
 
     def _frames(self, subject: str) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[str]]:
-        """Downsampled images [N, H, W] in [0, 1], masks [N, H, W] uint8, poses [N, 4, 4], frame ids."""
+        """Downsampled images [N, H, W] in [0, 1], masks [N, H, W] uint8, poses [N, 4, 4], frame ids.
+
+        With a ``cache_dir`` the decoded, downsampled frames are stored once per (record, poses,
+        labels, downsample, stride). The entry is keyed by the content of tracking.csv and of every
+        selected image and label file, so a corrected PNG invalidates it even at an unchanged size
+        and timestamp; reading the files to hash them is far cheaper than decoding them.
+        """
         record = self.record_dir(subject)
         timestamps, poses = self._tracking(subject)
         selected = list(range(0, len(timestamps), self.frame_stride))
-        digest = hashlib.sha256((record / "tracking.csv").read_bytes()).hexdigest()
+        image_paths = [record / "UltrasoundImages" / f"{timestamps[i]}.png" for i in selected]
+        label_paths = [record / self.frame_labels / f"{timestamps[i]}_label.png" for i in selected]
         cache = self._cache_path(subject)
+        digest = "" if cache is None else _sources_digest([record / "tracking.csv", *image_paths, *label_paths])
         if cache is not None and cache.is_file():
             with np.load(cache, allow_pickle=False) as rec:
-                if str(rec["tracking_sha256"]) == digest and int(rec["schema"]) == 1:
+                if int(rec["schema"]) == FRAME_CACHE_SCHEMA and str(rec["source_sha256"]) == digest:
                     return rec["images"], rec["masks"], rec["poses"], [str(f) for f in rec["frame_ids"]]
         images, masks = [], []
-        for index in selected:
+        for index, image_path, label_path in zip(selected, image_paths, label_paths, strict=True):
             stamp = timestamps[index]
-            image = imread(record / "UltrasoundImages" / f"{stamp}.png")
-            label = imread(record / self.frame_labels / f"{stamp}_label.png")
+            image = imread(image_path)
+            label = imread(label_path)
             if image.ndim == 3:
                 image = image[..., 0]
             if label.ndim == 3:
@@ -326,50 +363,58 @@ class UltraBonesDataset(SweepDataset):
         frame_ids = [f"{timestamps[i]}" for i in selected]
         if cache is not None:
             cache.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cache.with_name(cache.stem + ".tmp.npz")
-            np.savez_compressed(
-                tmp,
-                schema=np.int64(1),
-                tracking_sha256=np.str_(digest),
+            save_npz_atomically(
+                cache,
+                compressed=True,
+                schema=np.int64(FRAME_CACHE_SCHEMA),
+                source_sha256=np.str_(digest),
                 images=stacked.astype(np.float32),
                 masks=stacked_masks,
                 poses=chosen_poses,
                 frame_ids=np.asarray(frame_ids),
             )
-            tmp.replace(cache)
         return stacked.astype(np.float32), stacked_masks, chosen_poses, frame_ids
 
     def _reference(self, subject: str, sweep: Sweep) -> Volume:
         mesh = self.mesh_path(subject)
         if not mesh.is_file():
             raise SweepValidationError(f"{subject}: missing CT mesh {mesh}")
+        # One entry per (specimen, mesh, pitch), shared by every record of that bone. The layout
+        # revision is in the name so entries written by the earlier, dilating voxelisation are never read.
         cache = (
             None
             if self.cache_dir is None
-            else self.cache_dir / f"{mesh.parent.parent.name}_{mesh.stem}_{self.reference_voxel_mm:g}mm.npz"
+            else self.cache_dir
+            / f"{mesh.parent.parent.name}_{mesh.stem}_{self.reference_voxel_mm:g}mm_v{MESH_CACHE_SCHEMA}.npz"
         )
+        digest = "" if cache is None else _sources_digest([mesh])
+        full = None
         if cache is not None and cache.is_file():
             with np.load(cache, allow_pickle=False) as rec:
-                shape, spacing, origin = rec["shape_zyx"], rec["spacing_xyz"], rec["origin_xyz"]
-                grid = VolumeGrid(
-                    (int(shape[0]), int(shape[1]), int(shape[2])),
-                    (float(spacing[0]), float(spacing[1]), float(spacing[2])),
-                    (float(origin[0]), float(origin[1]), float(origin[2])),
-                )
-                full = Volume(rec["labels"], grid, kind="label", labels=dict(LABELS), metadata={"source": str(mesh)})
-        else:
+                if int(rec["schema"]) == MESH_CACHE_SCHEMA and str(rec["source_sha256"]) == digest:
+                    shape, spacing, origin = rec["shape_zyx"], rec["spacing_xyz"], rec["origin_xyz"]
+                    grid = VolumeGrid(
+                        (int(shape[0]), int(shape[1]), int(shape[2])),
+                        (float(spacing[0]), float(spacing[1]), float(spacing[2])),
+                        (float(origin[0]), float(origin[1]), float(origin[2])),
+                    )
+                    full = Volume(
+                        rec["labels"], grid, kind="label", labels=dict(LABELS), metadata={"source": str(mesh)}
+                    )
+        if full is None:
             full = voxelize_mesh(mesh, self.reference_voxel_mm)
             if cache is not None:
                 cache.parent.mkdir(parents=True, exist_ok=True)
-                tmp = cache.with_name(cache.stem + ".tmp.npz")
-                np.savez_compressed(
-                    tmp,
+                save_npz_atomically(
+                    cache,
+                    compressed=True,
+                    schema=np.int64(MESH_CACHE_SCHEMA),
+                    source_sha256=np.str_(digest),
                     shape_zyx=np.asarray(full.grid.shape_zyx),
                     spacing_xyz=np.asarray(full.grid.spacing_xyz),
                     origin_xyz=np.asarray(full.grid.origin_xyz),
                     labels=full.array.astype(np.uint8),
                 )
-                tmp.replace(cache)
         corners = np.concatenate(
             [
                 frame_pixel_centers_world(pose, sweep.frame_shape_hw, sweep.spacing_rc).reshape(-1, 3)[[0, -1]]
