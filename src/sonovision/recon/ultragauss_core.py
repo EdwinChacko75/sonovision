@@ -292,7 +292,7 @@ class PlaneBounds:
 
     index: torch.Tensor  # [M] indices into the store
     boxes: torch.Tensor  # [M, 4] long: row_min, row_max, col_min, col_max (inclusive, clipped)
-    mu_plane: torch.Tensor  # [M, 3] means in plane coordinates (col axis, row axis, normal)
+    mu_plane: torch.Tensor  # [M, 3] means as coefficients of the plane's (col axis, row axis, normal)
 
     @property
     def n_accepted(self) -> int:
@@ -305,10 +305,16 @@ def plane_bounds(store: GaussianStore, plane: PlaneFrame, chi2: float = CHI2_3_9
 
     The paper writes Eq 14 with cofactors and the determinant of the precision matrix; that ratio
     is exactly ``Sigma_kk``, computed here as ``||L^-1 n_k||^2`` (Appendix A) without a determinant.
+
+    Plane coordinates are the coefficients of the frame's own axes, ``c = R^-1 (x - origin)``, because
+    that is where pixel (row, col) sits at ``(col * sc, row * sr, 0)``. They are taken with the dual
+    basis ``R^-T``, which is ``R`` itself only for an orthonormal frame. Sweeps admitted with a relaxed
+    ``rigid_atol`` carry slightly scaled or sheared axes, and using ``R^T`` as the inverse there puts
+    each box up to a pixel or more away from the pixels its Gaussian is evaluated at.
     """
-    rotation = plane.rotation.to(store.mu.dtype)
-    mu_plane = (store.mu - plane.origin.to(store.mu.dtype)) @ rotation  # == R^T (mu - origin)
-    half = math.sqrt(chi2) * store.marginal_sigma(rotation)  # [N, 3] along (u, v, n)
+    dual = torch.linalg.inv(plane.rotation.to(store.mu.dtype)).transpose(0, 1)  # columns: rows of R^-1
+    mu_plane = (store.mu - plane.origin.to(store.mu.dtype)) @ dual  # == R^-1 (mu - origin)
+    half = math.sqrt(chi2) * store.marginal_sigma(dual)  # [N, 3]: sqrt((R^-1 Sigma R^-T)_kk) along (u, v, n)
     accept = mu_plane[:, 2].abs() <= half[:, 2]
     sr, sc = plane.spacing_rc
     h, w = plane.shape_hw
