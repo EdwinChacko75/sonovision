@@ -37,6 +37,9 @@ fraction-protocol run); open those in separate sessions. The four runs above sha
 (the DynUNet trained on compounded volumes) and the eight test kidneys, and every withheld plane
 they show is the plane that was scored.
 
+Frames-route runs (`seg=frames_*`: 2D frame segmentation fused onto the grid) open the same way and can
+share a review session with volume-route runs of the same frames; their notice says "frames route".
+
 The command prints one URL, for example `http://127.0.0.1:41237/?secret=...`. Open it from VS Code:
 the Remote-SSH session forwards the port automatically. Then Command Palette, **Simple Browser:
 Show**, paste the whole URL. A browser on your laptop works with the same URL. The page removes the
