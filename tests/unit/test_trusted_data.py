@@ -96,6 +96,61 @@ def test_load_reslices_real_texture_with_exact_masks_and_references(trusted_root
     assert case.metadata["acquisition"] == "resliced_reference_volume"
 
 
+def test_reference_volumes_skip_the_reslice_and_match_the_loaded_case(trusted_root, tmp_path, monkeypatch):
+    dataset = _dataset(trusted_root, cache_dir=tmp_path / "cache")
+    case = dataset.load("206L")
+
+    def no_reslice(*args, **kwargs):
+        raise AssertionError("reference_volumes must not reslice a sweep")
+
+    monkeypatch.setattr("sonovision.data.datasets.trusted.reslice_sweep", no_reslice)
+    for _ in range(2):  # cold, then from the cache written by load()
+        intensity, labels = dataset.reference_volumes("206L")
+        np.testing.assert_array_equal(intensity.array, case.reference_intensity_volume.array)
+        np.testing.assert_array_equal(labels.array, case.reference_label_volume.array)
+        assert intensity.grid.same_geometry(case.reference_intensity_volume.grid)
+        assert labels.labels == {1: "kidney"} and labels.kind == "label"
+    with pytest.raises(KeyError):
+        dataset.reference_volumes("999L")
+
+
+def test_viewer_references_follow_runs_made_on_another_machine(trusted_root, tmp_path):
+    from types import SimpleNamespace
+
+    from omegaconf import OmegaConf
+
+    from sonovision.viz.scene import load_references
+
+    elsewhere = "/nonexistent-machine/capstone/data"  # the machine the run was made on
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    data = {
+        "_target_": "sonovision.data.datasets.trusted.TrustedKidneyDataset",
+        "root": f"{elsewhere}/{trusted_root.name}",
+        "cache_dir": f"{elsewhere}/cache/trusted",
+        "sweeps": [{"kind": "linear", "n_frames": 6, "extent_mm": 8.0}],
+        "frame": {"shape_hw": [16, 12], "spacing_rc": [0.8, 0.8], "probe_offset_mm": 1.0},
+    }
+    OmegaConf.save(OmegaConf.create({"paths": {"data_root": elsewhere}, "data": data}), run_dir / "config.yaml")
+    run = SimpleNamespace(directory=run_dir, subject="206L", metadata={}, label="aws-run")
+    with pytest.raises(ValueError, match="layout not found"):  # a ValueError the viewer reports, not a crash
+        load_references(run)
+    references = load_references(run, data_root=trusted_root.parent)
+    expected = _dataset(trusted_root).load("206L")
+    np.testing.assert_array_equal(references.labels.array, expected.reference_label_volume.array)
+    assert (trusted_root.parent / "cache" / "trusted").is_dir()  # the cache moved with the root
+
+
+def test_default_reference_volumes_come_from_the_loaded_case(trusted_root):
+    from sonovision.data.datasets.base import SweepDataset
+
+    dataset = _dataset(trusted_root)
+    case = dataset.load("206R")
+    intensity, labels = SweepDataset.reference_volumes(dataset, "206R")
+    np.testing.assert_array_equal(intensity.array, case.reference_intensity_volume.array)
+    np.testing.assert_array_equal(labels.array, case.reference_label_volume.array)
+
+
 def test_downsample_keeps_world_positions_and_majority_labels():
     grid = VolumeGrid((8, 6, 4), (0.5, 0.5, 0.5), origin_xyz=(1.0, 2.0, 3.0))
     intensity = Volume(np.arange(8 * 6 * 4, dtype=np.float32).reshape(8, 6, 4) / 200, grid)

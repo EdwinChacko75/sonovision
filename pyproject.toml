@@ -35,6 +35,8 @@ dependencies = [
 
 [project.optional-dependencies]
 viz = ["pyvista>=0.44", "vtk>=9.3", "matplotlib>=3.8", "trimesh>=4", "imageio>=2.34"]
+# Browser viewer (sonovision-web): trame-pyvista pins its own trame, wslink and vuetify stack; 0.3.x still moves fast.
+web = ["sonovision[viz]", "pyvista>=0.48", "trame-pyvista>=0.3.6,<0.4"]
 monai = ["monai>=1.4"]
 nnunet = ["nnunetv2>=2.5"]
 # Official MedSAM2 fork (provides the `sam2` package with the in-memory video predictor). Build without the
@@ -48,7 +50,7 @@ dev = [
   "pre-commit>=3.7",
   "types-PyYAML",
 ]
-all = ["sonovision[viz,monai,nnunet,dev]"]  # medsam2 is opt-in (git dependency)
+all = ["sonovision[viz,web,monai,nnunet,dev]"]  # medsam2 is opt-in (git dependency)
 
 [project.scripts]
 sonovision-reconstruct = "sonovision.cli.reconstruct:main"
@@ -57,6 +59,7 @@ sonovision-evaluate = "sonovision.cli.evaluate:main"
 sonovision-train = "sonovision.cli.train:main"
 sonovision-benchmark = "sonovision.cli.benchmark:main"
 sonovision-viewer = "sonovision.cli.viewer:main"
+sonovision-web = "sonovision.cli.web:main"
 sonovision-synth = "sonovision.cli.synth:main"
 sonovision-prepare-ultra-nerf = "sonovision.cli.prepare_ultra_nerf:main"
 sonovision-results = "sonovision.cli.results:main"

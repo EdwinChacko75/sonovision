@@ -144,6 +144,30 @@ def test_pipeline_artifacts_roundtrip_physical_geometry_masks_and_finite_reports
     assert result.report.get("segmentation_inference_seconds").value >= 0
 
 
+def test_idw_backfilled_voxels_are_reported_and_saved_as_their_own_coverage_class(tmp_path, tiny_case):
+    from sonovision.recon.compounding_idwfill import BackfilledCompoundingReconstructor
+
+    case = SweepCase(tiny_case.sweep, tiny_case.label_volume, tiny_case.intensity_volume)
+    params = {"method": "distance_weighted", "grid_spacing_xyz": (1.6, 1.6, 1.6), "kernel_radius_mm": 1.0}
+    hybrid = run_case(case, BackfilledCompoundingReconstructor(**params), ThresholdSegmenter(), tmp_path / "h", seed=7)
+    plain = run_case(case, CompoundingReconstructor(**params), ThresholdSegmenter(), tmp_path / "p", seed=7)
+    extras = hybrid.reconstruction.extras
+    imputed = extras["idw_filled_mask"]
+    assert imputed.any() and not (imputed & extras["filled_coverage_mask"]).any()
+    # observed / filled / total keep the compounder's meaning, identical to plain compounding on the same frames
+    for name in ("observed_coverage", "filled_coverage", "total_coverage"):
+        assert hybrid.report.get(name).value == plain.report.get(name).value
+    assert hybrid.report.get("idw_filled_coverage").value == pytest.approx(float(imputed.mean()))
+    assert hybrid.report.get("total_coverage").value + hybrid.report.get("idw_filled_coverage").value == pytest.approx(
+        1
+    )
+    saved = load_volume(tmp_path / "h" / "idw_filled_mask.nii.gz")
+    assert saved.grid.same_geometry(hybrid.reconstruction.volume.grid)
+    assert np.array_equal(saved.array, imputed.astype(np.float32))
+    assert "idw_filled_coverage" not in {m.name for m in plain.report.metrics}
+    assert not (tmp_path / "p" / "idw_filled_mask.nii.gz").exists()
+
+
 def test_evaluation_switches_disable_requested_scores(tmp_path):
     result = run_case(
         _case(),

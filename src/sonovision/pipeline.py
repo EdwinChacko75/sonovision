@@ -165,6 +165,13 @@ def run_case(
     filled = reconstruction.extras.get("filled_mask")
     if observed is not None:
         report.extend(coverage_metrics(observed, filled))
+    extrapolated = reconstruction.extras.get("idw_filled_mask")
+    if extrapolated is not None:
+        # Voxels a method imputed beyond the compounder's support (recon=compounding_idwfill): a separate
+        # class, so observed/filled/total coverage mean the same for every method.
+        report.add(
+            MetricValue("idw_filled_coverage", float(np.asarray(extrapolated, dtype=bool).mean()), category="coverage")
+        )
     report.extend(
         evaluate_withheld(
             reconstruction,
@@ -269,7 +276,7 @@ def run_case(
         save_sweep(withheld, destination / "withheld.npz")
         # The renders the withheld metrics scored (model renderer, or the volume resampled), for figures.
         np.savez_compressed(destination / "withheld_rendered.npz", images=withheld_rendered)
-    for key in ("weights", "coverage_mask", "filled_mask", "filled_coverage_mask"):
+    for key in ("weights", "coverage_mask", "filled_mask", "filled_coverage_mask", "idw_filled_mask"):
         array = reconstruction.extras.get(key)
         if array is not None:
             save_volume(Volume(np.asarray(array, dtype=np.float32), grid), destination / f"{key}.nii.gz")

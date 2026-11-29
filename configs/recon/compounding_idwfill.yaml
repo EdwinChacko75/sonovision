@@ -1,0 +1,9 @@
+# Compounding where frames were observed, Tanish's IDW (k nearest training pixels, bench/methods/idw.py) in every
+# voxel the kernel and the local hole fill never reached: the hybrid the TRUSTED coverage-gap rows argue for
+# (docs/results_trusted.md). Compounding parameters as in compounding.yaml; observed voxels are unchanged.
+defaults:
+  - compounding
+  - _self_
+_target_: sonovision.recon.compounding_idwfill.BackfilledCompoundingReconstructor
+idw_k: 4        # neighbours; weights 1 / max(d, 1e-6 mm)^2
+idw_workers: 4  # cKDTree query threads (-1 = every core); not part of the cache key
