@@ -90,5 +90,5 @@ def test_rescored_metrics_join_the_run_but_never_replace_a_recorded_one(tmp_path
     assert s1["reference_common/ssim"] == 0.9 and s1["withheld_psnr"] == 30.0
     assert "reference_common/ssim" not in {m.name for m in record.reports["s2"].metrics}
     MetricReport("other", "Compounding", rescored).save(run / "s2" / "rescored.json")
-    with pytest.raises(ValueError, match="disagrees with metrics.json"):
+    with pytest.raises(ValueError, match=r"disagrees with metrics\.json"):
         load_run(run)
