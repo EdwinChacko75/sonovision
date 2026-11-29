@@ -297,6 +297,10 @@ and the nearest-frame distance depend on the split only and are identical across
 
 | method | buffer | withheld PSNR (dB) | withheld SSIM | 3D SSIM vs source | fit time |
 |---|---|---|---|---|---|
+| compounding + IDW backfill (`compounding_idwfill`) | 0 | 27.94 ± 0.61 | 0.67 | 0.91 | 64 s |
+| | 2 | 25.35 ± 0.70 | 0.56 | 0.89 | 42 s |
+| | 5 | 23.35 ± 0.86 | 0.48 | 0.86 | 38 s |
+| | 10 | 20.38 ± 1.52 | 0.42 | 0.78 | 38 s |
 | IDW (k = 4) | 0 | 27.78 ± 0.59 | 0.66 | 0.94 | 1.5 s |
 | | 2 | 24.94 ± 0.68 | 0.54 | 0.91 | 1.7 s |
 | | 5 | 23.01 ± 0.85 | 0.46 | 0.88 | 2.5 s |
@@ -322,6 +326,11 @@ What the gap shows, which the locked protocol could not:
 
 - The point methods win at every buffer, IDW ahead of nearest by at most 0.3 dB, in seconds.
   They render every withheld plane from the closest fitted frames and never leave a hole.
+- The hybrid (`recon=compounding_idwfill`, 2026-11-29: compounding wherever the kernel or the local
+  hole fill touched a voxel, IDW in every other voxel) takes the top row at every buffer, 0.2 to
+  0.4 dB above IDW on the block, with a 3D SSIM between IDW's and compounding's (0.91 to 0.78):
+  observed voxels keep compounding's averaging, the hole takes IDW. Fit times are under a shared
+  CPU; alone it is compounding plus a few seconds.
 - ImplicitVol is the only neural method that bridges the block (24.7 dB at buffer 0 on every
   kidney), 3 dB behind IDW at buffers 0 to 5 and 3.2 dB behind at buffer 10, where its fits
   split into two groups (per kidney 14.6 to 14.7 and 18.1 to 18.6 dB). The buffer-10 row uses a
@@ -395,7 +404,5 @@ python scripts/recon_figures.py lattice --subject 263L --out outputs/figures/263
 - Ultra-NeRF with the paper's 0.9 SSIM + 0.1 L2 loss (ablation; adaptation uses MSE).
 - The gap-protocol rows of Tanish's Fourier MLP, hash grid and Gaussian field and of his two
   compounding kernels (running 2026-11-29), and UltraGauss with a one-hour budget at buffer 0.
-- A hybrid that keeps compounding where frames were observed and fills unobserved voxels with
-  IDW, which the gap rows argue for as the default.
 - Segmenters trained on the neural volumes rather than on compounded ones.
 - The inter-annotator ceiling (Annotator1 vs Annotator2 vs STAPLE) for the segmentation table.
