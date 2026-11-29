@@ -3,9 +3,18 @@ import json
 import numpy as np
 import pytest
 
-from sonovision.data.types import VolumeGrid
-from sonovision.eval.metrics import coverage_metrics, dice, per_class_dice, psnr, ssim, surface_distances
+from sonovision.data.types import Volume, VolumeGrid
+from sonovision.eval.metrics import (
+    coverage_metrics,
+    dice,
+    label_error_metrics,
+    per_class_dice,
+    psnr,
+    ssim,
+    surface_distances,
+)
 from sonovision.eval.report import aggregate_reports
+from sonovision.eval.segmentation import score_labels
 from sonovision.eval.types import MetricReport, MetricValue
 from sonovision.geometry.transforms import rotation_matrix
 
@@ -103,3 +112,72 @@ def test_json_report_and_summary_preserve_undefined_counts(tmp_path):
     assert summary["hd95"]["missing_count"] == 1
     with pytest.raises(ValueError, match="finite"):
         MetricValue("invalid", float("inf"))
+
+
+def _values(metrics):
+    return {m.name: m.value for m in metrics}
+
+
+def test_label_errors_measure_millilitres_leaks_and_components():
+    grid = VolumeGrid((40, 10, 10), (2.0, 2.0, 2.0))  # 8 mm^3 voxels
+    ref = np.zeros(grid.shape_zyx, bool)
+    ref[0:10, 2:8, 2:8] = True  # 360 voxels
+    pred = ref.copy()
+    pred[0:10, 2:8, 2] = False  # 60 false negatives
+    pred[10, 2:8, 2:8] = True  # 36 boundary false positives, 2 mm from the organ
+    pred[30, 4, 4] = True  # one leak, 40 mm away, its own component
+    values = _values(label_error_metrics(pred, ref, grid))
+    assert values["reference_volume_ml"] == pytest.approx(360 * 8e-3)
+    assert values["predicted_volume_ml"] == pytest.approx((360 - 60 + 36 + 1) * 8e-3)
+    assert values["false_negative_volume_ml"] == pytest.approx(60 * 8e-3)
+    assert values["false_positive_volume_ml"] == pytest.approx(37 * 8e-3)
+    assert values["false_positive_beyond_10mm_fraction"] == pytest.approx(1 / 37)
+    assert values["predicted_components"] == 2
+
+
+def test_label_errors_declare_undefined_leak_share():
+    grid = VolumeGrid((4, 4, 4), (1.0, 1.0, 1.0))
+    ref = np.zeros(grid.shape_zyx, bool)
+    ref[1:3, 1:3, 1:3] = True
+    exact = {m.name: m for m in label_error_metrics(ref, ref, grid)}
+    assert not exact["false_positive_beyond_10mm_fraction"].defined
+    assert exact["false_positive_volume_ml"].value == 0
+    no_reference = {m.name: m for m in label_error_metrics(ref, np.zeros_like(ref), grid)}
+    assert not no_reference["false_positive_beyond_10mm_fraction"].defined
+    with pytest.raises(ValueError, match="grid shape"):
+        label_error_metrics(ref[:3], ref[:3], grid)
+
+
+def test_score_labels_resamples_onto_the_reference_lattice_and_honours_switches():
+    reference_grid = VolumeGrid((8, 8, 8), (1.0, 1.0, 1.0))
+    reference = np.zeros(reference_grid.shape_zyx, np.uint8)
+    reference[2:6, 2:6, 2:6] = 1
+    reference_volume = Volume(reference, reference_grid, "label", {1: "organ"})
+    # The prediction lives on a coarser grid covering only part of the reference lattice.
+    coarse = VolumeGrid((2, 4, 4), (2.0, 2.0, 2.0))
+    predicted = np.zeros(coarse.shape_zyx, np.uint8)
+    predicted[1, 1:3, 1:3] = 1
+    labels = Volume(predicted, coarse, "label", {1: "organ"})
+    metrics = score_labels(labels, reference_volume, class_names={1: "organ"})
+    names = [m.name for m in metrics]
+    assert names[:3] == ["whole_organ_dice", "mssd_mm", "hd95_mm"]
+    assert not {m.name: m for m in metrics}["dice_class_1"].defined  # binary method, tissue classes undefined
+    assert "false_positive_volume_ml" in names
+    values = _values(metrics)
+    on_reference = _resampled(labels, reference_grid)
+    assert on_reference.shape == reference.shape and on_reference.any()
+    assert values["whole_organ_dice"] == pytest.approx(dice(on_reference, reference > 0).value)
+    assert 0 < values["whole_organ_dice"] < 1  # the uncovered part of the reference counts against it
+    off = score_labels(
+        labels,
+        reference_volume,
+        class_names={1: "organ"},
+        options={"surface_distances": False, "per_class_dice": False, "label_errors": False},
+    )
+    assert [m.name for m in off] == ["whole_organ_dice"]
+
+
+def _resampled(labels, grid):
+    from sonovision.geometry.resample import resample_volume
+
+    return resample_volume(labels, grid).array > 0

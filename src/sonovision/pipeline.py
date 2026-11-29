@@ -14,7 +14,7 @@ import numpy as np
 from sonovision.data.datasets.base import SweepCase
 from sonovision.data.io import save_sweep, save_volume
 from sonovision.data.types import Sweep, Volume
-from sonovision.eval.metrics import coverage_metrics, dice, image_similarity, per_class_dice, surface_distances
+from sonovision.eval.metrics import coverage_metrics, image_similarity
 from sonovision.eval.protocols import (
     evaluate_withheld,
     fitting_subset_metrics,
@@ -25,6 +25,7 @@ from sonovision.eval.protocols import (
     split_withheld,
 )
 from sonovision.eval.report import aggregate_reports as aggregate_metrics
+from sonovision.eval.segmentation import score_labels
 from sonovision.eval.support import (
     INSIDE_FRACTION,
     SUPPORT_GRID_MM,
@@ -37,7 +38,7 @@ from sonovision.eval.support import (
     support_grid,
 )
 from sonovision.eval.types import MetricReport, MetricValue
-from sonovision.geometry.resample import resample_reference, resample_volume
+from sonovision.geometry.resample import resample_reference
 from sonovision.recon.base import ReconstructionResult, Reconstructor
 from sonovision.recon.cache import ReconstructionCache, reconstruct
 from sonovision.seg.base import SegmentationResult, Segmenter
@@ -281,23 +282,14 @@ def run_case(
     if geometry_enabled and segmentation is not None and case.reference_label_volume is not None:
         reference_labels = case.reference_label_volume
         # Evaluate on the full reference lattice so missing reconstruction coverage is penalized.
-        predicted = resample_volume(segmentation.labels, reference_labels.grid)
-        report.add(dice(predicted.array > 0, reference_labels.array > 0, "whole_organ_dice"))
-        if segmentation_options.get("surface_distances", True):
-            report.extend(surface_distances(predicted.array > 0, reference_labels.array > 0, reference_labels.grid))
-        if not segmentation_options.get("per_class_dice", True):
-            pass
-        elif len(segmentation.class_names) == 1:
-            for label_id in reference_labels.labels or {}:
-                report.add(
-                    MetricValue.undefined(
-                        f"dice_class_{label_id}",
-                        "whole-organ binary method does not predict individual tissue classes",
-                        category="segmentation_accuracy",
-                    )
-                )
-        else:
-            report.extend(per_class_dice(predicted.array, reference_labels.array, reference_labels.labels or {}))
+        report.extend(
+            score_labels(
+                segmentation.labels,
+                reference_labels,
+                class_names=segmentation.class_names,
+                options=segmentation_options,
+            )
+        )
         report.metadata["segmentation_evaluation_grid"] = reference_labels.grid.to_dict()
     elif geometry_enabled:
         report.add(
