@@ -45,9 +45,9 @@ evaluation. It rejects real datasets; real evaluation references cannot be reuse
 | `recon/studio.py`, `studio_core.py`, `training/recon_module.py` | Adapted per-case neural ultrasound optimization and native model rendering; labelled display-volume surrogate |
 | `recon/implicitvol.py`, `implicitvol_core.py`, `training/implicitvol_module.py`, `training/percase.py` | Adapted ImplicitVol implicit volume on known poses (optional delta pose refinement); shared per-case Lightning fit helper |
 | `recon/ultragauss.py`, `ultragauss_core.py`, `training/ultragauss_module.py` | UltraGauss from the paper: Gaussian set, chi-square plane bounds, pair rasteriser, shadow, density control with Adam-state surgery, wall-clock snapshots |
-| `seg/base.py`, `seg/threshold.py` | Shared label contract and binary threshold baseline |
+| `seg/base.py`, `seg/threshold.py`, `seg/postprocess.py` | Shared label contract, binary threshold baseline, and the largest-component step every whole-organ segmenter is scored after |
 | `training/`, `seg/dynunet.py` | Verified adapted Lightning/MONAI training, checkpoints and sliding-window inference |
-| `eval/` | Metric definitions, withheld-frame protocol and strict JSON reports |
+| `eval/` | Metric definitions, withheld-frame protocol and strict JSON reports; `eval/support.py` is the common support (the compounding baseline's observed footprint) every method is scored on |
 | `pipeline.py` | Scientific orchestration and subject artifacts |
 | `cli/` | Hydra commands, selected subject splits and environment/config capture |
 | `viz/viewer.py` | Optional PyVista/VTK educational display and exports |

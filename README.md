@@ -212,7 +212,7 @@ sonovision-evaluate data=trusted seg=medsam2 device=cuda subjects=[206L] \
   eval.segmentation.prompts.source=reference_oracle paths.weights_dir=$PWD/weights
 ```
 
-Compare runs on their common subjects (mean ± std, undefined metrics counted, never imputed):
+Compare runs on their common subjects (mean ± sample std, undefined metrics counted, never imputed):
 
 ```bash
 sonovision-results threshold=outputs/run-a medsam2=outputs/run-b \

@@ -112,7 +112,9 @@ cyst). Parts of the kidney need labels that do not exist yet.
 The server listens on a loopback address only, and wslink refuses any client without the
 per-launch key in the URL; the key is never passed on a command line, where other users of the
 machine could read it. All panes travel inside that authenticated connection, never as files.
-TRUSTED is under a data-use agreement: what the viewer shows stays with the team. Screenshots go next
+TRUSTED is under a data-use agreement: what the viewer shows stays with the team, and as
+educational material the viewer must cite the dataset; the page shows the citation each run's
+`dataset.json` records (Ndzimbong et al., *Scientific Data* 12:615, 2025, for TRUSTED). Screenshots go next
 to the runs, to `outputs/viewer/` for runs under `outputs/` (not in Git); do not post TRUSTED pictures outside the team or into the repository.
 
 ## Troubleshooting

@@ -71,8 +71,9 @@ by hand. The bucket mirrors the local tree:
 | `outputs/<run>/` | `s3://sonovision-capstone-216241083409/outputs/<run>/` | `sonovision-sync push outputs/<run> --tier records\|artefacts\|checkpoints\|all`, `sonovision-sync pull <run> --tier ...`, `sonovision-sync list [prefix]` |
 | `data/cache/reconstructions/` | `s3://.../data/cache/reconstructions/` | `sonovision-sync push-cache`, `sonovision-sync pull-cache` (also carried by `make aws-upload-cache` / `aws-pull-data`) |
 
-Tiers are cumulative. `records` is `metrics.json`, `metadata.json`, configs, logs, tables and
-figures: a few MB per run. `artefacts` adds the reconstructed and segmented volumes, frame arrays,
+Tiers are cumulative. `records` is `metrics.json`, `metadata.json`, configs, logs, tables,
+figures and `git_diff.patch` (a run from a checkout with uncommitted changes saves them there, next
+to `environment.json`, so its exact code can be restored): a few MB per run. `artefacts` adds the reconstructed and segmented volumes, frame arrays,
 withheld renders and the viewer's VTI/STL exports (20 to 40 MB per subject). `checkpoints` adds
 `*.ckpt` and TensorBoard logs: the expensive part of a neural run, 50 to 200 MB per subject. `all`
 adds everything else except foundation-model weight files (`*.pt`, `*.pth`, `*.safetensors`),

@@ -65,6 +65,36 @@ reference intensity is view-independent echogenicity, whereas simulated frames i
 image degradations; their discrepancy is not a reconstruction-only error. CT intensity is
 not treated as an ultrasound intensity ground truth.
 
+Withheld frames are scored over every pixel (`withheld_psnr`, `withheld_ssim`); holes count as
+zeros. `fov_psnr` keeps the non-zero measured pixels and `organ_psnr` the pixels inside the frame's
+organ mask (needs frame masks; undefined on a frame without organ).
+
+**Common support (since 2026-11-29, audit F-03 and F-11).** Whole-grid 3D scores and whole-sweep
+withheld scores mix how well a method fills in between its frames with what it guesses where no
+frame looked, in a proportion fixed by the geometry. Every run therefore also scores against one
+footprint, the same for every method on a case: the voxels the locked compounding baseline
+observes from the fitting frames (distance-weighted kernel of radius 1.5 mm, before hole filling;
+`eval.reconstruction.common_support`, `support_kernel_mm`). It is built from the modelling sweep
+only, never from a reference.
+
+| metric | support |
+|---|---|
+| `reference_common/psnr`, `reference_common/ssim` | source-volume voxels inside the footprint: the 3D score to compare methods on |
+| `reference_unobserved/psnr`, `reference_unobserved/ssim` | source-volume voxels outside it: extrapolation, reported apart |
+| `withheld_inside_psnr`, `withheld_inside_ssim` (`withheld_inside_count`) | withheld frames with at least `inside_fraction` (0.95) of their field of view in the footprint |
+| `withheld_beyond_psnr`, `withheld_beyond_ssim` (`withheld_beyond_count`) | the other withheld frames |
+| `common_support_fraction` | the footprint's share of the grid (78.1 % on every TRUSTED kidney) |
+
+`scripts/rescore_common_support.py` adds the same metrics to runs made before they existed, from
+the saved fitting frames, volume and scored withheld planes, without refitting.
+
+**Conventions that change numbers.** PSNR uses a peak of 1.0 (the brightest withheld TRUSTED pixel
+is 0.86), so absolute dB values do not compare with papers that use the image maximum. `mssd_mm`
+averages the two directed mean surface distances; MONAI's symmetric ASSD pools them and runs 16 to
+45 % higher on our masks. SSIM uses the uniform window above; with a Gaussian window, 3D SSIM
+differences of 0.01 or less can change sign, so treat them as ties. Tables report the mean ± the
+sample standard deviation (`ddof=1`) over subjects.
+
 ## Undefined metrics and reporting
 
 - Dice is undefined when both masks have no foreground. If only one is empty, Dice is zero.
@@ -104,7 +134,7 @@ be checked against the published per-view numbers:
 | fitting planes | sweep `linear0` ("axial") | scored with `eval.reconstruction.fitting_planes=true` as `fitting_psnr` / `fitting_ssim` (the papers' "train" columns); see the note below the table |
 | test planes | sweep `linear1`, withheld whole via `withheld_sweep_ids=[linear1]` | the papers' orthogonal "sagittal" column; coronal (planes normal to depth) is not expressible as a probe-above-organ sweep and is omitted |
 | metrics | PSNR, SSIM (`skimage`, window 7) | the papers do not state their SSIM implementation; UltraGauss reports PSNR divided by 10 |
-| budget | 100k frame-steps per kidney | "convergence" rows in the papers |
+| budget | Ultra-NeRF 100k, ImplicitVol 200k frame-steps per kidney; UltraGauss one hour | the published sizes and our convergence sweeps on 206L; "convergence" rows in the papers |
 
 Remaining differences from the papers: organ (kidney vs fetal brain), an organ that may exceed
 the 96 mm cube, and the SSIM implementation.
@@ -165,10 +195,17 @@ any of them creates a new protocol version; results across versions are not comp
 | withheld planes | `withheld_fraction=0.1`, deterministic, stratified per sweep (`seed=0`) | the fan sweep's planes are oblique to both linear sweeps |
 | split | `split_seed=0`, fractions 0.7 / 0.15 / 0.15, **grouped by patient** (`dataset.groups`) | both kidneys of a patient stay together |
 | reconstruction grid | from fitting frames only, 1.0 mm (`recon.grid_spacing_xyz`) | never from the reference |
-| segmentation metrics | whole-kidney Dice, MSSD mm (mean symmetric surface distance), HD95 mm on the reference grid | surface distances in mm, not voxels |
-| reconstruction metrics | withheld-plane PSNR/SSIM, 3D SSIM/PSNR to the source volume over its support | the source volume generated the frames, so 3D similarity is well defined |
+| segmentation metrics | whole-kidney Dice, MSSD mm (mean symmetric surface distance), HD95 mm on the reference grid, after keeping the largest 26-connected foreground component for every segmenter | surface distances in mm, not voxels; the same post-processing for every segmenter |
+| reconstruction metrics | withheld-plane PSNR/SSIM; 3D SSIM/PSNR to the source volume on the common support (`reference_common/*`), with the rest reported apart (`reference_unobserved/*`) | the source volume generated the frames, so 3D similarity is well defined; the common support is the same voxels for every method |
 | prompts (MedSAM2 only) | `reference_oracle`, `margin_vox=3` | recorded in every report as a user-interaction stand-in |
-| reporting | `sonovision-results` on the **test** split, common subjects, mean ± std, undefined counted | paired comparison |
+| reporting | `sonovision-results` on the **test** split, common subjects, mean ± sample std (`ddof=1`), undefined counted | paired comparison |
+
+**Revision 2026-11-29 (audit fixes).** Three settings changed after the audit of 2026-11-29:
+DynUNet now keeps its largest foreground component like MedSAM2 and the threshold baseline
+(F-02), the 3D reference scores compare methods on the common support (F-03), and the tables
+report the sample standard deviation (F-07). Reconstructions, splits, inputs and withheld frames
+are unchanged. Every table in `docs/results_trusted.md` was regenerated under these settings;
+whole-grid 3D scores and the raw-argmax DynUNet rows stay in the run records.
 
 Known caveats attached to every TRUSTED result: frames are resliced from one real volume
 (artefacts frozen to the original probe direction; frames never disagree), so reconstruction
