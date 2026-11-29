@@ -83,6 +83,32 @@ def test_k_larger_than_the_training_set_is_rejected_at_fit():
         BackfilledCompoundingReconstructor(idw_k=1000).fit(_two_planes())
 
 
+def test_k_check_runs_even_when_nothing_needs_backfilling():
+    """A config that cannot backfill must fail on every sweep, not only on the first with a gap."""
+    image = np.arange(12, dtype=np.float32).reshape(3, 4) / 12
+    sweep = Sweep(image[None], np.eye(4)[None], (1.0, 1.0), "plane", pose_source="simulated")
+    grid = VolumeGrid((1, 3, 4), (1, 1, 1))
+    assert (
+        BackfilledCompoundingReconstructor(method="nearest", hole_fill_radius_vox=0)
+        .fit(sweep, grid)
+        .extras["idw_filled_fraction"]
+        == 0.0
+    )
+    with pytest.raises(ValueError, match="exceeds the 12 training points"):
+        BackfilledCompoundingReconstructor(method="nearest", hole_fill_radius_vox=0, idw_k=13).fit(sweep, grid)
+
+
+def test_idw_reconstructor_and_hybrid_share_the_workers_rule():
+    from sonovision.recon.idw import IDWReconstructor
+
+    for bad in (0, -2, True, 1.5):
+        with pytest.raises(ValueError, match="positive integer or -1"):
+            IDWReconstructor(workers=bad)
+        with pytest.raises(ValueError, match="positive integer or -1"):
+            BackfilledCompoundingReconstructor(idw_workers=bad)
+    assert IDWReconstructor(workers=-1).workers == BackfilledCompoundingReconstructor(idw_workers=-1).idw_workers == -1
+
+
 def test_config_builds_the_hybrid_with_the_compounding_defaults():
     with initialize_config_dir(config_dir=str(CONFIGS), version_base=None):
         cfg = compose(config_name="config", overrides=["recon=compounding_idwfill"])

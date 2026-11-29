@@ -8,6 +8,12 @@ voxel with the IDW estimate of :mod:`sonovision.recon.idw` (inverse-squared-dist
 nearest training pixel centres). Observed voxels are bit-identical to :class:`CompoundingReconstructor`
 with the same parameters; only unobserved voxels change. Planes are resampled from the volume, as for
 plain compounding, so the result is cacheable. Simplified baseline: no acoustic model, no physics.
+
+Coverage keeps its meaning across methods: ``coverage_mask`` and ``filled_mask`` are the compounder's
+observed and locally hole-filled voxels, exactly as for :class:`CompoundingReconstructor`. The voxels
+imputed by IDW are a third, disjoint class, ``idw_filled_mask``, which the pipeline reports as
+``idw_filled_coverage`` and saves as ``idw_filled_mask.nii.gz``; ``total_coverage`` plus
+``idw_filled_coverage`` is 1 for this method.
 """
 
 from __future__ import annotations
@@ -21,7 +27,7 @@ from scipy.spatial import cKDTree
 from sonovision.data.types import Sweep, VolumeGrid
 from sonovision.recon.base import IntegrationStatus, MethodInfo, ReconstructionResult
 from sonovision.recon.compounding import CompoundingReconstructor
-from sonovision.recon.idw import positive_int, predict, training_points
+from sonovision.recon.idw import positive_int, predict, query_workers, training_points
 
 
 class BackfilledCompoundingReconstructor(CompoundingReconstructor):
@@ -44,15 +50,18 @@ class BackfilledCompoundingReconstructor(CompoundingReconstructor):
     def __init__(self, *, idw_k: int = 4, idw_workers: int = 4, **compounding: Any) -> None:
         super().__init__(**compounding)
         self.idw_k = positive_int("idw_k", idw_k)
-        if not isinstance(idw_workers, int) or isinstance(idw_workers, bool) or (idw_workers < 1 and idw_workers != -1):
-            raise ValueError(f"idw_workers must be a positive integer or -1 (every core), got {idw_workers!r}")
-        self.idw_workers = idw_workers
+        self.idw_workers = query_workers("idw_workers", idw_workers)
 
     def cache_params(self) -> dict[str, Any]:
         # idw_workers is a thread count: it changes nothing numerically, so it stays out of the key.
         return {**super().cache_params(), "idw_k": self.idw_k}
 
     def _fit(self, sweep: Sweep, grid: VolumeGrid) -> ReconstructionResult:
+        # Same check as IDWReconstructor, before any work: a config that cannot backfill fails on every
+        # sweep, not only on the first one whose grid the kernel leaves partly unobserved.
+        n_pixels = len(sweep) * sweep.frame_shape_hw[0] * sweep.frame_shape_hw[1]
+        if self.idw_k > n_pixels:
+            raise ValueError(f"idw_k={self.idw_k} exceeds the {n_pixels} training points")
         result = super()._fit(sweep, grid)
         unobserved = ~np.asarray(result.extras["filled_coverage_mask"], dtype=bool)
         start = time.perf_counter()
@@ -60,10 +69,9 @@ class BackfilledCompoundingReconstructor(CompoundingReconstructor):
         if unobserved.any():
             train_xyz, train_val = training_points(sweep)
             n_training = len(train_xyz)
-            if self.idw_k > n_training:
-                raise ValueError(f"idw_k={self.idw_k} exceeds the {n_training} training points")
             tree = cKDTree(train_xyz)
-            centres = grid.voxel_centers_world().reshape(-1, 3)[unobserved.reshape(-1)]
+            # Centres of the unobserved voxels only (C order, as the boolean assignment below); no dense grid.
+            centres = grid.index_to_world(np.argwhere(unobserved)[:, ::-1])
             predicted, _ = predict(tree, train_val, centres, self.idw_k, self.idw_workers)
             values = result.volume.array
             values[unobserved] = np.clip(predicted, 0.0, 1.0).astype(np.float32)
