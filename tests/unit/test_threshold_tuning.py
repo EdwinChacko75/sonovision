@@ -176,6 +176,56 @@ def test_label_error_rescoring_reproduces_the_recorded_dice(frames_runs, tmp_pat
         rescore.main([str(run)])
 
 
+def test_false_positive_redistribution_metrics(frames_runs, tmp_path):
+    from sonovision.eval.segmentation import empty_frame_false_positives, shared_false_positive_fraction
+    from sonovision.viz.scene import build_run_dataset
+
+    grid = VolumeGrid((6, 6, 6), (1.0, 1.0, 1.0))
+    reference = np.zeros(grid.shape_zyx, np.uint8)
+    reference[2:4, 2:4, 2:4] = 1
+    mine, theirs = reference.copy(), reference.copy()
+    mine[0, 0, 0:4] = 1  # four false positives
+    theirs[0, 0, 0:1] = 1  # one of them shared
+    theirs[5, 5, 5] = 1  # and one of its own, which does not count
+    volumes = [Volume(a, grid, "label", {1: "whole_organ"}) for a in (mine, theirs, reference)]
+    assert shared_false_positive_fraction(*volumes).value == pytest.approx(1 / 4)
+    assert not shared_false_positive_fraction(volumes[2], volumes[1], volumes[2]).defined
+    # Empty-mask frames of a real run: a volume labelled everywhere is wrong on every pixel of them.
+    run = _copy(frames_runs["test"], tmp_path)
+    case = run / SUBJECT
+    labels = load_volume(case / "segmentation.nii.gz")
+    sweep = build_run_dataset(run, SUBJECT).load(SUBJECT).sweep
+    empty = [i for i, mask in enumerate(sweep.masks) if not mask.any()]
+    if not empty:  # make the first frame an empty one
+        sweep.masks[0] = 0
+        empty = [0]
+    full = Volume(np.ones_like(labels.array), labels.grid, "label", labels.labels)
+    none = Volume(np.zeros_like(labels.array), labels.grid, "label", labels.labels)
+    values = {m.name: m for m in empty_frame_false_positives(full, sweep)}
+    assert values["empty_fitting_frames"].value == len(empty)
+    assert 0 < values["empty_frame_false_positive_pixel_fraction"].value <= 1
+    assert values["empty_frames_with_false_positives_fraction"].value == 1.0
+    assert {m.name: m.value for m in empty_frame_false_positives(none, sweep)}[
+        "empty_frame_false_positive_pixel_fraction"
+    ] == 0
+    chosen = [sweep.frame_ids[i] for i in range(len(sweep)) if i not in empty]
+    assert not empty_frame_false_positives(full, sweep, chosen)[1].defined  # none of the chosen frames is empty
+    with pytest.raises(ValueError, match="not in the sweep"):
+        empty_frame_false_positives(full, sweep, ["no-such-frame"])
+    # The script adds both families beside the label errors.
+    rescore = _script("rescore_label_errors")
+    rescore.main([str(run), "--shared-fp-with", str(frames_runs["test_again"]), "--empty-frames"])
+    rescored = MetricReport.load(case / RESCORED_FILE)
+    names = {m.name: m for m in rescored.metrics}
+    assert "empty_fitting_frames" in names and "false_positive_shared_fraction" in names
+    shared = names["false_positive_shared_fraction"]
+    assert not shared.defined or shared.value == 1.0  # the other run has the same labels
+    notes = rescored.metadata["sources"]["scripts/rescore_label_errors.py"]
+    assert notes["false_positive_shared_with"] == str(frames_runs["test_again"])
+    with pytest.raises(SystemExit, match="needs the same subjects"):
+        rescore.main([str(run), "--shared-fp-with", str(tmp_path)])
+
+
 def test_common_support_rescoring_merges_and_skips_only_its_own_entry(frames_runs, tmp_path):
     rescore = _script("rescore_label_errors")
     common = _script("rescore_common_support")

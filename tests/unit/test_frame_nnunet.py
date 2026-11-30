@@ -1,4 +1,4 @@
-"""nnU-Net 2D frame segmenter: images only, one case per frame, provenance recorded (stub predictor, no nnunetv2)."""
+"""nnU-Net 2D frame segmenter: images only, lattice-shaped probabilities, provenance (stub predictor, no nnunetv2)."""
 
 import json
 from dataclasses import replace
@@ -36,8 +36,9 @@ class StubModel:
 
     def predict_frame_stack(self, frames, spacing_rc):
         self.calls.append((frames.shape, tuple(spacing_rc)))
-        scored = (frames - frames.mean()) / (frames.std() + 1e-6)  # per case, like nnU-Net's z-score
-        foreground = 1.0 / (1.0 + np.exp(-scored))
+        # Per frame, like NnUNetModel: every frame is its own case with its own z-score.
+        mean = frames.mean(axis=(1, 2), keepdims=True)
+        foreground = 1.0 / (1.0 + np.exp(-(frames - mean) / (frames.std(axis=(1, 2), keepdims=True) + 1e-6)))
         return np.stack([1.0 - foreground, foreground]).astype(np.float32)
 
 
@@ -63,8 +64,8 @@ def test_frames_are_predicted_one_case_each_on_the_lattice_and_masks_are_refused
     probabilities = segmenter.predict_frames(sweep)
     assert probabilities.shape == sweep.images.shape and probabilities.dtype == np.float32
     assert probabilities.min() >= 0 and probabilities.max() <= 1
-    # One nnU-Net case per frame (per-frame statistics, as trained), with the sweep's pixel size.
-    assert model.calls == [((1, 18, 14), (1.0, 1.0))] * len(sweep)
+    # The whole stack goes to the model once, with the sweep's pixel size; it predicts frame by frame.
+    assert model.calls == [((len(sweep), 18, 14), (1.0, 1.0))]
     expected = model.predict_frame_stack(sweep.images[2:3], sweep.spacing_rc)[1, 0]
     np.testing.assert_array_equal(probabilities[2], expected)
     described = segmenter.describe()

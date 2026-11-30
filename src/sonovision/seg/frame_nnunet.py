@@ -2,11 +2,11 @@
 
 The model is trained on exported frames with ``sonovision-nnunet`` (docs/nnunet.md). Inference runs
 nnU-Net's own predictor in process on the mask-free frames and returns the softmax foreground on the
-frame lattice. Every frame is predicted as its own case, as it was trained: nnU-Net crops and z-scores
-per case, so predicting a whole sweep as one stack would normalise it with the sweep's statistics
-instead of each frame's. Test-time mirroring follows the checkpoint (the lateral axis only for the
-lateral-mirror trainer). nnU-Net's own post-processing is not applied; the frames route thresholds and
-keeps the largest component after fusion, like every segmenter.
+frame lattice. :meth:`~sonovision.seg.nnunet.NnUNetModel.predict_frame_stack` predicts every frame as
+its own case, as it was trained (nnU-Net crops and z-scores per case), so a frame's probabilities never
+depend on the other frames of the sweep. Test-time mirroring follows the checkpoint (the lateral axis
+only for the lateral-mirror trainer). nnU-Net's own post-processing is not applied; the frames route
+thresholds and keeps the largest component after fusion, like every segmenter.
 """
 
 from __future__ import annotations
@@ -92,7 +92,7 @@ class NnUNetFrameSegmenter(FrameSegmenter):
             "test_time_mirroring": description["test_time_mirroring"],
             "mirror_axes": description["mirror_axes"],
             "tile_step_size": description["tile_step_size"],
-            "one_case_per_frame": True,
+            "one_case_per_frame": True,  # predict_frame_stack before f32562b normalised per sweep
         }
         return hashlib.sha256(json.dumps(identity, sort_keys=True).encode("utf-8")).hexdigest()
 
@@ -109,13 +109,9 @@ class NnUNetFrameSegmenter(FrameSegmenter):
             "checkpoint": self.checkpoint,
             "plans_sha256": self.plans_sha256,
             "nnunetv2": nnunet_version,
-            "inference": "one nnU-Net case per frame (per-frame crop and z-score, as trained)",
+            "inference": "nnU-Net predictor, one case per frame (per-frame crop and z-score, as trained)",
         }
 
     def _predict(self, images: np.ndarray, spacing_rc: tuple[float, float]) -> np.ndarray:
-        images = np.asarray(images, dtype=np.float32)
-        out = np.empty(images.shape, dtype=np.float32)
-        for index in range(len(images)):
-            # A one-frame stack is one case, exactly as the frame was exported and trained.
-            out[index] = self.model.predict_frame_stack(images[index : index + 1], spacing_rc)[1, 0]
-        return np.clip(out, 0.0, 1.0)
+        probabilities = self.model.predict_frame_stack(np.asarray(images, dtype=np.float32), spacing_rc)
+        return np.clip(probabilities[1], 0.0, 1.0).astype(np.float32)

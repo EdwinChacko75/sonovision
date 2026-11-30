@@ -6,15 +6,16 @@ reconstruction coverage is penalised, and scored there. Whole-organ scores use e
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
 
-from sonovision.data.types import Volume
+from sonovision.data.types import Sweep, Volume
 from sonovision.eval.metrics import dice, label_error_metrics, per_class_dice, surface_distances
 from sonovision.eval.types import MetricValue
 from sonovision.geometry.resample import resample_volume
+from sonovision.geometry.transforms import frame_pixel_centers_world, sample_volume_at_world_points
 
 
 def score_labels(
@@ -96,3 +97,59 @@ def reference_fraction_inside(support: Volume, reference: Volume) -> MetricValue
             "label_support_reference_fraction", "reference foreground is empty", category="coverage"
         )
     return MetricValue("label_support_reference_fraction", float(inside[organ].mean()), category="coverage")
+
+
+def shared_false_positive_fraction(labels: Volume, other: Volume, reference: Volume) -> MetricValue:
+    """Share of ``labels``' false-positive voxels that ``other`` labels falsely too, on the reference lattice.
+
+    It tells whether two routes make the same mistakes (a high share) or one route's false positives
+    are its own. Undefined when ``labels`` has no false positives.
+    """
+    reference_organ = reference.array > 0
+    mine = (resample_volume(labels, reference.grid).array > 0) & ~reference_organ
+    theirs = (resample_volume(other, reference.grid).array > 0) & ~reference_organ
+    name, category = "false_positive_shared_fraction", "segmentation_accuracy"
+    if not mine.any():
+        return MetricValue.undefined(name, "no false-positive voxels", category=category)
+    shared = int(np.count_nonzero(mine & theirs)) / int(np.count_nonzero(mine))
+    return MetricValue(name, shared, category=category)
+
+
+def empty_frame_false_positives(
+    labels: Volume, sweep: Sweep, frame_ids: Sequence[str] | None = None
+) -> list[MetricValue]:
+    """False positives of a label volume on the frames whose expert mask is empty (past the organ's poles).
+
+    The label volume is sampled (nearest voxel) at every pixel of those frames, among ``frame_ids`` (a
+    run's fitting frames) or all frames. ``empty_frame_false_positive_pixel_fraction`` is the share of
+    their pixels labelled organ and ``empty_frames_with_false_positives_fraction`` the share of those
+    frames with any; both are undefined when no frame is empty. Scoring only: it reads the masks.
+    """
+    if sweep.masks is None:
+        raise ValueError("empty-frame false positives need the sweep's expert masks")
+    wanted = None if frame_ids is None else {str(f) for f in frame_ids}
+    known = [str(f) for f in sweep.frame_ids or []]
+    if wanted is not None and wanted - set(known):
+        raise ValueError(f"{len(wanted - set(known))} frame ids are not in the sweep")
+    empty = [
+        index
+        for index, mask in enumerate(sweep.masks)
+        if (wanted is None or known[index] in wanted) and not np.any(mask > 0)
+    ]
+    category = "segmentation_accuracy"
+    count = MetricValue("empty_fitting_frames", float(len(empty)), category=category)
+    names = ("empty_frame_false_positive_pixel_fraction", "empty_frames_with_false_positives_fraction")
+    if not empty:
+        return [count, *(MetricValue.undefined(n, "no frame with an empty mask", category=category) for n in names)]
+    pixels = frames_hit = 0
+    for index in empty:
+        points = frame_pixel_centers_world(sweep.poses[index], sweep.frame_shape_hw, sweep.spacing_rc)
+        hit = sample_volume_at_world_points(labels, points, mode="nearest", fill_value=0.0) > 0
+        pixels += int(np.count_nonzero(hit))
+        frames_hit += bool(hit.any())
+    total = len(empty) * int(np.prod(sweep.frame_shape_hw))
+    return [
+        count,
+        MetricValue(names[0], pixels / total, category=category),
+        MetricValue(names[1], frames_hit / len(empty), category=category),
+    ]
