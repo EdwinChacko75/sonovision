@@ -193,3 +193,36 @@ def test_rotated_source_is_resampled_world_aligned():
         assert target[k, j, i] == labels[ijk[2], ijk[1], ijk[0]]
     with pytest.raises(ValueError, match="rotated grid"):
         require_axis_aligned(intensity, "source")
+
+
+def test_prepare_passes_a_custom_memory_target_only_with_a_plans_name(tmp_path, monkeypatch):
+    from sonovision.cli import nnunet as cli
+
+    raw = tmp_path / "nnunet" / "raw" / "Dataset511_Frames"
+    write_dataset_json(raw, num_training=2, has_ignore=False)
+    write_splits(raw, [{"train": ["a_0"], "val": ["b_0"]}])
+    commands: list[list[str]] = []
+    monkeypatch.setattr(cli, "_nnunet_script", lambda name: name)
+    monkeypatch.setattr(cli.subprocess, "run", lambda command, **_: commands.append(command))
+    base = ["--root", str(tmp_path / "nnunet"), "--results", str(tmp_path / "results"), "--dataset", "511"]
+    parser = cli.build_parser()
+
+    cli.prepare(parser.parse_args(["prepare", *base, "--configurations", "2d"]))
+    assert "-gpu_memory_target" not in commands[-1] and "-overwrite_plans_name" not in commands[-1]
+
+    args = parser.parse_args(
+        ["prepare", *base, "--configurations", "2d", "--gpu-memory-target", "6", "--plans-name", "ResEncM_6G"]
+    )
+    cli.prepare(args)
+    tail = commands[-1][commands[-1].index("--verify_dataset_integrity") + 1 :]
+    assert tail == ["-gpu_memory_target", "6", "-overwrite_plans_name", "ResEncM_6G"]
+    preprocessed = tmp_path / "nnunet" / "preprocessed" / "Dataset511_Frames"
+    assert read_splits(preprocessed) == [{"train": ["a_0"], "val": ["b_0"]}]
+    assert (preprocessed / cli.EXPORT_STAMP).is_file()
+
+    # A changed target without its own plans name would overwrite the planner's default plans.
+    with pytest.raises(SystemExit, match="--plans-name"):
+        cli.prepare(parser.parse_args(["prepare", *base, "--gpu-memory-target", "6"]))
+    with pytest.raises(SystemExit, match="positive"):
+        cli.prepare(parser.parse_args(["prepare", *base, "--gpu-memory-target", "0", "--plans-name", "x"]))
+    assert len(commands) == 2

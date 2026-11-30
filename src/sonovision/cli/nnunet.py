@@ -97,7 +97,7 @@ def export_main(cfg: DictConfig) -> None:
             cache=build_reconstruction_cache(cfg, output),
             workers=int(settings.workers),
         )
-        _finish_export(cfg, output, staging, dataset_dir, manifest, folds, sources, dataset.describe())
+        finish_export(cfg, output, staging, dataset_dir, manifest, folds, sources, dataset.describe())
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     if replacing:
@@ -109,7 +109,7 @@ def export_main(cfg: DictConfig) -> None:
     )
 
 
-def _finish_export(
+def finish_export(
     cfg: DictConfig,
     output: Path,
     staging: Path,
@@ -118,7 +118,16 @@ def _finish_export(
     folds: list[tuple[list[str], list[str]]],
     sources: list[str],
     dataset_description: dict[str, Any],
+    *,
+    has_ignore: bool = True,
 ) -> None:
+    """Complete an export written into ``staging`` and swap it in as ``dataset_dir``.
+
+    Shared by the volume export here and the 2D frames export. ``manifest`` needs ``cases`` and
+    ``case_to_subject``; ``folds`` are ``(train subjects, val subjects)`` pairs. Writes ``dataset.json``,
+    the subject-grouped ``splits_final.json`` and ``sonovision_export.json``, then replaces any previous
+    export. ``has_ignore=False`` leaves nnU-Net's ignore label undeclared, for exports that never write it.
+    """
     settings = cfg.nnunet
     splits = grouped_splits(manifest["case_to_subject"], folds)
     record = {
@@ -132,6 +141,7 @@ def _finish_export(
     write_dataset_json(
         staging,
         num_training=len(manifest["cases"]),
+        has_ignore=has_ignore,
         extra={
             "name": dataset_dir_name(int(settings.dataset_id), str(settings.dataset_name)),
             "description": f"SonoVision export ({settings.protocol}; sources {', '.join(sources)}); DUA-bound data",
@@ -203,6 +213,17 @@ def prepare(args: argparse.Namespace) -> None:
         *[str(args.processes)] * len(args.configurations),
         "--verify_dataset_integrity",
     ]
+    memory_target = getattr(args, "gpu_memory_target", None)
+    plans_name = getattr(args, "plans_name", None)
+    if memory_target is not None:
+        if not memory_target > 0:
+            raise SystemExit("--gpu-memory-target must be positive (GB)")
+        if not plans_name:
+            # nnU-Net would otherwise overwrite the planner's default plans with a different network.
+            raise SystemExit("--gpu-memory-target needs --plans-name, so the planner's default plans keep their name")
+        command += ["-gpu_memory_target", f"{memory_target:g}"]
+    if plans_name:
+        command += ["-overwrite_plans_name", plans_name]
     print(" ".join(command), flush=True)
     subprocess.run(command, check=True, env={**os.environ, **paths.environ()})
     written = write_splits(paths.preprocessed / name, raw_splits)
@@ -286,6 +307,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--planner", default="nnUNetPlannerResEncM")
     p.add_argument("--configurations", nargs="+", default=["3d_fullres"])
     p.add_argument("--processes", type=int, default=4)
+    p.add_argument(
+        "--gpu-memory-target",
+        type=float,
+        default=None,
+        help="planner GPU memory target in GB (default: the planner's own); requires --plans-name",
+    )
+    p.add_argument("--plans-name", default=None, help="custom plans identifier; pass the same name to train --plans")
     p.set_defaults(func=prepare)
     t = sub.add_parser("train", parents=[common], help="train one fold (direct trainer instantiation)")
     t.add_argument("--configuration", default="3d_fullres")
