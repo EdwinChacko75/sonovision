@@ -1,0 +1,56 @@
+# Frames route with the SAM 2.1 Hiera-Tiny encoder and a U-Net decoder, prompt-free (SAM2-UNet style;
+# optional extra medsam2 provides the sam2 package). Frames are zero-padded to a square and resized to
+# input_size; logits are resized and cropped back to the frame lattice.
+# The encoder weights are a local file under paths.weights_dir, never downloaded at run time.
+# Train:    sonovision-train-frames +experiment=trusted_frames_sam2unet   (needs ~16 GB of GPU memory at 512 px)
+# Evaluate: sonovision-evaluate data=trusted recon=compounding seg=frames_sam2unet \
+#             seg.frame_segmenter.checkpoint_path=outputs/trusted-frames-sam2unet/checkpoints/epochNNN.ckpt
+_target_: sonovision.seg.fusion.FrameRouteSegmenter
+frame_segmenter:
+  _target_: sonovision.seg.frame_model.FrameModelSegmenter
+  checkpoint_path: null       # required for evaluation
+  device: ${device}
+  batch_size: 16
+  model:                      # training hyperparameters; at inference they must match the checkpoint
+    backbone: sam2_unet
+    encoder: hiera_tiny
+    in_channels: 1            # 1: the frame | 3: the frame and its two sweep neighbours (2.5D)
+    input_policy: pad_square_resize
+    input_size: 512           # 320 fits smaller GPUs (160 px square, doubled)
+    num_classes: 2
+    loss: dice_ce
+    batch_dice: true
+    normalisation: imagenet
+    optimizer: adamw
+    learning_rate: 0.0005           # decoder
+    encoder_learning_rate: 0.00003
+    weight_decay: 0.0001
+    schedule: cosine
+    dice_weight: 1.0
+    ce_weight: 1.0
+    class_names:
+      1: whole_organ
+    pretrained_weights:
+      name: sam2.1_hiera_tiny
+      file: sam2.1_hiera_tiny.pt
+      source_url: https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt
+      licence: Apache-2.0 (Meta SAM 2.1)
+      research_only: false
+      sha256: null            # recorded when the file is loaded
+# The locked compounding baseline (configs/recon/compounding.yaml); the grid always comes from the run.
+fusion:
+  _target_: sonovision.recon.compounding.CompoundingReconstructor
+  grid_spacing_xyz: [1.0, 1.0, 1.0]
+  grid_margin_mm: 2.0
+  method: distance_weighted
+  kernel_radius_mm: 1.5
+  hole_fill_radius_vox: 2
+  hole_fill_passes: 1
+  gaussian_sigma_mm: null
+  distance_epsilon_mm: 0.001
+fusion_input: probability     # probability | hard (per-frame masks at hard_threshold, an ablation)
+threshold: 0.5                # on the fused probability; a validation-tuned value is passed explicitly
+hard_threshold: 0.5
+keep_largest_component: true
+class_names:
+  1: whole_organ

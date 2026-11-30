@@ -63,7 +63,7 @@ from lightning.pytorch import Trainer  # noqa: E402
 from sonovision.data.datasets.manifest import save_split  # noqa: E402
 from sonovision.data.datasets.synthetic import SyntheticSweepDataset  # noqa: E402
 from sonovision.seg.frame_dynunet import FrameDynUNetSegmenter  # noqa: E402
-from sonovision.training.frame_seg_data import FrameSegmentationDataModule  # noqa: E402
+from sonovision.training.frame_seg_data import FrameSegmentationDataModule, frames_cache_path  # noqa: E402
 from sonovision.training.frame_seg_module import FrameSegmentationModule, normalise_frames  # noqa: E402
 from sonovision.utils.seed import seed_everything  # noqa: E402
 
@@ -154,7 +154,7 @@ def test_lateral_flip_only_and_seeded(tmp_path):
             torch.testing.assert_close(item["image"], torch.flip(original, (-1,)))  # columns only
         assert torch.equal(frames[index]["image"], item["image"])  # deterministic per (seed, epoch, index)
     assert 0 < flips < len(frames)
-    assert data._datasets["val"].augment == "none"
+    assert data._datasets["val"].augment is None
 
 
 def test_zscore_keeps_zero_fill():
@@ -258,4 +258,6 @@ def test_frames_cache_skips_reslicing_and_reproduces_the_tensors(tmp_path):
     # Another frame configuration is another entry, never a stale hit.
     moved = {**DATA_CONFIG, "frames": {"shape_hw": [18, 14], "probe_offset_mm": 3}}
     third = FrameSegmentationDataModule(dataset, splits, cache_dir=cache, cache_config=moved)
-    assert third._cache_path(splits["train"][0]) != first._cache_path(splits["train"][0])
+    subject = splits["train"][0]
+    assert third.cache_config == moved
+    assert frames_cache_path(cache, dataset, moved, subject) != frames_cache_path(cache, dataset, DATA_CONFIG, subject)

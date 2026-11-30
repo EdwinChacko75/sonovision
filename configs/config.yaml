@@ -41,8 +41,21 @@ training:
   num_workers: 0
   # Frame training (sonovision-train-frames) only:
   splits_file: null              # pin the split to an earlier run's splits.json (mismatch = error)
-  augment: lateral_flip          # none | lateral_flip (never a depth flip)
-  checkpoint_every_n_epochs: null  # also keep checkpoints/epochNNN.ckpt every N epochs
+  aug:                           # augmentation of training frames (null = none); the default is the parity recipe
+    lateral_flip: 0.5            # probability of a lateral flip; depth is never flipped
+    gain: null                   # [low, high] intensity multiplier
+    gamma: null                  # [low, high] exponent
+    tgc_ramp: 0.0                # depth gain ramp: up to +- this fraction from top to bottom
+    blur_sigma_px: 0.0           # Gaussian blur, sigma up to this many pixels ...
+    blur_probability: 0.0        # ... applied with this probability
+    speckle_sigma: 0.0           # multiplicative noise ...
+    speckle_probability: 0.0     # ... applied with this probability
+    rotation_deg: 0.0            # +- degrees (below 90, so depth is never inverted)
+    scale: null                  # [low, high]
+    translation_px: 0.0          # +- pixels
+  neighbour_drop: 0.1            # 2.5D models: chance a neighbour frame is skipped in training (withheld gaps)
+  checkpoint_every_n_epochs: null     # keep checkpoints/epochNNN.ckpt every N epochs ...
+  checkpoint_every_epoch_until: null  # ... and every epoch up to this one (selection by validation kidneys)
   frames_cache_dir: null         # e.g. ${paths.cache_dir}/frames: frames + masks per subject, reused by seeds/models
 
 hydra:

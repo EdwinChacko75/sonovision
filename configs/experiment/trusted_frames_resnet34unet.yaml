@@ -1,0 +1,36 @@
+# @package _global_
+# U-Net on an ImageNet ResNet-34 encoder as the frame model of the frames route on TRUSTED: every frame
+# of the 42 train kidneys of the 3D model's split, validated on the 9 val kidneys; test kidneys are never
+# loaded. Checkpoints are kept every epoch to 30 and every 5 after, and the one to evaluate is chosen by
+# the validation kidneys' 3D Dice (the parity recipe overfits within a few epochs).
+#   CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 sonovision-train-frames \
+#     +experiment=trusted_frames_resnet34unet seed=0 hydra.run.dir=outputs/trusted-frames-resnet34unet
+defaults:
+  - override /data: trusted
+  - override /seg: frames_resnet34unet
+  - override /trainer: gpu
+experiment_name: trusted_frames_resnet34unet
+device: cuda
+training:
+  batch_size: 32
+  num_workers: 4
+  splits_file: outputs/trusted-dynunet-v1/splits.json   # same train/val/test kidneys as the 3D DynUNet
+  aug:                             # matched to nnU-Net's intensity family; depth is never flipped
+    lateral_flip: 0.5
+    gain: [0.75, 1.33]
+    gamma: [0.7, 1.5]
+    tgc_ramp: 0.2
+    blur_sigma_px: 1.0
+    blur_probability: 0.2
+    speckle_sigma: 0.05
+    speckle_probability: 0.3
+    rotation_deg: 15.0
+    scale: [0.9, 1.1]
+    translation_px: 8.0
+  checkpoint_every_epoch_until: 30
+  checkpoint_every_n_epochs: 5
+  frames_cache_dir: ${paths.cache_dir}/frames   # under data/ (TRUSTED DUA); reused by later seeds and models
+trainer:
+  max_epochs: 40
+  max_steps: -1
+  precision: 16-mixed

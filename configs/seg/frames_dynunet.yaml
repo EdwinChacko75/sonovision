@@ -10,6 +10,8 @@ frame_segmenter:
   device: ${device}
   batch_size: 64
   model:                      # training hyperparameters; at inference they must match the checkpoint
+    backbone: dynunet2d
+    in_channels: 1            # 1: the frame | 3: the frame and its two sweep neighbours (2.5D)
     num_classes: 2
     filters: [32, 64, 128, 256, 320]
     strides: [1, 2, 2, 2, 2]
