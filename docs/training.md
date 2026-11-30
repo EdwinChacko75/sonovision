@@ -157,34 +157,124 @@ for the library behavior used here. These links are upstream references; environ
 are recorded with experiment outputs. All SonoVision outputs remain educational only, never
 for diagnosis or commercial use.
 
-## 2D frame model (frames route)
+## 2D frame models (frames route)
 
-`sonovision-train-frames` trains the frame model of the frames route (`docs/evaluation.md`,
-"Frames route"): a 2D MONAI DynUNet, the same family, loss and optimiser as the 3D baseline, so the
-two routes differ in 2D against 3D rather than in architecture. It is an adapted baseline, not
-official nnU-Net.
+The frames route (`docs/evaluation.md`, "Frames route") needs a model that labels single frames. Four
+are implemented. None is prompted, and all see only the mask-free fitting frames at inference.
+
+| Config (`seg=`) | Model | Weights it starts from | Trained with |
+|---|---|---|---|
+| `frames_dynunet` | 2D MONAI DynUNet: the 3D baseline's family, loss and optimiser in 2D. The **parity control** | none | `sonovision-train-frames` |
+| `frames_nnunet2d` | Official nnU-Net v2 `2d` (ResEnc M plans) | none | `sonovision-nnunet` |
+| `frames_resnet34unet` | U-Net on a ResNet-34 encoder (segmentation-models-pytorch) | ImageNet (torchvision, BSD-3) | `sonovision-train-frames` |
+| `frames_sam2unet` | SAM 2.1 Hiera-Tiny encoder with a U-Net decoder, prompt-free | SAM 2.1 (Apache-2.0), or MedSAM2 (research use only) | `sonovision-train-frames` |
+
+Only `frames_nnunet2d` is official nnU-Net. The other three are adapted models in one Lightning module
+(`training/frame_seg_module.py`, `model.backbone: dynunet2d | smp_unet | sam2_unet`).
+
+### What every frame model shares
 
 - **Data.** Every frame and frame mask of the train subjects; the validation subjects' frames for
-  monitoring. Test subjects are never loaded (`setup("test")` raises). `training.splits_file` pins
-  the split to an earlier run's `splits.json`; the TRUSTED experiment pins the 3D DynUNet's, so both
-  models see the same 42 train kidneys. A mismatch is an error.
-- **Frames.** The native lattice (TRUSTED: 160 × 128 px at 0.6 mm), no resampling. The checkpoint
-  records the lattice, and inference refuses any other. `normalisation: none` keeps the [0, 1]
-  frames the compounder sees; `zscore` standardises each frame's scanned pixels.
-- **Augmentation.** Seeded lateral flips only. Depth order carries attenuation and shadowing, so
-  depth is never flipped.
-- **Monitoring.** Each epoch logs `val/dice2d_pooled` (foreground Dice pooled over every validation
-  pixel), `val/empty_frame_fp_rate` (foreground on frames whose mask is empty, past the kidney
-  poles), `train/dice2d_pooled` and the losses. `training.checkpoint_every_n_epochs` keeps
-  `checkpoints/epochNNN.ckpt` next to `last.ckpt`.
+  monitoring and selection. Test subjects are never loaded (`setup("test")` raises, and the nnU-Net
+  export never reads them). `training.splits_file` pins the split to an earlier run's `splits.json`;
+  the TRUSTED experiments pin the 3D DynUNet's, so every model sees the same 42 train kidneys. A
+  mismatch is an error.
+- **Frames.** The native lattice (TRUSTED: 160 × 128 px at 0.6 mm). The checkpoint records the
+  lattice, and inference refuses any other. Probabilities always come back on that lattice:
+  `input_policy: native` zero-pads to the network's stride multiple and crops back;
+  `pad_square_resize` pads to a square, resizes to `input_size`, and resizes and crops the logits back.
+- **Depth is never flipped.** Attenuation and shadowing are ordered along depth. Flips are lateral
+  only, rotations are bounded (15° in the recipes, below 90° by validation), and the nnU-Net trainer
+  mirrors the lateral axis only, in training and at test time.
+- **Frame cache.** `training.frames_cache_dir` keeps each subject's frames, masks and sweep ids, so
+  seeds, models and the nnU-Net export reslice each kidney once (about a minute each on TRUSTED).
+- **Training subjects are refused at evaluation.** A frames-route run on a subject the frame model
+  trained on stops with an error.
+
+### Lightning models (`sonovision-train-frames`)
+
+- **Augmentation** (`training.aug`). The default is the parity recipe: a lateral flip with
+  probability 0.5. The pretrained models add gain, gamma, a depth gain ramp, blur, speckle, and one
+  rotation, scale and translation, matched to nnU-Net's intensity family so the models differ by
+  model, not augmentation. Zero-fill stays zero, and targets are resampled nearest-neighbour.
+  `training.aug=null` turns augmentation off.
+- **Pretrained weights** (`model.pretrained_weights`). Read from a local file under
+  `paths.weights_dir` and **never downloaded**: a missing file is an error that names the file and its
+  source. Fetch the file by hand; `weights/` is gitignored and weights are never committed or pushed.
+  The record (name, source URL, SHA-256, licence, `research_only`) is kept in the checkpoint and in
+  every run's metadata (`frame_segmentation.frame_segmenter.pretrained_weights`). MedSAM2 weights are
+  research-only and carry `research_only: true`. Loading a checkpoint never needs the weight file.
+- **Checkpoints.** `training.checkpoint_every_epoch_until: 30` and `checkpoint_every_n_epochs: 5` keep
+  `checkpoints/epochNNN.ckpt` (weights only; `NNN` is the zero-based epoch) every epoch to 30 and every
+  5 after, beside `last.ckpt`. `training_curve.json` has every epoch's `val/dice2d_pooled` (foreground
+  Dice pooled over every validation pixel), `val/empty_frame_fp_rate` (foreground on frames whose
+  mask is empty, past the kidney poles), `train/dice2d_pooled` and the losses.
+- **2.5D** (`model.in_channels: 3`). Each frame gets its previous and next frame of the same
+  acquisition sweep as channels; the ends of a sweep replicate themselves. Inference stacks the
+  fitting frames it is given, so withheld frames leave gaps; training skips each neighbour with
+  probability `training.neighbour_drop` (0.1) to match. The direct 2D score on withheld frames
+  (`frame_segmentation/withheld_dice`) is not meaningful for a 2.5D model: withheld frames are not
+  neighbours of each other.
 
 ```bash
 # CPU smoke (two steps), then the frames route with that checkpoint
 CUDA_VISIBLE_DEVICES='' sonovision-train-frames +experiment=synthetic_frames_smoke hydra.run.dir=outputs/frames-demo
 CUDA_VISIBLE_DEVICES='' sonovision-evaluate +experiment=synthetic_smoke seg=frames_dynunet_tiny \
   seg.frame_segmenter.checkpoint_path=outputs/frames-demo/last.ckpt hydra.run.dir=outputs/frames-demo-eval
-# TRUSTED parity run (one RTX 2070: about 10 min loading, then the 50 epochs)
+# TRUSTED parity control (flip only, 50 epochs, last.ckpt)
 CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=0 sonovision-train-frames +experiment=trusted_frames_dynunet \
   seed=0 hydra.run.dir=outputs/trusted-frames-dynunet-v1
+# ResNet-34 U-Net (needs weights/resnet34-b627a593.pth; about 25 s per epoch on an RTX 2070)
+pip install -e ".[frames-pretrained]"
+CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 sonovision-train-frames +experiment=trusted_frames_resnet34unet \
+  seed=0 hydra.run.dir=outputs/trusted-frames-resnet34unet
+# SAM 2 U-Net (needs weights/sam2.1_hiera_tiny.pt and about 16 GB of GPU memory at 512 px)
+sonovision-train-frames +experiment=trusted_frames_sam2unet seed=0 hydra.run.dir=outputs/trusted-frames-sam2unet
 ```
 
+### nnU-Net 2D (`sonovision-nnunet`)
+
+The shared nnU-Net commands are in `docs/nnunet.md`. For frames:
+
+```bash
+# 1. Every frame of the train/val kidneys as one case, splits grouped by kidney (test kidneys never read)
+sonovision-nnunet-export-frames data=trusted nnunet=frames2d nnunet.workers=6 \
+  nnunet.splits_file=outputs/trusted-dynunet-v1/splits.json 'training.frames_cache_dir=${paths.cache_dir}/frames'
+# 2. Plan and preprocess. The stock ResEnc M plan (batch 161) does not fit an 8 GB GPU: lower the target
+#    under its own plans name (batch 101; patch and network unchanged)
+sonovision-nnunet prepare --dataset 511 --configurations 2d --gpu-memory-target 5 --plans-name nnUNetResEncUNetMPlans_5G
+# 3. Train fold 0 with lateral-only mirroring and rotation within 15 degrees
+CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=5 sonovision-nnunet train --dataset 511 --configuration 2d \
+  --trainer nnUNetTrainer_250epochs_lateralMirror --plans nnUNetResEncUNetMPlans_5G
+# 4. Frames route with the trained model
+sonovision-evaluate data=trusted recon=compounding seg=frames_nnunet2d split=val \
+  seg.frame_segmenter.model_dir=outputs/nnunet/Dataset511_TrustedKidneyFrames2D/nnUNetTrainer_250epochs_lateralMirror__nnUNetResEncUNetMPlans_5G__2d
+```
+
+- **Cases and splits.** A case is one frame, `<kidney>_<sweep>_<index>`, at its native pixel size.
+  nnU-Net's default five-fold split would treat frames as cases and put one kidney's frames on both
+  sides, so the export always writes `splits_final.json` grouped by kidney, and training refuses to
+  start without it.
+- **Inference.** Every frame is predicted as its own case, as trained: nnU-Net z-scores per case, so
+  a whole sweep as one case would be normalised with the sweep's statistics.
+  `seg.frame_segmenter.checkpoint` picks `checkpoint_final.pth` or `checkpoint_best.pth`.
+- **Not official in two respects**, both to keep depth order: the trainer's mirroring and rotation
+  limits. Planning, preprocessing, the network, the loss and the rest of the augmentation are
+  nnU-Net's own.
+
+### Choosing a checkpoint and a model
+
+The parity recipe overfits within a few epochs (training 2D Dice 0.98 while validation 3D Dice falls),
+so a model is never taken at its last epoch by default. Everything here uses the 9 validation kidneys;
+the test kidneys are scored once, after the choice is written down.
+
+1. **Tie band.** `B = max(2 × SD, 0.025)`, where SD is the seed-to-seed standard deviation of the
+   parity control's validation 3D Dice (`eval.selection.tie_band`). Differences within `B` are ties.
+2. **Checkpoint.** Score kept checkpoints through the frames route on the validation kidneys
+   (threshold 0.5, largest component kept): for a Lightning model the three with the best
+   `val/dice2d_pooled` plus the last, for nnU-Net `checkpoint_final` and `checkpoint_best`.
+   `scripts/select_frame_checkpoint.py` picks the latest one within `B` of the best and reports the
+   rank correlation between the 2D proxy and the 3D score across checkpoints.
+3. **Model.** The highest validation 3D Dice wins; models within `B` of it tie, and the simplest wins
+   the tie (nnU-Net 2D, then the ResNet-34 U-Net, then the SAM 2 U-Net).
+4. **Threshold.** Tuned afterwards on the chosen validation run (`scripts/tune_foreground_threshold.py`).

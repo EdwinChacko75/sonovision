@@ -248,8 +248,9 @@ CUDA_VISIBLE_DEVICES='' sonovision-segment +experiment=synthetic_smoke seg=dynun
 ```
 
 The frames route's 2D model trains the same way with `sonovision-train-frames
-+experiment=synthetic_frames_smoke` and evaluates with `seg=frames_dynunet_tiny`
-(`docs/training.md`, "2D frame model").
++experiment=synthetic_frames_smoke` and evaluates with `seg=frames_dynunet_tiny`. The other frame
+models (official nnU-Net `2d`, a U-Net on a pretrained ResNet-34 encoder, a SAM 2 encoder with a U-Net
+decoder) and how one is chosen on the validation subjects are in `docs/training.md`, "2D frame models".
 
 The smoke performs **two optimizer steps**, with one synthetic subject in each of train,
 validation and test. It verifies training and checkpoint execution; it does not train a useful
