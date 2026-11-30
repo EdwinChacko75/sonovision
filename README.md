@@ -247,6 +247,10 @@ CUDA_VISIBLE_DEVICES='' sonovision-segment +experiment=synthetic_smoke seg=dynun
   seg.checkpoint_path=outputs/training-demo/last.ckpt hydra.run.dir=outputs/trained-demo
 ```
 
+The frames route's 2D model trains the same way with `sonovision-train-frames
++experiment=synthetic_frames_smoke` and evaluates with `seg=frames_dynunet_tiny`
+(`docs/training.md`, "2D frame model").
+
 The smoke performs **two optimizer steps**, with one synthetic subject in each of train,
 validation and test. It verifies training and checkpoint execution; it does not train a useful
 model. Meaningful experiments need more independent subjects, longer training, validation-based
