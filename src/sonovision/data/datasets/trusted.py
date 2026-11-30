@@ -37,6 +37,40 @@ from sonovision.data.synthetic import SweepSpec
 from sonovision.data.types import SweepValidationError, Volume, VolumeGrid
 
 SUBJECT_PATTERN = re.compile(r"^(?P<patient>\d{3})(?P<side>[LR])$")
+US_CV_PATTERN = re.compile(r"US_cv(?P<fold>\d+)\s*=\s*\[(?P<ids>[^\]]*)\]")
+
+
+def trusted_cv_folds(readme: str | Path) -> list[list[str]]:
+    """The published 5-fold patient-level cross-validation of the US data (test kidneys per fold).
+
+    Read from the dataset's ``README.txt`` (``US_cv1 = ['263R', ...]``), so the folds are the ones the
+    TRUSTED paper reports (Ndzimbong et al., Sci Data 2025). Folds must be disjoint and keep both kidneys
+    of a patient together.
+    """
+    text = Path(readme).read_text(encoding="utf-8", errors="replace")
+    found = sorted((int(m["fold"]), re.findall(r"'([^']+)'", m["ids"])) for m in US_CV_PATTERN.finditer(text))
+    if not found:
+        raise SweepValidationError(f"{readme}: no US_cv fold lists found")
+    if [index for index, _ in found] != list(range(1, len(found) + 1)):
+        raise SweepValidationError(f"{readme}: US_cv folds are not numbered 1..{len(found)}")
+    folds = [ids for _, ids in found]
+    seen: dict[str, int] = {}
+    for index, ids in enumerate(folds):
+        for subject in ids:
+            match = SUBJECT_PATTERN.match(subject)
+            if match is None:
+                raise SweepValidationError(f"{readme}: {subject!r} is not a TRUSTED kidney id")
+            if subject in seen:
+                raise SweepValidationError(f"{readme}: {subject} is in folds {seen[subject] + 1} and {index + 1}")
+            seen[subject] = index
+    patients: dict[str, int] = {}
+    for subject, index in seen.items():
+        patient = subject[:-1]
+        if patients.setdefault(patient, index) != index:
+            raise SweepValidationError(f"{readme}: patient {patient} is split across folds")
+    return folds
+
+
 ANNOTATORS = {"GT_estimated_masksUS": "", "Annotator1": "1", "Annotator2": "2"}
 LABELS = {1: "kidney"}
 CITATION = "Ndzimbong et al., TRUSTED: paired 3D US and CT kidney data, Scientific Data 12:615 (2025)"
@@ -181,6 +215,10 @@ class TrustedKidneyDataset(SweepDataset):
     @property
     def patients(self) -> list[str]:
         return sorted(set(self.groups.values()))
+
+    def cv_folds(self) -> list[list[str]]:
+        """The published US cross-validation folds (:func:`trusted_cv_folds`) for this dataset root."""
+        return trusted_cv_folds(self.root / "README.txt")
 
     def describe(self) -> dict[str, Any]:
         return {

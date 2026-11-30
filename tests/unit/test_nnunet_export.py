@@ -1,0 +1,155 @@
+"""nnU-Net raw-dataset export: layout, axis/spacing conventions, labels, grouped splits (CPU, no nnunetv2)."""
+
+import json
+
+import numpy as np
+import pytest
+import SimpleITK as sitk  # noqa: N813
+
+from sonovision.data.datasets.trusted import trusted_cv_folds
+from sonovision.data.types import SweepValidationError, Volume, VolumeGrid
+from sonovision.training.nnunet_export import (
+    FRAME_SLICE_SPACING,
+    IGNORE,
+    NnUNetPaths,
+    dataset_dir_name,
+    grouped_splits,
+    read_splits,
+    to_nnunet_labels,
+    write_case,
+    write_dataset_json,
+    write_splits,
+)
+from sonovision.training.nnunet_volumes import reference_on_spacing
+
+
+def test_dataset_dir_name_and_paths(tmp_path):
+    assert dataset_dir_name(501, "TrustedKidney3D") == "Dataset501_TrustedKidney3D"
+    with pytest.raises(ValueError):
+        dataset_dir_name(501, "Trusted_Kidney")  # '_' would break nnU-Net's name parsing
+    with pytest.raises(ValueError):
+        dataset_dir_name(1000, "X")
+    paths = NnUNetPaths.under(tmp_path, tmp_path / "res")
+    assert paths.environ() == {
+        "nnUNet_raw": str(tmp_path / "raw"),
+        "nnUNet_preprocessed": str(tmp_path / "preprocessed"),
+        "nnUNet_results": str(tmp_path / "res"),
+    }
+    assert paths.raw_dataset(501, "A") == tmp_path / "raw" / "Dataset501_A"
+
+
+def test_labels_map_ignore_to_the_highest_value():
+    labels = np.array([-1, 0, 1, 3], dtype=np.int64)
+    assert to_nnunet_labels(labels).tolist() == [IGNORE, 0, 1, 1]
+    assert to_nnunet_labels(labels).dtype == np.uint8
+    with pytest.raises(ValueError):
+        to_nnunet_labels(np.array([-2]))
+    with pytest.raises(TypeError):
+        to_nnunet_labels(np.array([0.5]))
+
+
+def test_volume_case_round_trips_in_zyx_order(tmp_path):
+    rng = np.random.default_rng(0)
+    image = rng.random((4, 5, 6)).astype(np.float32)
+    labels = np.zeros((4, 5, 6), dtype=np.int64)
+    labels[1:3, 2:4, 1:5] = 1
+    labels[0] = -1
+    entry = write_case(tmp_path, "263L_rec", image, (0.5, 1.0, 2.0), labels, origin_xyz=(1.0, 2.0, 3.0))
+    read = sitk.ReadImage(str(tmp_path / "imagesTr" / "263L_rec_0000.nii.gz"))
+    # SimpleITK (nnU-Net's default reader) returns [z, y, x], exactly the array the predictor is given.
+    np.testing.assert_array_equal(sitk.GetArrayFromImage(read), image)
+    assert read.GetSpacing() == (0.5, 1.0, 2.0)
+    assert read.GetOrigin() == (1.0, 2.0, 3.0)
+    seg = sitk.GetArrayFromImage(sitk.ReadImage(str(tmp_path / "labelsTr" / "263L_rec.nii.gz")))
+    np.testing.assert_array_equal(seg, to_nnunet_labels(labels))
+    assert entry["voxels"] == {"background": 4 * 5 * 6 - 30 - 16, "organ": 16, "ignore": 30}
+    assert not list(tmp_path.rglob("*.tmp*"))
+
+
+def test_frame_case_is_one_slice_with_placeholder_spacing(tmp_path):
+    frame = np.linspace(0, 1, 12, dtype=np.float32).reshape(3, 4)
+    write_case(tmp_path, "263L_linear0_007", frame, (0.6, 0.5), (frame > 0.5).astype(np.int64))
+    read = sitk.ReadImage(str(tmp_path / "imagesTr" / "263L_linear0_007_0000.nii.gz"))
+    assert sitk.GetArrayFromImage(read).shape == (1, 3, 4)
+    assert read.GetSpacing() == pytest.approx((0.6, 0.5, FRAME_SLICE_SPACING))  # NIfTI stores float32
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "error"),
+    [
+        ({"labels": None}, ValueError),  # training case without labels
+        ({"labels": np.zeros((2, 2), dtype=np.int64), "split": "Ts"}, ValueError),  # test case with labels
+        ({"labels": np.zeros((3, 2), dtype=np.int64)}, ValueError),  # shape mismatch
+        ({"labels": np.zeros((2, 2), dtype=np.int64), "case_id": "bad id"}, ValueError),
+    ],
+)
+def test_write_case_refuses_inconsistent_inputs(tmp_path, kwargs, error):
+    arguments = {"case_id": "c1", "labels": np.zeros((2, 2), dtype=np.int64), **kwargs}
+    with pytest.raises(error):
+        write_case(tmp_path, arguments.pop("case_id"), np.zeros((2, 2), np.float32), (1.0, 1.0), **arguments)
+    with pytest.raises(ValueError):
+        write_case(tmp_path, "c2", np.array([[np.nan]], np.float32), (1.0, 1.0), np.zeros((1, 1), np.int64))
+
+
+def test_dataset_json_declares_ignore_and_zscore_channel(tmp_path):
+    content = write_dataset_json(tmp_path, num_training=3, extra={"name": "x"})
+    on_disk = json.loads((tmp_path / "dataset.json").read_text())
+    assert on_disk == content
+    assert content["labels"] == {"background": 0, "kidney": 1, "ignore": 2}
+    assert content["channel_names"] == {"0": "US"} and content["file_ending"] == ".nii.gz"
+
+
+def test_grouped_splits_keep_every_case_of_a_subject_together(tmp_path):
+    cases = {"a_rec": "a", "a_ref": "a", "b_rec": "b", "b_ref": "b", "c_rec": "c"}
+    splits = grouped_splits(cases, [(["a", "c"], ["b"]), (["b"], ["a", "c"])])
+    assert splits[0] == {"train": ["a_rec", "a_ref", "c_rec"], "val": ["b_rec", "b_ref"]}
+    assert splits[1]["val"] == ["a_rec", "a_ref", "c_rec"]
+    with pytest.raises(ValueError, match="both sides"):
+        grouped_splits(cases, [(["a", "b"], ["b"])])
+    with pytest.raises(ValueError, match="without exported cases"):
+        grouped_splits(cases, [(["a"], ["z"])])
+    with pytest.raises(ValueError):
+        grouped_splits(cases, [])
+    path = write_splits(tmp_path, splits)
+    assert path.name == "splits_final.json" and read_splits(tmp_path) == splits
+    with pytest.raises(FileNotFoundError, match="random"):
+        read_splits(tmp_path / "missing")
+
+
+README = """
+   The 5-fold cross validation splits (patient kidney ID):
+    US_cv1 = ['263R', '263L', '794R']
+    US_cv2 = ['561R']
+"""
+
+
+def test_trusted_cv_folds_parse_the_readme(tmp_path):
+    readme = tmp_path / "README.txt"
+    readme.write_text("CT_cv1 = ['263', '794']\n" + README)
+    assert trusted_cv_folds(readme) == [["263R", "263L", "794R"], ["561R"]]
+    readme.write_text(README.replace("['561R']", "['263R']"))
+    with pytest.raises(SweepValidationError, match="folds 1 and 2"):
+        trusted_cv_folds(readme)
+    readme.write_text(README.replace("['561R']", "['794L']"))
+    with pytest.raises(SweepValidationError, match="patient 794"):
+        trusted_cv_folds(readme)
+    readme.write_text("nothing here")
+    with pytest.raises(SweepValidationError):
+        trusted_cv_folds(readme)
+
+
+def test_reference_on_spacing_keeps_geometry_and_labels():
+    grid = VolumeGrid(shape_zyx=(21, 11, 31), spacing_xyz=(0.5, 0.5, 0.5), origin_xyz=(10.0, -5.0, 2.0))
+    intensity = Volume(np.full(grid.shape_zyx, 0.25, dtype=np.float32), grid, "intensity")
+    labels = np.zeros(grid.shape_zyx, dtype=np.uint8)
+    labels[4:16, 2:8, 6:24] = 1
+    image, target = reference_on_spacing(intensity, Volume(labels, grid, "label", {1: "kidney"}), 1.0)
+    assert image.grid.spacing_xyz == (1.0, 1.0, 1.0)
+    assert image.grid.origin_xyz == grid.origin_xyz
+    assert image.grid.shape_zyx == (11, 6, 16)  # spans the source voxel-centre extent
+    np.testing.assert_allclose(image.array, 0.25, atol=1e-6)  # the low-pass filter preserves a constant
+    assert set(np.unique(target)) == {0, 1}  # every target voxel lies inside the source box
+    # Organ voxels map to the same world positions (2 source voxels per target voxel).
+    assert target[3, 2, 5] == 1 and target[0, 0, 0] == 0
+    with pytest.raises(ValueError):
+        reference_on_spacing(intensity, Volume(labels, grid, "label", {1: "kidney"}), 0.0)
