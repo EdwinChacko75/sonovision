@@ -229,3 +229,33 @@ def test_cpu_training_checkpoint_and_frame_inference(tmp_path):
     with pytest.raises(ValueError, match="C3"):
         segmenter.predict_frames(case.sweep)
     json.dumps(segmenter.describe())  # recorded in run metadata
+
+
+DATA_CONFIG = {"_target_": "Recording", "frames": {"shape_hw": [18, 14], "probe_offset_mm": 2}}
+
+
+def test_frames_cache_skips_reslicing_and_reproduces_the_tensors(tmp_path):
+    dataset = _dataset()
+    splits = _splits(dataset, tmp_path)
+    cache = tmp_path / "frames"
+    with pytest.raises(ValueError, match="cache_config"):
+        FrameSegmentationDataModule(dataset, splits, cache_dir=cache)
+    first = FrameSegmentationDataModule(dataset, splits, cache_dir=cache, cache_config=DATA_CONFIG)
+    first.setup("fit")
+    loaded = list(dataset.loaded)
+    assert loaded and len(list(cache.glob("*.npz"))) == len(loaded)
+    assert not list(cache.glob("*.tmp"))
+    second = FrameSegmentationDataModule(
+        dataset, splits, cache_dir=cache, cache_config={**DATA_CONFIG, "subjects": ["x"]}
+    )
+    second.setup("fit")
+    assert dataset.loaded == loaded  # nothing resliced; the subject filter is not part of the key
+    for split in ("train", "val"):
+        assert torch.equal(first._datasets[split].images, second._datasets[split].images)
+        assert torch.equal(first._datasets[split].targets, second._datasets[split].targets)
+    assert all(entry["frames_cache_hit"] for entry in second.manifest["subjects"].values())
+    assert second.frame_shape_hw == first.frame_shape_hw and second.frame_spacing_rc == first.frame_spacing_rc
+    # Another frame configuration is another entry, never a stale hit.
+    moved = {**DATA_CONFIG, "frames": {"shape_hw": [18, 14], "probe_offset_mm": 3}}
+    third = FrameSegmentationDataModule(dataset, splits, cache_dir=cache, cache_config=moved)
+    assert third._cache_path(splits["train"][0]) != first._cache_path(splits["train"][0])

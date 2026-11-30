@@ -16,6 +16,7 @@ training:
   splits_file: outputs/trusted-dynunet-v1/splits.json   # same train/val/test kidneys as the 3D DynUNet
   augment: lateral_flip
   checkpoint_every_n_epochs: 5
+  frames_cache_dir: ${paths.cache_dir}/frames   # under data/ (TRUSTED DUA); reused by later seeds and models
 trainer:
   max_epochs: 50
   max_steps: -1

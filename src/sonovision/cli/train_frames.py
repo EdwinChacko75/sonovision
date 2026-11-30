@@ -46,6 +46,8 @@ def main(cfg: DictConfig) -> None:
         seed=int(cfg.seed),
         num_workers=int(training.num_workers),
         augment=str(training.get("augment", "lateral_flip")),
+        cache_dir=training.get("frames_cache_dir"),
+        cache_config=OmegaConf.to_container(cfg.data, resolve=True),  # type: ignore[arg-type]
     )
     data.setup("fit")
     assert data.frame_shape_hw is not None and data.frame_spacing_rc is not None

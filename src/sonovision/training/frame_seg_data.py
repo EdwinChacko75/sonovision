@@ -6,12 +6,19 @@ frame segmenter refuses masked sweeps). The split can be pinned to an earlier ru
 (``splits_file``) so the 2D model trains on exactly the 3D model's train subjects; a mismatch is an
 error, never a silent re-split. Every frame of a training subject is used (they are never
 evaluated); validation uses every frame of the validation subjects.
+
+``cache_dir`` keeps each subject's frames and binary masks as an NPZ keyed by ``cache_config``, the
+resolved ``data`` configuration that builds the adapter (frame lattice, sweeps, annotator,
+downsampling, beam...), so further seeds and models skip reslicing (about a minute per TRUSTED
+kidney). The key does not hash the raw source files: clear the directory if the raw data change.
+Entries are derived from the dataset and carry its licence; keep them under ``data/`` (TRUSTED DUA).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -24,6 +31,7 @@ from torch.utils.data import DataLoader, Dataset
 from sonovision.data.datasets.base import SweepDataset
 
 AUGMENTATIONS = ("none", "lateral_flip")
+FRAMES_CACHE_SCHEMA = 1
 
 
 class _Frames(Dataset):
@@ -69,6 +77,8 @@ class FrameSegmentationDataModule(pl.LightningDataModule):
         seed: int = 0,
         num_workers: int = 0,
         augment: str = "lateral_flip",
+        cache_dir: str | Path | None = None,
+        cache_config: Mapping[str, Any] | None = None,
     ) -> None:
         super().__init__()
         if not (dataset.is_synthetic or dataset.reference_labels_trainable):
@@ -95,6 +105,11 @@ class FrameSegmentationDataModule(pl.LightningDataModule):
                     )
             self.splits_file_sha256 = hashlib.sha256(Path(splits_file).read_bytes()).hexdigest()
         self.batch_size, self.seed, self.num_workers, self.augment = batch_size, seed, num_workers, augment
+        if cache_dir is not None and cache_config is None:
+            raise ValueError("cache_dir needs cache_config (the data configuration that builds the frames)")
+        self.cache_dir = None if cache_dir is None else Path(cache_dir)
+        # The subject filter and validation switch do not change a subject's frames.
+        self.cache_config = {k: v for k, v in (cache_config or {}).items() if k not in ("subjects", "validate")}
         self.frame_shape_hw: tuple[int, int] | None = None
         self.frame_spacing_rc: tuple[float, float] | None = None
         self.loaded_subjects: list[str] = []
@@ -110,6 +125,7 @@ class FrameSegmentationDataModule(pl.LightningDataModule):
             "target_semantics": "whole organ: every nonzero mask label is foreground",
             "synthetic": dataset.is_synthetic,
             "test_subjects_loaded": False,
+            "frames_cache": None if cache_dir is None else str(cache_dir),
             "subjects": {},
         }
 
@@ -144,36 +160,74 @@ class FrameSegmentationDataModule(pl.LightningDataModule):
         for subject_id in self.splits[split]:
             if subject_id in self.splits["test"]:  # defensive: splits are validated disjoint
                 raise RuntimeError(f"test subject {subject_id} reached frame training")
-            sweep = self.dataset.load(subject_id).sweep
-            if sweep.masks is None:
-                raise ValueError(f"Subject {subject_id} has no frame masks to train on")
-            if np.any(sweep.masks < 0):
-                raise ValueError(f"Subject {subject_id} frame mask IDs must be non-negative")
+            frames, foreground, spacing_rc, cache_hit = self._subject_frames(subject_id)
+            shape_hw = (int(frames.shape[1]), int(frames.shape[2]))
             if self.frame_shape_hw is None:
-                self.frame_shape_hw, self.frame_spacing_rc = sweep.frame_shape_hw, sweep.spacing_rc
-            elif sweep.frame_shape_hw != self.frame_shape_hw or not np.allclose(
-                sweep.spacing_rc, self.frame_spacing_rc or (0.0, 0.0), rtol=0, atol=1e-9
+                self.frame_shape_hw, self.frame_spacing_rc = shape_hw, spacing_rc
+            elif shape_hw != self.frame_shape_hw or not np.allclose(
+                spacing_rc, self.frame_spacing_rc or (0.0, 0.0), rtol=0, atol=1e-9
             ):
                 raise ValueError(
-                    f"Subject {subject_id} frames are {sweep.frame_shape_hw} at {sweep.spacing_rc} mm, not "
+                    f"Subject {subject_id} frames are {shape_hw} at {spacing_rc} mm, not "
                     f"{self.frame_shape_hw} at {self.frame_spacing_rc} mm: one frame lattice per model"
                 )
-            foreground = sweep.masks > 0
-            images.append(torch.from_numpy(np.asarray(sweep.images, dtype=np.float32)).unsqueeze(1))
+            images.append(torch.from_numpy(frames).unsqueeze(1))
             # uint8 in memory (about 1/8 of int64); the module casts each batch to class indices.
-            targets.append(torch.from_numpy(foreground.astype(np.uint8)).unsqueeze(1))
+            targets.append(torch.from_numpy(foreground).unsqueeze(1))
             self.loaded_subjects.append(subject_id)
             self.manifest["subjects"][subject_id] = {
                 "split": split,
-                "frames": len(sweep),
-                "foreground_frames": int(foreground.reshape(len(sweep), -1).any(axis=1).sum()),
+                "frames": len(frames),
+                "foreground_frames": int(foreground.reshape(len(frames), -1).any(axis=1).sum()),
                 "foreground_fraction": float(foreground.mean()),
+                "frames_cache_hit": cache_hit,
             }
         self.manifest["frame_shape_hw"] = list(self.frame_shape_hw or ())
         self.manifest["frame_spacing_rc"] = list(self.frame_spacing_rc or ())
         self._datasets[split] = _Frames(
             torch.cat(images), torch.cat(targets), self.seed, self.augment if split == "train" else "none"
         )
+
+    def _cache_path(self, subject_id: str) -> Path | None:
+        if self.cache_dir is None:
+            return None
+        payload = {
+            "schema": FRAMES_CACHE_SCHEMA,
+            "adapter": f"{type(self.dataset).__module__}.{type(self.dataset).__qualname__}",
+            "data_config": self.cache_config,
+            "subject": subject_id,
+        }
+        key = hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+        return self.cache_dir / f"{subject_id}__{key[:16]}.npz"
+
+    def _subject_frames(self, subject_id: str) -> tuple[np.ndarray, np.ndarray, tuple[float, float], bool]:
+        """Frames ``[N,H,W]`` float32, foreground ``[N,H,W]`` uint8, pixel spacing, and whether it was cached."""
+        path = self._cache_path(subject_id)
+        if path is not None and path.is_file():
+            with np.load(path, allow_pickle=False) as record:
+                if int(record["schema"]) == FRAMES_CACHE_SCHEMA:
+                    spacing = record["spacing_rc"]
+                    return record["images"], record["foreground"], (float(spacing[0]), float(spacing[1])), True
+        sweep = self.dataset.load(subject_id).sweep
+        if sweep.masks is None:
+            raise ValueError(f"Subject {subject_id} has no frame masks to train on")
+        if np.any(sweep.masks < 0):
+            raise ValueError(f"Subject {subject_id} frame mask IDs must be non-negative")
+        frames = np.ascontiguousarray(sweep.images, dtype=np.float32)
+        foreground = (sweep.masks > 0).astype(np.uint8)
+        if path is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+            with temporary.open("wb") as stream:
+                np.savez(
+                    stream,
+                    schema=np.int64(FRAMES_CACHE_SCHEMA),
+                    images=frames,
+                    foreground=foreground,
+                    spacing_rc=np.asarray(sweep.spacing_rc, dtype=np.float64),
+                )
+            os.replace(temporary, path)
+        return frames, foreground, sweep.spacing_rc, False
 
     def setup(self, stage: str | None = None) -> None:
         if stage in {None, "fit"}:
