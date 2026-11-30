@@ -1,0 +1,14 @@
+# Official nnU-Net v2 3D model trained with sonovision-nnunet (docs/nnunet.md). Inference runs nnU-Net's
+# own predictor (sliding window, Gaussian blending, test-time mirroring along the checkpoint's axes).
+_target_: sonovision.seg.nnunet.NnUNetSegmenter
+model_dir: null   # e.g. ${nnunet.results}/Dataset501_TrustedKidney3D/nnUNetTrainer_250epochs__nnUNetResEncUNetMPlans__3d_fullres
+folds: [0]
+checkpoint: checkpoint_final.pth
+device: ${device}
+mirror: true
+tile_step_size: 0.5
+keep_largest_component: true  # keep only the largest 26-connected foreground component (as every segmenter)
+foreground_threshold: null    # null = argmax; a validation-tuned value (0, 1) on the softmax foreground
+save_probability: false       # true writes foreground_probability.nii.gz for threshold variants
+class_names:
+  1: whole_organ
