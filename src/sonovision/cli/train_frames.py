@@ -22,7 +22,7 @@ from sonovision.utils.hydra import config_directory
 
 @hydra.main(version_base="1.3", config_path=config_directory(), config_name="config")
 def main(cfg: DictConfig) -> None:
-    from sonovision.training.frame_checkpoints import EpochCheckpoints
+    from sonovision.training.frame_checkpoints import EpochCheckpoints, TrainingCurve
     from sonovision.training.frame_seg_data import FrameSegmentationDataModule
     from sonovision.training.frame_seg_module import FrameSegmentationModule
 
@@ -36,8 +36,10 @@ def main(cfg: DictConfig) -> None:
     if not isinstance(raw_model, dict):
         raise TypeError("seg.frame_segmenter.model must be a model hyperparameter mapping")
     model = {str(key): value for key, value in raw_model.items()}
-    # Validate the hyperparameters before the (slow) frame loading so bad configs fail fast.
-    FrameSegmentationModule(frame_shape_hw=(16, 16), frame_spacing_rc=(1.0, 1.0), **model)
+    # Validate the hyperparameters and the pretrained weight file (present, the pinned file, fitting the
+    # encoder) before the slow frame loading, so a bad config or a missing file fails at once.
+    weights_dir = cfg.paths.get("weights_dir")
+    FrameSegmentationModule(frame_shape_hw=(16, 16), frame_spacing_rc=(1.0, 1.0), **model).load_pretrained(weights_dir)
     dataset = instantiate(cfg.data)
     splits = save_split(
         output / "splits.json", dataset.subject_ids, tuple(cfg.split_fractions), int(cfg.split_seed), dataset.groups
@@ -64,17 +66,16 @@ def main(cfg: DictConfig) -> None:
         frame_shape_hw=data.frame_shape_hw, frame_spacing_rc=data.frame_spacing_rc, **model
     )
     # Local file only (never downloaded); the record with its SHA-256 goes into every checkpoint.
-    pretrained = module.load_pretrained(cfg.paths.get("weights_dir"))
+    pretrained = module.load_pretrained(weights_dir)
     write_json(output / "training_data.json", data.manifest)
-    # Per-epoch metrics always; checkpoints/epochNNN.ckpt on the configured cadence.
-    callbacks = [
-        EpochCheckpoints(
-            output / "checkpoints",
-            every_n_epochs=training.get("checkpoint_every_n_epochs"),
-            every_epoch_until=training.get("checkpoint_every_epoch_until"),
-            curve_path=output / "training_curve.json",
-        )
-    ]
+    # Per-epoch metrics always; checkpoints/epochNNN.ckpt when a cadence is configured.
+    cadence = {
+        "every_n_epochs": training.get("checkpoint_every_n_epochs"),
+        "every_epoch_until": training.get("checkpoint_every_epoch_until"),
+    }
+    callbacks: list = [TrainingCurve(output / "training_curve.json", **cadence)]
+    if any(value is not None for value in cadence.values()):
+        callbacks.append(EpochCheckpoints(output / "checkpoints", **cadence))
     trainer = instantiate(
         cfg.trainer, logger=instantiate(cfg.logging), default_root_dir=str(output), callbacks=callbacks
     )

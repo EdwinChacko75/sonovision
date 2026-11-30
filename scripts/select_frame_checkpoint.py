@@ -5,8 +5,13 @@ largest component kept; anything else is refused). The script reads each run's m
 and the checkpoint it used, takes the checkpoint's epoch and 2D proxy from the training run's
 ``training_curve.json`` when there is one, and writes the choice: the latest checkpoint within the tie
 band of the best (``eval.selection``). It also reports the Spearman correlation between the 2D proxy and
-the 3D score across the checkpoints. Validation subjects only: a run that scored anything else, or
-subjects the runs do not share, is refused.
+the 3D score across the checkpoints.
+
+Validation subjects only, and of the split the model trained on: each run's ``splits.json`` must equal
+the model's (the ``splits.json`` of its training run, or ``--model-splits`` for nnU-Net models), and
+runs that score different subjects are refused. Checkpoints are ordered by epoch (``epochNNN.ckpt``;
+``last.ckpt`` needs ``--curve`` to know its epoch). Without any epoch (nnU-Net's final and best
+checkpoints) the order is the order given; mixing the two is refused.
 
     python scripts/select_frame_checkpoint.py --tie-band 0.064 \\
         --curve outputs/trusted-frames-resnet34unet/training_curve.json \\
@@ -26,23 +31,19 @@ import numpy as np
 
 from sonovision.eval.results_table import load_run
 from sonovision.eval.selection import choose_checkpoint, spearman
-from sonovision.eval.thresholds import case_dirs, run_splits
+from sonovision.eval.thresholds import case_dirs, require_validation_run
 
 METRIC = "whole_organ_dice"
 PROXY = "val/dice2d_pooled"
 
 
-def read_run(run: Path) -> dict:
+def read_run(run: Path, model_splits: Path | None) -> dict:
     """Mean validation Dice of one checkpoint's run, its per-subject scores and the checkpoint it used."""
     cases = case_dirs(run)
-    if not cases:
-        raise SystemExit(f"{run}: no finished subjects")
-    subjects = {case.name for case in cases}
-    if subjects - set(run_splits(run)["val"]):
-        raise SystemExit(f"{run}: selection uses validation subjects only")
+    require_validation_run(run, cases, model_splits)
     reports = load_run(run).reports
     scores: dict[str, float] = {}
-    checkpoints = set()
+    checkpoints: dict[str, str] = {}
     for case in cases:
         metadata = json.loads((case / "metadata.json").read_text())
         frames = metadata.get("frame_segmentation")
@@ -51,15 +52,21 @@ def read_run(run: Path) -> dict:
         if float(frames["threshold"]) != 0.5 or not frames["keep_largest_component"]:
             raise SystemExit(f"{case}: selection is at threshold 0.5 with the largest component kept")
         model = frames["frame_segmenter"]
-        checkpoints.add(model.get("checkpoint_sha256") or model["fingerprint"])
+        # A Lightning model records its checkpoint path, an nnU-Net model its folder and checkpoint name.
+        checkpoints[model["fingerprint"]] = str(model.get("checkpoint") or model.get("checkpoint_name") or "")
         value = reports[case.name].get(METRIC)
         if value is None or not value.defined or value.value is None:
             raise SystemExit(f"{case}: {METRIC} is undefined")
         scores[case.name] = float(value.value)
-        path = model.get("checkpoint") or ""
     if len(checkpoints) != 1:
         raise SystemExit(f"{run}: its subjects were scored with different checkpoints")
-    return {"run": str(run), "checkpoint": path, "mean": float(np.mean(list(scores.values()))), "subjects": scores}
+    (checkpoint,) = checkpoints.values()
+    return {
+        "run": str(run),
+        "checkpoint": checkpoint,
+        "mean": float(np.mean(list(scores.values()))),
+        "subjects": scores,
+    }
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -67,6 +74,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("runs", nargs="+", help="NAME=RUN validation runs, one per checkpoint")
     parser.add_argument("--tie-band", type=float, required=True, help="B: scores within it of the best are ties")
     parser.add_argument("--curve", type=Path, help="training_curve.json of the training run (epochs and the 2D proxy)")
+    parser.add_argument("--model-splits", type=Path, help="splits.json the model trained on (nnU-Net models)")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     curve = {} if args.curve is None else {e["epoch"]: e for e in json.loads(args.curve.read_text())["epochs"]}
@@ -76,14 +84,23 @@ def main(argv: list[str] | None = None) -> None:
         name, _, run = item.partition("=")
         if not name or not run or name in rows:
             raise SystemExit(f"runs are NAME=RUN with distinct names, got {item!r}")
-        row = read_run(Path(run))
-        match = re.fullmatch(r"epoch(\d+)\.ckpt", Path(row["checkpoint"]).name)
-        epoch = int(match.group(1)) if match else last_epoch if Path(row["checkpoint"]).name == "last.ckpt" else None
-        # Without an epoch (nnU-Net's final and best checkpoints) the order is the order given.
-        row["epoch"], row["order"] = epoch, position if epoch is None else epoch
-        row["proxy"] = curve.get(epoch, {}).get(PROXY) if epoch is not None else None
-        row["empty_frame_fp_rate"] = curve.get(epoch, {}).get("val/empty_frame_fp_rate") if epoch is not None else None
+        row = read_run(Path(run), args.model_splits)
+        file_name = Path(row["checkpoint"]).name
+        match = re.fullmatch(r"epoch(\d+)\.ckpt", file_name)
+        row["epoch"] = int(match.group(1)) if match else last_epoch if file_name == "last.ckpt" else None
+        row["position"] = position
+        entry = curve.get(row["epoch"], {}) if row["epoch"] is not None else {}
+        row["proxy"], row["empty_frame_fp_rate"] = entry.get(PROXY), entry.get("val/empty_frame_fp_rate")
         rows[name] = row
+    with_epoch = [name for name, row in rows.items() if row["epoch"] is not None]
+    if with_epoch and len(with_epoch) != len(rows):
+        unknown = sorted(set(rows) - set(with_epoch))
+        raise SystemExit(
+            f"cannot order {unknown} against checkpoints with an epoch: pass --curve so last.ckpt has one, "
+            "or give only checkpoints without epochs (their order is then the order given)"
+        )
+    for row in rows.values():
+        row["order"] = row["epoch"] if with_epoch else row["position"]
     subject_sets = {frozenset(row["subjects"]) for row in rows.values()}
     if len(subject_sets) != 1:
         raise SystemExit("the validation runs score different subjects")

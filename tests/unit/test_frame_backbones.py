@@ -1,6 +1,7 @@
 """Frame backbones: every network maps frames to logits on the frame lattice, whatever its input policy."""
 
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -108,15 +109,30 @@ def test_checkpoint_round_trip_and_2p5d_inference(name, model, tmp_path):
                 segmenter._predict(sweep.images, sweep.spacing_rc)
         with pytest.raises(ValueError, match="C3"):
             segmenter.predict_frames(case.sweep)
+        # Withheld frames are not each other's neighbours: a 2.5D model gives no direct 2D score.
+        from sonovision.seg.fusion import FrameRouteSegmenter
+
+        masks = FrameRouteSegmenter(segmenter).frame_masks(sweep)
+        assert (masks is None) == (in_channels == 3) and segmenter.per_frame == (in_channels == 1)
 
 
 def test_building_the_sam2_backbone_leaves_no_global_hydra_state():
-    pytest.importorskip("sam2")
+    import importlib.util
+
     from hydra.core.global_hydra import GlobalHydra
 
+    if importlib.util.find_spec("sam2") is None:  # found, not imported: importing it initialises Hydra
+        pytest.skip("sam2 is not installed")
     # sam2/__init__ initialises Hydra on import; a later initialize_config_dir would then fail.
+    GlobalHydra.instance().clear()
     FrameSegmentationModule((64, 64), (1, 1), **SAM2)
     assert not GlobalHydra.instance().is_initialized()
+    # Under a SonoVision command Hydra is already initialised and must stay so.
+    from hydra import initialize_config_dir
+
+    with initialize_config_dir(version_base="1.3", config_dir=str(Path(__file__).resolve().parents[2] / "configs")):
+        FrameSegmentationModule((64, 64), (1, 1), **SAM2)
+        assert GlobalHydra.instance().is_initialized()
 
 
 def test_settings_that_do_not_fit_the_backbone_are_refused():

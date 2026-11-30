@@ -51,6 +51,10 @@ def test_missing_file_is_a_clear_error_and_nothing_is_downloaded(tmp_path, no_ne
     with pytest.raises(FileNotFoundError, match="weights directory"):
         module.load_pretrained(None)
     assert module.hparams["pretrained_weights"] == SPEC  # still the configuration, not a loaded record
+    # Never loaded: the model does not claim the initialisation, and fitting it is refused.
+    assert "weights not loaded" in module.info.notes and "initialised from" not in module.info.notes
+    with pytest.raises(RuntimeError, match="never loaded"):
+        module.on_fit_start()
 
 
 def test_loaded_weights_and_their_provenance_reach_the_checkpoint_and_metadata(tmp_path, no_network):
@@ -62,6 +66,8 @@ def test_loaded_weights_and_their_provenance_reach_the_checkpoint_and_metadata(t
     for name, value in encoder.state_dict().items():
         torch.testing.assert_close(module.network.encoder.state_dict()[name], value, rtol=0, atol=0)
     assert "research use only" in module.info.notes and module.info.name == "frame_resnet18_unet"
+    assert "initialised from resnet18.test" in module.info.notes
+    module.on_fit_start()  # loaded: nothing to refuse
     from lightning.pytorch import Trainer
 
     trainer = Trainer(accelerator="cpu", logger=False, enable_checkpointing=False, enable_progress_bar=False)

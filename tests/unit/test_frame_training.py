@@ -261,3 +261,71 @@ def test_frames_cache_skips_reslicing_and_reproduces_the_tensors(tmp_path):
     subject = splits["train"][0]
     assert third.cache_config == moved
     assert frames_cache_path(cache, dataset, moved, subject) != frames_cache_path(cache, dataset, DATA_CONFIG, subject)
+
+
+def _fit(data, tmp_path, callbacks, **trainer_options):
+    module = FrameSegmentationModule(data.frame_shape_hw, data.frame_spacing_rc, **TINY)
+    trainer = Trainer(
+        accelerator="cpu",
+        limit_train_batches=1,
+        logger=False,
+        enable_model_summary=False,
+        enable_progress_bar=False,
+        num_sanity_val_steps=1,
+        callbacks=callbacks,
+        default_root_dir=tmp_path,
+        **trainer_options,
+    )
+    trainer.fit(module, datamodule=data)
+    return trainer
+
+
+def test_curve_credits_each_epoch_with_its_own_metrics_and_checkpoints_follow_the_cadence(tmp_path):
+    from sonovision.training.frame_checkpoints import EpochCheckpoints, TrainingCurve, keeps_epoch
+
+    assert [e for e in range(12) if keeps_epoch(e, 5, 3)] == [0, 1, 2, 4, 9]
+    assert [e for e in range(6) if keeps_epoch(e, None, 2)] == [0, 1] and not keeps_epoch(0, None, None)
+    dataset = _dataset()
+    data = FrameSegmentationDataModule(dataset, _splits(dataset, tmp_path), batch_size=4, seed=5)
+    data.setup("fit")
+    curve_path = tmp_path / "run" / "training_curve.json"
+    callbacks = [
+        TrainingCurve(curve_path, every_n_epochs=2),
+        EpochCheckpoints(tmp_path / "run" / "checkpoints", every_n_epochs=2),
+    ]
+    _fit(data, tmp_path, callbacks, max_epochs=3, check_val_every_n_epoch=2)
+    epochs = json.loads(curve_path.read_text())["epochs"]
+    assert [e["epoch"] for e in epochs] == [0, 1, 2]
+    assert [e["checkpoint"] for e in epochs] == [None, "epoch001.ckpt", None]
+    assert sorted(p.name for p in (tmp_path / "run" / "checkpoints").iterdir()) == ["epoch001.ckpt"]
+    # Validation ran in epoch 1 only: its metrics are not credited to the epochs around it.
+    assert ["val/loss" in e for e in epochs] == [False, True, False]
+    assert all("train/loss_epoch" in e for e in epochs)
+    # The curve alone works with checkpointing switched off; the cadence needs a setting.
+    quiet = tmp_path / "quiet" / "training_curve.json"
+    _fit(data, tmp_path, [TrainingCurve(quiet)], max_epochs=1, enable_checkpointing=False)
+    assert [e["checkpoint"] for e in json.loads(quiet.read_text())["epochs"]] == [None]
+    with pytest.raises(ValueError, match="needs every_n_epochs"):
+        EpochCheckpoints(tmp_path)
+    with pytest.raises(ValueError, match="positive integer"):
+        TrainingCurve(quiet, every_n_epochs=0)
+
+
+def test_training_subjects_are_found_through_links_and_bare_names(tmp_path, monkeypatch):
+    dataset = _dataset()
+    data = FrameSegmentationDataModule(dataset, _splits(dataset, tmp_path), batch_size=4, seed=5)
+    data.setup("fit")
+    run = tmp_path / "run"
+    trainer = _fit(data, tmp_path, [], max_epochs=1, enable_checkpointing=False)
+    (run / "checkpoints").mkdir(parents=True)
+    trainer.save_checkpoint(run / "checkpoints" / "epoch000.ckpt")
+    (run / "training_data.json").write_text(json.dumps(data.manifest))
+    expected = frozenset(data.splits["train"])
+    assert FrameDynUNetSegmenter(run / "checkpoints" / "epoch000.ckpt", model=TINY).training_subjects == expected
+    link = tmp_path / "chosen.ckpt"
+    link.symlink_to(run / "checkpoints" / "epoch000.ckpt")
+    assert FrameDynUNetSegmenter(link, model=TINY).training_subjects == expected
+    monkeypatch.chdir(run / "checkpoints")
+    assert FrameDynUNetSegmenter("epoch000.ckpt", model=TINY).training_subjects == expected
+    # Empty options and none are the same configuration.
+    assert FrameDynUNetSegmenter("epoch000.ckpt", model={**TINY, "backbone_options": {}}).per_frame

@@ -224,6 +224,74 @@ def test_false_positive_redistribution_metrics(frames_runs, tmp_path):
     assert notes["false_positive_shared_with"] == str(frames_runs["test_again"])
     with pytest.raises(SystemExit, match="needs the same subjects"):
         rescore.main([str(run), "--shared-fp-with", str(tmp_path)])
+    # A later plain rescore keeps the record of which run the shared share was computed against.
+    rescore.main([str(run)])
+    again = MetricReport.load(case / RESCORED_FILE)
+    assert "false_positive_shared_fraction" in {m.name for m in again.metrics}
+    assert again.metadata["sources"]["scripts/rescore_label_errors.py"]["false_positive_shared_with"] == str(
+        frames_runs["test_again"]
+    )
+    # Labels fused with refined poses are not sampled at the dataset's input poses.
+    metadata = json.loads((case / "metadata.json").read_text())
+    metadata["frame_segmentation_poses"] = "reconstruction (refined)"
+    (case / "metadata.json").write_text(json.dumps(metadata))
+    with pytest.raises(SystemExit, match="refined poses"):
+        rescore.main([str(run), "--empty-frames"])
+
+
+def _as_checkpoint_run(run, tmp_path, name, checkpoint, split="val"):
+    """A private copy of a frames run whose metadata names ``checkpoint`` as its frame model."""
+    copy = Path(shutil.copytree(run, tmp_path / name))
+    _splits(copy, split)
+    path = copy / SUBJECT / "metadata.json"
+    metadata = json.loads(path.read_text())
+    model = metadata["frame_segmentation"]["frame_segmenter"]
+    model["fingerprint"] = name
+    if checkpoint is not None:
+        model["checkpoint"] = str(checkpoint)
+    path.write_text(json.dumps(metadata))
+    return copy
+
+
+def test_checkpoint_selection_orders_by_epoch_and_checks_the_models_split(frames_runs, tmp_path):
+    select = _script("select_frame_checkpoint")
+    training = tmp_path / "training"
+    (training / "checkpoints").mkdir(parents=True)
+    # The model's split is beside last.ckpt and above checkpoints/: both are found.
+    (training / "splits.json").write_text(json.dumps({"splits": {"train": [], "val": [SUBJECT], "test": []}}))
+    epoch = _as_checkpoint_run(frames_runs["val"], tmp_path, "e004", training / "checkpoints" / "epoch004.ckpt")
+    last = _as_checkpoint_run(frames_runs["val"], tmp_path, "last", training / "last.ckpt")
+    out = tmp_path / "selection.json"
+    runs = [f"epoch004={epoch}", f"last={last}"]
+    # Without the curve last.ckpt has no epoch: refusing beats ordering it by its place in the arguments.
+    with pytest.raises(SystemExit, match="cannot order"):
+        select.main([*runs, "--tie-band", "0.05", "--out", str(out)])
+    curve = tmp_path / "training_curve.json"
+    epochs = [{"epoch": e, "val/dice2d_pooled": 0.5 + 0.01 * e} for e in range(10)]
+    curve.write_text(json.dumps({"epochs": epochs}))
+    for order in (runs, runs[::-1]):  # the same scores tie: the later checkpoint, whatever the argument order
+        select.main([*order, "--tie-band", "0.05", "--curve", str(curve), "--out", str(out)])
+        record = json.loads(out.read_text())
+        assert record["chosen"] == "last" and record["checkpoints"]["last"]["epoch"] == 9
+        assert record["checkpoints"]["epoch004"]["proxy"] == pytest.approx(0.54)
+        assert record["proxy_spearman_rho"] is None  # two checkpoints say nothing about rank agreement
+    # Checkpoints without epochs (nnU-Net's final and best) keep the order given and need the split file.
+    final = _as_checkpoint_run(frames_runs["val"], tmp_path, "final", None)
+    best = _as_checkpoint_run(frames_runs["val"], tmp_path, "best", None)
+    with pytest.raises(SystemExit, match="model's training splits"):
+        select.main([f"final={final}", f"best={best}", "--tie-band", "0.05", "--out", str(out)])
+    model_splits = str(training / "splits.json")
+    select.main(
+        [f"final={final}", f"best={best}", "--tie-band", "0.05", "--out", str(out), "--model-splits", model_splits]
+    )
+    assert json.loads(out.read_text())["chosen"] == "best"
+    # A run whose own split calls the model's test subject "val" is refused.
+    (training / "splits.json").write_text(json.dumps({"splits": {"train": [], "val": [], "test": [SUBJECT]}}))
+    with pytest.raises(SystemExit, match="differs from the model"):
+        select.main([*runs, "--tie-band", "0.05", "--curve", str(curve), "--out", str(out)])
+    foreign = _as_checkpoint_run(frames_runs["val"], tmp_path, "foreign", training / "last.ckpt", split="test")
+    with pytest.raises(SystemExit, match="not validation subjects"):
+        select.main([f"last={foreign}", "--tie-band", "0.05", "--curve", str(curve), "--out", str(out)])
 
 
 def test_common_support_rescoring_merges_and_skips_only_its_own_entry(frames_runs, tmp_path):

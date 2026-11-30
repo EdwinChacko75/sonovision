@@ -25,6 +25,9 @@ class FrameSegmenter(ABC):
     """Foreground probability ``[N, H, W]`` in ``[0, 1]`` for each frame of a sweep."""
 
     info: MethodInfo
+    #: Whether a frame's probabilities depend on that frame alone. A model that also reads the frame's
+    #: neighbours in the sweep (2.5D) sets this to ``False``; it cannot be scored on isolated frames.
+    per_frame: bool = True
 
     @property
     @abstractmethod

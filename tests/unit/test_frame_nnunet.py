@@ -71,7 +71,9 @@ def test_frames_are_predicted_one_case_each_on_the_lattice_and_masks_are_refused
     described = segmenter.describe()
     for key in ("trainer", "plans", "configuration", "folds", "checkpoints_sha256", "plans_sha256", "nnunetv2"):
         assert key in described
-    assert described["checkpoint"] == "checkpoint_best.pth" and described["mirror_axes"] == [1]
+    # A file name, not a path: tools must not look for a training run beside it.
+    assert described["checkpoint_name"] == "checkpoint_best.pth" and "checkpoint" not in described
+    assert described["mirror_axes"] == [1]
     assert len(described["plans_sha256"]) == 64 and described["fingerprint"] == segmenter.fingerprint
     json.dumps(described)  # recorded in run metadata
     # Another checkpoint is another model: fused volumes are never reused across them.

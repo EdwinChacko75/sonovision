@@ -41,6 +41,18 @@ def _range(value: Any, name: str, *, positive: bool = True) -> tuple[float, floa
     return (low, high)
 
 
+_SCALARS = (
+    "lateral_flip",
+    "tgc_ramp",
+    "blur_sigma_px",
+    "blur_probability",
+    "speckle_sigma",
+    "speckle_probability",
+    "rotation_deg",
+    "translation_px",
+)
+
+
 @dataclass(frozen=True)
 class FrameAugment:
     """One seeded augmentation of a frame ``[C, H, W]`` in ``[0, 1]`` and its target ``[1, H, W]``."""
@@ -58,6 +70,12 @@ class FrameAugment:
     translation_px: float = 0.0
 
     def __post_init__(self) -> None:
+        for name in _SCALARS:  # null in the config means off, as it does for the ranges
+            value = getattr(self, name)
+            if value is None:
+                object.__setattr__(self, name, 0.0)
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} must be a number or null")
         object.__setattr__(self, "gain", _range(self.gain, "gain"))
         object.__setattr__(self, "gamma", _range(self.gamma, "gamma"))
         object.__setattr__(self, "scale", _range(self.scale, "scale"))

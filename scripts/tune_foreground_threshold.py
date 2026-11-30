@@ -25,13 +25,11 @@ from sonovision.eval.thresholds import (
     case_dirs,
     choose_threshold,
     format_score,
-    model_splits_file,
     reference_labels,
-    run_splits,
+    require_validation_run,
     threshold_grid,
     threshold_probability,
 )
-from sonovision.training.frame_seg_data import splits_from_file
 
 DICE_ONLY = {"surface_distances": False, "per_class_dice": False, "label_errors": False}
 
@@ -54,24 +52,7 @@ def main(argv: list[str] | None = None) -> None:
     start, stop, step = (float(x) for x in args.grid.split(":"))
     thresholds = threshold_grid(start, stop, step)
     cases = case_dirs(args.run)
-    if not cases:
-        raise SystemExit(f"{args.run}: no finished subjects")
-    model_splits = args.model_splits or model_splits_file(cases[0])
-    if model_splits is None or not model_splits.is_file():
-        raise SystemExit(f"{args.run}: cannot find the model's training splits.json; pass --model-splits")
-    for case in cases[1:]:
-        if args.model_splits is None and model_splits_file(case) != model_splits:
-            raise SystemExit(f"{case}: labelled by a different model than {cases[0]}")
-    trained = splits_from_file(model_splits)
-    evaluated = run_splits(args.run)
-    if any(set(trained[name]) != set(evaluated[name]) for name in ("train", "val", "test")):
-        raise SystemExit(f"{args.run}: its splits.json differs from the model's {model_splits}")
-    validation = set(trained["val"])
-    outside = sorted(c.name for c in cases if c.name not in validation)
-    if outside:
-        raise SystemExit(
-            f"{args.run}: subjects {outside} are not validation subjects; thresholds are tuned on val only"
-        )
+    model_splits = require_validation_run(args.run, cases, args.model_splits)
     scores: dict[float, list[float]] = {t: [] for t in thresholds}
     per_subject: dict[str, dict[str, float | None]] = {}
     for case in cases:

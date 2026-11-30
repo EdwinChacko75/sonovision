@@ -72,7 +72,8 @@ def merge_rescored(case_dir: Path, metrics: Sequence[MetricValue], *, source: st
     """Add ``metrics`` to ``<case_dir>/rescored.json``; return its path.
 
     Names the run recorded in ``metrics.json`` are skipped (never replaced). Rescored metrics from
-    other scripts are kept; this call's names replace earlier values of the same names. A file
+    other scripts are kept; this call's names replace earlier values of the same names, and its notes
+    are merged over the notes ``source`` left before. A file
     computed beside a different ``metrics.json`` (the subject was re-run) is discarded first, as
     ``sonovision-results`` would ignore it anyway.
     """
@@ -96,7 +97,9 @@ def merge_rescored(case_dir: Path, metrics: Sequence[MetricValue], *, source: st
     sources = dict(metadata.get("sources") or {})
     if "source" in metadata and metadata["source"] not in sources:
         sources[str(metadata["source"])] = {"note": "first writer of this file"}
-    sources[source] = dict(notes)
+    # A script's notes accumulate while the file stays current: a later call without an option keeps the
+    # note an earlier call left for a metric that is still in the file.
+    sources[source] = {**dict(sources.get(source) or {}), **dict(notes)}
     metadata["sources"] = sources
     MetricReport(report.subject_id, report.method, merged, metadata=metadata).save(path)
     return path
@@ -125,10 +128,12 @@ def run_splits(run_dir: Path) -> dict[str, list[str]]:
 
 
 def model_splits_file(case_dir: Path) -> Path | None:
-    """``splits.json`` beside the checkpoint that labelled a case: the split that model trained on.
+    """``splits.json`` of the training run that labelled a case: the split that model trained on.
 
     Frames-route runs record the frame model's checkpoint in their metadata; the volume DynUNet records
-    it in ``segmentation.nii.gz``'s metadata. ``None`` when neither names a checkpoint.
+    it in ``segmentation.nii.gz``'s metadata. The file is looked for beside the checkpoint and, for a
+    kept epoch checkpoint, above its ``checkpoints/`` folder. ``None`` when no checkpoint path is
+    recorded (nnU-Net models: pass the split file explicitly) or neither place has the file.
     """
     import json
 
@@ -139,7 +144,41 @@ def model_splits_file(case_dir: Path) -> Path | None:
     labels = Path(case_dir) / "segmentation.nii.gz"
     if checkpoint is None and labels.is_file():
         checkpoint = load_volume(labels).metadata.get("checkpoint")
-    return None if checkpoint is None else Path(str(checkpoint)).parent / "splits.json"
+    if checkpoint is None:
+        return None
+    folder = Path(str(checkpoint)).parent
+    for candidate in (folder / "splits.json", folder.parent / "splits.json"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def require_validation_run(run_dir: Path, cases: Sequence[Path], model_splits: Path | None = None) -> Path:
+    """Check that a run scores validation subjects of the split its model trained on; return that split file.
+
+    The split is ``model_splits`` or the ``splits.json`` of the model's training run
+    (:func:`model_splits_file`). The run's own ``splits.json`` must equal it, and every scored subject
+    must be in its validation list: a run made with another split seed has a ``val`` list of its own,
+    which can hold the model's test subjects. Raises ``SystemExit`` with the reason otherwise.
+    """
+    from sonovision.training.frame_seg_data import splits_from_file
+
+    if not cases:
+        raise SystemExit(f"{run_dir}: no finished subjects")
+    found = model_splits or model_splits_file(cases[0])
+    if found is None or not found.is_file():
+        raise SystemExit(f"{run_dir}: cannot find the model's training splits.json; pass --model-splits")
+    for case in cases[1:]:
+        if model_splits is None and model_splits_file(case) != found:
+            raise SystemExit(f"{case}: labelled by a different model than {cases[0]}")
+    trained = splits_from_file(found)
+    evaluated = run_splits(run_dir)
+    if any(set(trained[name]) != set(evaluated[name]) for name in ("train", "val", "test")):
+        raise SystemExit(f"{run_dir}: its splits.json differs from the model's {found}")
+    outside = sorted(c.name for c in cases if c.name not in set(trained["val"]))
+    if outside:
+        raise SystemExit(f"{run_dir}: subjects {outside} are not validation subjects of the model's split")
+    return found
 
 
 def format_score(value: float | None, digits: int = 4) -> str:

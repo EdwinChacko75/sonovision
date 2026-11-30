@@ -106,7 +106,7 @@ class NnUNetFrameSegmenter(FrameSegmenter):
         return {
             **super().describe(),
             **self.model.describe(),
-            "checkpoint": self.checkpoint,
+            "checkpoint_name": self.checkpoint,
             "plans_sha256": self.plans_sha256,
             "nnunetv2": nnunet_version,
             "inference": "nnU-Net predictor, one case per frame (per-frame crop and z-score, as trained)",

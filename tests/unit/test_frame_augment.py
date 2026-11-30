@@ -92,6 +92,11 @@ def test_depth_is_never_flipped_and_rotation_stays_inside_its_bound():
         assert out[0, 8:16, 12:20].mean() > out[0, 24:32, 12:20].mean()
     with pytest.raises(ValueError, match="invert depth"):
         FrameAugment(rotation_deg=90.0)
+    # null turns a setting off, for scalars as for ranges.
+    off = FrameAugment.from_config({"lateral_flip": None, "tgc_ramp": None, "rotation_deg": None, "gain": None})
+    assert off.lateral_flip == 0.0 and off.tgc_ramp == 0.0 and not off.geometric
+    with pytest.raises(ValueError, match="must be a number or null"):
+        FrameAugment.from_config({"tgc_ramp": "strong"})
     with pytest.raises(ValueError, match="unknown augmentation"):
         FrameAugment.from_config({"depth_flip": 0.5})
     with pytest.raises(ValueError):

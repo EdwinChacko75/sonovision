@@ -64,7 +64,9 @@ class FrameModelSegmenter(FrameSegmenter):
         self.checkpoint_path = str(path.resolve())
         self.frame_shape_hw = tuple(int(n) for n in self.module.hparams["frame_shape_hw"])
         self.frame_spacing_rc = tuple(float(s) for s in self.module.hparams["frame_spacing_rc"])
-        self.training_subjects = _training_subjects(path)
+        self.per_frame = self.module.in_channels == 1
+        # Resolved: a symlink or a bare file name must still find the training run's record.
+        self.training_subjects = _training_subjects(path.resolve())
 
     @property
     def fingerprint(self) -> str:
@@ -112,6 +114,8 @@ def _agrees(configured: Any, trained: Any) -> bool:
     """Whether a configured hyperparameter matches the checkpoint's. A configured mapping is compared on
     the keys it sets (``pretrained_weights`` gains the file's SHA-256 once the weights are loaded)."""
     configured, trained = _plain(configured), _plain(trained)
+    if configured in ({}, None) and trained in ({}, None):
+        return True  # no options, written either way
     if isinstance(configured, Mapping) and isinstance(trained, Mapping):
         return all(value is None or _agrees(value, trained.get(key)) for key, value in configured.items())
     return bool(configured == trained)

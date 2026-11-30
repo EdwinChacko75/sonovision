@@ -84,6 +84,10 @@ def main(argv: list[str] | None = None) -> None:
                 )
                 notes["false_positive_shared_with"] = str(args.shared_fp_with)
             if args.empty_frames:
+                if metadata.get("frame_segmentation_poses") == "reconstruction (refined)":
+                    raise SystemExit(
+                        f"{case}: labels were fused with refined poses; --empty-frames samples at the input poses"
+                    )
                 # Scoring only: the expert masks say which fitting frames lie past the poles.
                 sweep = build_run_dataset(run, case.name, args.data_root).load(case.name).sweep
                 metrics.extend(empty_frame_false_positives(labels, sweep, metadata.get("fitting_frame_ids")))

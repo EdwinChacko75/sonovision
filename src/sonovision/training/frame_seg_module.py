@@ -61,9 +61,10 @@ def frame_model_info(
     weights = "trained from scratch"
     if pretrained_weights:
         research = "; research use only" if pretrained_weights.get("research_only") else ""
-        weights = (
-            f"encoder initialised from {pretrained_weights.get('name')} ({pretrained_weights.get('licence')}{research})"
-        )
+        source = f"{pretrained_weights.get('name')} ({pretrained_weights.get('licence')}{research})"
+        # "Initialised from" only once the file has been loaded into the encoder (load_pretrained).
+        loaded = bool(pretrained_weights.get("loaded"))
+        weights = f"encoder initialised from {source}" if loaded else f"configured for {source}, weights not loaded"
     if backbone == "smp_unet":
         name = encoder or "resnet34"
         return MethodInfo(
@@ -258,6 +259,15 @@ class FrameSegmentationModule(pl.LightningModule):
         self.hparams["pretrained_weights"] = record
         self.info = frame_model_info(self.hparams["backbone"], self.hparams["encoder"], record)
         return record
+
+    def on_fit_start(self) -> None:
+        configured = self.hparams["pretrained_weights"]
+        if configured is not None and not configured.get("loaded"):
+            raise RuntimeError(
+                f"pretrained weights {configured.get('name')!r} are configured but were never loaded: call "
+                "load_pretrained(weights_dir) before fitting, or the checkpoint would claim an initialisation "
+                "the encoder never had"
+            )
 
     def forward(self, image: torch.Tensor) -> torch.Tensor:
         """Logits ``[B, 2, H, W]`` on the frame lattice for frames ``[B, C, H, W]`` of any shape."""
