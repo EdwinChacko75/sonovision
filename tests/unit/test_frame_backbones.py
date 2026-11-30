@@ -44,12 +44,10 @@ def _models():
         models.append(("smp_unet", SMP))
     except ImportError:
         pass
-    try:
-        import sam2  # noqa: F401
+    import importlib.util
 
+    if importlib.util.find_spec("sam2") is not None:  # found, not imported: importing it initialises Hydra
         models.append(("sam2_unet", SAM2))
-    except ImportError:
-        pass
     return models
 
 
@@ -110,6 +108,15 @@ def test_checkpoint_round_trip_and_2p5d_inference(name, model, tmp_path):
                 segmenter._predict(sweep.images, sweep.spacing_rc)
         with pytest.raises(ValueError, match="C3"):
             segmenter.predict_frames(case.sweep)
+
+
+def test_building_the_sam2_backbone_leaves_no_global_hydra_state():
+    pytest.importorskip("sam2")
+    from hydra.core.global_hydra import GlobalHydra
+
+    # sam2/__init__ initialises Hydra on import; a later initialize_config_dir would then fail.
+    FrameSegmentationModule((64, 64), (1, 1), **SAM2)
+    assert not GlobalHydra.instance().is_initialized()
 
 
 def test_settings_that_do_not_fit_the_backbone_are_refused():

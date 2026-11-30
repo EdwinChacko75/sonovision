@@ -34,6 +34,27 @@ HIERA_TINY: dict[str, Any] = {
 TRUNK_PREFIX = "image_encoder.trunk."
 
 
+def _hiera_class() -> Any:
+    """SAM 2's Hiera class, imported without leaving global Hydra state behind.
+
+    ``sam2/__init__.py`` initialises the global Hydra with its own config module when nothing has yet.
+    Under a SonoVision command Hydra is already ours and stays so; in a test, a script or a notebook the
+    import would leave SAM 2's Hydra in place and break the next ``initialize_config_dir``. Only the class
+    is needed here, so that state is cleared again when this import created it.
+    """
+    from hydra.core.global_hydra import GlobalHydra
+
+    ours = GlobalHydra.instance().is_initialized()
+    try:
+        from sam2.modeling.backbones.hieradet import Hiera
+    except ImportError as exc:
+        raise ImportError("backbone sam2_unet needs the sam2 package; install sonovision[medsam2]") from exc
+    finally:
+        if not ours and GlobalHydra.instance().is_initialized():
+            GlobalHydra.instance().clear()
+    return Hiera
+
+
 def _block(channels_in: int, channels_out: int) -> nn.Sequential:
     return nn.Sequential(
         nn.Conv2d(channels_in, channels_out, 3, padding=1, bias=False),
@@ -50,11 +71,7 @@ class Sam2UNet(nn.Module):
 
     def __init__(self, num_classes: int, hiera: Mapping[str, Any], decoder_channels: int = 64) -> None:
         super().__init__()
-        try:
-            from sam2.modeling.backbones.hieradet import Hiera
-        except ImportError as exc:
-            raise ImportError("backbone sam2_unet needs the sam2 package; install sonovision[medsam2]") from exc
-        self.trunk = Hiera(**{key: tuple(v) if isinstance(v, list) else v for key, v in hiera.items()})
+        self.trunk = _hiera_class()(**{key: tuple(v) if isinstance(v, list) else v for key, v in hiera.items()})
         # channel_list is deepest first; reverse it to stride order 4, 8, 16, 32.
         channels = list(self.trunk.channel_list)[::-1]
         if len(channels) != 4:
