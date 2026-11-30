@@ -90,7 +90,9 @@ sonovision-evaluate data=trusted recon=compounding seg=nnunet split=test \
 - When several folds are loaded, nnU-Net 2.8 averages their logits, then applies the softmax.
 - 2D frames:
   - Write each frame with `write_frame_case(dir, case, frame, spacing_rc, labels)`.
-  - Predict with `NnUNetModel.predict_frame_stack(frames, spacing_rc)`.
+  - Predict with `NnUNetModel.predict_frame_stack(frames, spacing_rc)`. It predicts every frame as its
+    own case, as trained: nnU-Net z-scores per case, so one case for the whole sweep would normalise
+    each frame with the sweep's statistics.
   - Both take the pixel size as `(row_mm, col_mm)`, like `Sweep.spacing_rc`.
 
 ## Inference and post-processing
