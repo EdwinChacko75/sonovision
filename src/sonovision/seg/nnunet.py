@@ -43,6 +43,28 @@ NNUNET_INFO = MethodInfo(
 )
 
 
+def _skip_reloading_loaded_weights(network: Any, loaded: dict[str, Any]) -> None:
+    """Make ``network.load_state_dict`` a no-op for the state dict that is already loaded.
+
+    nnU-Net's predictor calls ``load_state_dict`` for every fold on every prediction, a full host-to-GPU
+    copy of the model each time. That is invisible for one volume and dominates the frames route, which
+    predicts frame by frame. With one fold the weights now load once; with several folds each call still
+    loads fold after fold, as nnU-Net does. Results are unchanged: only a repeated load of the very same
+    state dict object is skipped.
+    """
+    load = network.load_state_dict
+    current: list[Any] = [loaded]
+
+    def load_state_dict(state_dict: Any, *args: Any, **kwargs: Any) -> Any:
+        if state_dict is current[0] and not args and not kwargs:
+            return None
+        result = load(state_dict, *args, **kwargs)
+        current[0] = state_dict
+        return result
+
+    network.load_state_dict = load_state_dict
+
+
 def _sha256(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -120,6 +142,7 @@ class NnUNetModel:
             enable_deep_supervision=False,
         )
         network.load_state_dict(parameters[0])
+        _skip_reloading_loaded_weights(network, parameters[0])
         if device == "auto":
             device = "cuda" if torch.cuda.is_available() else "cpu"
         torch_device = torch.device(device)
