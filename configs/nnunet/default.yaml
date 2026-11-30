@@ -1,0 +1,13 @@
+# nnU-Net v2 (official package, optional extra `nnunet`): where sonovision-nnunet-export writes and
+# sonovision-nnunet plans and trains. See docs/nnunet.md.
+# TRUSTED-derived raw and preprocessed data are DUA-bound: they stay under data/ (gitignored) and the
+# private bucket, never in Git. Trained models go to outputs/nnunet (gitignored).
+root: ${paths.data_root}/nnunet           # nnUNet_raw = root/raw, nnUNet_preprocessed = root/preprocessed
+results: ${paths.output_root}/nnunet      # nnUNet_results
+dataset_id: 501                           # 501-510: 3D volume route; 511+: 2D frames route
+dataset_name: TrustedKidney3D
+protocol: fixed     # fixed: train/val subjects of splits_file, test never exported | trusted_cv: the paper's 5 US folds
+splits_file: null   # fixed: a sonovision.split file, e.g. outputs/trusted-dynunet-v1/splits.json (42/9/8)
+sources: [reconstruction, reference]   # per kidney: sweep reconstruction of all frames, and the source volume
+reference_spacing_mm: 1.0               # source volumes are resampled to the reconstruction spacing
+overwrite: false                        # refuse to write into a non-empty dataset folder unless true
