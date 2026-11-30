@@ -80,6 +80,9 @@ sonovision-evaluate data=trusted recon=compounding seg=nnunet split=test \
 
 - `prepare` and `train` take `--root` (default `$SONOVISION_DATA_ROOT/nnunet`) and `--results`
   (default `$SONOVISION_OUTPUT_ROOT/nnunet`).
+- `prepare --gpu-memory-target GB --plans-name NAME` plans for a smaller GPU. The name is required,
+  so the planner's default plans are never overwritten; pass the same name to `train --plans`. The
+  stock ResEnc M 3D plan measured 8.8 GB on the L4, so it does not fit an 8 GB card.
 - `train` instantiates the trainer class directly, from SonoVision's variants or nnU-Net's own, so
   nothing is copied into site-packages.
 - `NnUNetModel` builds the network and calls nnU-Net's `manual_initialization`, so inference needs
