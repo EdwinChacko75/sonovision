@@ -136,11 +136,13 @@ class FrameRouteSegmenter(SweepSegmenter):
         fused, record = fuse_frame_probabilities(
             sweep, values, grid, self.fusion, fingerprint=self.frame_segmenter.fingerprint, cache=cache
         )
+        post_start = time.perf_counter()
         probability = fused.volume.array.astype(np.float32)
         support = np.asarray(fused.extras["filled_coverage_mask"], dtype=bool)
         labels = (probability > self.threshold).astype(np.uint8)
         if self.keep_largest_component:
             labels = keep_largest_foreground(labels)
+        post_seconds = time.perf_counter() - post_start
         route = {
             **self.settings(),
             "frame_inputs": "fitting frames, images only",
@@ -160,9 +162,10 @@ class FrameRouteSegmenter(SweepSegmenter):
         return SegmentationResult(
             labels=Volume(labels, grid, "label", dict(self.class_names), metadata),
             method=self.info,
+            # Frame inference + fusion + threshold/largest component, like the volume route's segment().
             # On a fusion cache hit fit_seconds is the original fusion's, so this does not depend on
             # which run happened to compound first (the cache's runtime policy).
-            inference_seconds=frame_seconds + fused.fit_seconds,
+            inference_seconds=frame_seconds + fused.fit_seconds + post_seconds,
             class_names=dict(self.class_names),
             extras={
                 "foreground_probability": probability,
