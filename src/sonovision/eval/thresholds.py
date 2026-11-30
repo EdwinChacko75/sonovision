@@ -122,3 +122,26 @@ def run_splits(run_dir: Path) -> dict[str, list[str]]:
     from sonovision.training.frame_seg_data import splits_from_file
 
     return splits_from_file(Path(run_dir) / "splits.json")
+
+
+def model_splits_file(case_dir: Path) -> Path | None:
+    """``splits.json`` beside the checkpoint that labelled a case: the split that model trained on.
+
+    Frames-route runs record the frame model's checkpoint in their metadata; the volume DynUNet records
+    it in ``segmentation.nii.gz``'s metadata. ``None`` when neither names a checkpoint.
+    """
+    import json
+
+    from sonovision.data.io import load_volume
+
+    metadata = json.loads((Path(case_dir) / "metadata.json").read_text())
+    checkpoint = ((metadata.get("frame_segmentation") or {}).get("frame_segmenter") or {}).get("checkpoint")
+    labels = Path(case_dir) / "segmentation.nii.gz"
+    if checkpoint is None and labels.is_file():
+        checkpoint = load_volume(labels).metadata.get("checkpoint")
+    return None if checkpoint is None else Path(str(checkpoint)).parent / "splits.json"
+
+
+def format_score(value: float | None, digits: int = 4) -> str:
+    """A score for progress lines; undefined scores print as ``n/a``."""
+    return "n/a" if value is None else f"{value:.{digits}f}"

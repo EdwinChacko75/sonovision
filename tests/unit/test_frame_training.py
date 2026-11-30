@@ -109,7 +109,7 @@ def test_test_subjects_never_loaded(tmp_path):
     assert data.manifest["splits_file_sha256"] is not None
     assert data.frame_shape_hw == (18, 14) and data.frame_spacing_rc == (1.0, 1.0)
     batch = next(iter(data.train_dataloader()))
-    assert batch["image"].shape == (4, 1, 18, 14) and batch["target"].dtype == torch.long
+    assert batch["image"].shape == (4, 1, 18, 14) and batch["target"].dtype == torch.uint8  # cast per batch
     assert set(batch["target"].unique().tolist()) <= {0, 1}
 
 
@@ -121,6 +121,15 @@ def test_splits_file_mismatch_raises(tmp_path):
         FrameSegmentationDataModule(dataset, moved, splits_file=tmp_path / "splits.json")
     with pytest.raises(ValueError, match="every known dataset subject"):
         FrameSegmentationDataModule(dataset, {"train": [], "val": [], "test": []})
+
+
+def test_patient_groups_never_cross_splits(tmp_path):
+    dataset = _dataset()
+    splits = _splits(dataset, tmp_path)
+    ids = dataset.subject_ids
+    dataset.groups = {subject: "one-patient" for subject in ids}  # every subject is the same patient
+    with pytest.raises(ValueError, match="crosses"):
+        FrameSegmentationDataModule(dataset, splits)
 
 
 def test_non_trainable_real_masks_are_refused(tmp_path):
@@ -166,6 +175,8 @@ def test_module_validates_settings():
         FrameSegmentationModule(**lattice, filters=[4, 8], strides=[2, 2])
     with pytest.raises(ValueError, match="normalisation"):
         FrameSegmentationModule(**lattice, normalisation="minmax", **TINY)
+    with pytest.raises(ValueError, match="loss weight"):
+        FrameSegmentationModule(**lattice, dice_weight=0.0, ce_weight=0.0, **TINY)
     with pytest.raises(ValueError, match="frame_spacing_rc"):
         FrameSegmentationModule(frame_shape_hw=(16, 16), frame_spacing_rc=(0, 1), **TINY)
 

@@ -93,6 +93,8 @@ class FrameSegmentationModule(pl.LightningModule):
         for name, value in (("weight_decay", weight_decay), ("dice_weight", dice_weight), ("ce_weight", ce_weight)):
             if not np.isfinite(value) or value < 0:
                 raise ValueError(f"{name} must be non-negative finite")
+        if loss == "dice_ce" and dice_weight + ce_weight == 0:
+            raise ValueError("At least one loss weight must be positive")
         names = {1: "whole_organ"} if class_names is None else {int(k): str(v) for k, v in class_names.items()}
         if set(names) != {1}:
             raise ValueError("class_names must describe the single foreground class 1")
@@ -188,6 +190,12 @@ class FrameSegmentationModule(pl.LightningModule):
         for key, value in counts.items():
             sums[key] = sums.get(key, torch.zeros((), device=value.device, dtype=torch.long)) + value
 
+    def _reduced(self, sums: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+        """Counts summed over every device, so "pooled" means pooled over all pixels, not a mean of ranks."""
+        if self._trainer is None:
+            return sums
+        return {key: self.trainer.strategy.reduce(value, reduce_op="sum") for key, value in sums.items()}
+
     @staticmethod
     def _pooled_dice(sums: dict[str, torch.Tensor]) -> torch.Tensor | None:
         denominator = sums["predicted"] + sums["truth"]
@@ -201,7 +209,7 @@ class FrameSegmentationModule(pl.LightningModule):
         return F.pad(image, (0, pad_w, 0, pad_h), value=0.0), F.pad(target, (0, pad_w, 0, pad_h), value=-1)
 
     def training_step(self, batch: dict[str, Any], batch_idx: int) -> torch.Tensor:
-        image, target = self._pad_to_divisor(batch["image"], batch["target"])
+        image, target = self._pad_to_divisor(batch["image"], batch["target"].long())
         logits = self(image)
         loss = self.compute_loss(logits, target)
         self.log("train/loss", loss, on_step=True, on_epoch=True, batch_size=image.shape[0])
@@ -216,29 +224,30 @@ class FrameSegmentationModule(pl.LightningModule):
 
     def on_train_epoch_end(self) -> None:
         if self._train_sums:
-            dice = self._pooled_dice(self._train_sums)
+            dice = self._pooled_dice(self._reduced(self._train_sums))
             if dice is not None:
-                self.log("train/dice2d_pooled", dice, sync_dist=True)
+                self.log("train/dice2d_pooled", dice)
 
     def on_validation_epoch_start(self) -> None:
         self._val_sums = {}
 
     def validation_step(self, batch: dict[str, Any], batch_idx: int) -> None:
         logits = self.infer_logits(batch["image"])
-        self.log("val/loss", self.compute_loss(logits, batch["target"]), batch_size=batch["image"].shape[0])
-        self._accumulate(self._val_sums, logits, batch["target"])
+        target = batch["target"].long()
+        self.log("val/loss", self.compute_loss(logits, target), batch_size=batch["image"].shape[0])
+        self._accumulate(self._val_sums, logits, target)
 
     def on_validation_epoch_end(self) -> None:
         if not self._val_sums:
             return
-        dice = self._pooled_dice(self._val_sums)
+        sums = self._reduced(self._val_sums)
+        dice = self._pooled_dice(sums)
         if dice is not None:
             # val/dice is the monitor name shared with the 3D module.
-            self.log("val/dice2d_pooled", dice, sync_dist=True)
-            self.log("val/dice", dice, sync_dist=True)
-        if int(self._val_sums["empty_valid"]) > 0:
-            rate = self._val_sums["empty_fp"].float() / self._val_sums["empty_valid"].float()
-            self.log("val/empty_frame_fp_rate", rate, sync_dist=True)
+            self.log("val/dice2d_pooled", dice)
+            self.log("val/dice", dice)
+        if int(sums["empty_valid"]) > 0:
+            self.log("val/empty_frame_fp_rate", sums["empty_fp"].float() / sums["empty_valid"].float())
 
     def configure_optimizers(self) -> torch.optim.Optimizer:
         choices: dict[str, Callable[..., torch.optim.Optimizer]] = {

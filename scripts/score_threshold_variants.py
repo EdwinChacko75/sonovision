@@ -33,6 +33,7 @@ from sonovision.eval.segmentation import score_labels
 from sonovision.eval.thresholds import (
     WHOLE_ORGAN,
     case_dirs,
+    format_score,
     merge_rescored,
     prefixed,
     reference_labels,
@@ -111,8 +112,8 @@ def main(argv: list[str] | None = None) -> None:
             merge_rescored(case, metrics, source=SOURCE, notes=notes)
             values = {m.name: m.value for m in metrics}
             print(
-                f"{run.name}/{case.name}: tuned Dice {values['tuned/whole_organ_dice']:.4f}, "
-                f"no-LCC Dice {values['nolcc/whole_organ_dice']:.4f}",
+                f"{run.name}/{case.name}: tuned Dice {format_score(values['tuned/whole_organ_dice'])}, "
+                f"no-LCC Dice {format_score(values['nolcc/whole_organ_dice'])}",
                 flush=True,
             )
     if args.check_identical:

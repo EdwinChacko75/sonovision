@@ -121,6 +121,17 @@ class FrameSegmentationDataModule(pl.LightningDataModule):
             raise ValueError("Subject splits must be disjoint with no duplicates")
         if set(all_ids) != set(self.dataset.subject_ids):
             raise ValueError("Subject splits must contain every known dataset subject exactly once")
+        if self.dataset.groups is not None:
+            # Both kidneys of a patient stay on one side (the 3D data module's rule).
+            if set(all_ids) - set(self.dataset.groups):
+                raise ValueError("Patient groups must cover every dataset subject")
+            owners: dict[str, str] = {}
+            for split, subjects in self.splits.items():
+                for subject in subjects:
+                    group = str(self.dataset.groups[subject])
+                    if group in owners and owners[group] != split:
+                        raise ValueError(f"Patient group {group!r} crosses {owners[group]} and {split} splits")
+                    owners[group] = split
 
     def _prepare(self, split: str) -> None:
         if split == "test":
@@ -149,7 +160,8 @@ class FrameSegmentationDataModule(pl.LightningDataModule):
                 )
             foreground = sweep.masks > 0
             images.append(torch.from_numpy(np.asarray(sweep.images, dtype=np.float32)).unsqueeze(1))
-            targets.append(torch.from_numpy(foreground.astype(np.int64)).unsqueeze(1))
+            # uint8 in memory (about 1/8 of int64); the module casts each batch to class indices.
+            targets.append(torch.from_numpy(foreground.astype(np.uint8)).unsqueeze(1))
             self.loaded_subjects.append(subject_id)
             self.manifest["subjects"][subject_id] = {
                 "split": split,

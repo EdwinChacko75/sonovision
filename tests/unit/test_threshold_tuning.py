@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -9,7 +10,7 @@ import pytest
 
 from conftest import VIEWER_SUBJECT as SUBJECT
 from conftest import make_viewer_run
-from sonovision.data.io import load_volume
+from sonovision.data.io import load_volume, save_volume
 from sonovision.data.types import Volume, VolumeGrid
 from sonovision.eval.results_table import RESCORED_FILE, load_run
 from sonovision.eval.thresholds import choose_threshold, merge_rescored, threshold_grid, threshold_probability
@@ -91,40 +92,71 @@ def test_merge_keeps_recorded_and_other_sources_and_drops_stale_files(tmp_path):
     assert [m.name for m in MetricReport.load(case / RESCORED_FILE).metrics] == ["c"]
 
 
-def test_tuning_refuses_non_validation_subjects_and_writes_threshold(frames_runs):
+def _copy(run, tmp_path):
+    """A private copy of a shared run, for tests that change files in it."""
+    return Path(shutil.copytree(run, tmp_path / run.name))
+
+
+def _model_splits(tmp_path, split):
+    path = tmp_path / "model" / "splits.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"splits": {"train": [], "val": [], "test": [], split: [SUBJECT]}}))
+    return path
+
+
+def test_tuning_needs_the_models_split_and_validation_subjects(frames_runs, tmp_path):
     tune = _script("tune_foreground_threshold")
-    _splits(frames_runs["test"], "test")
-    with pytest.raises(SystemExit, match="validation"):
-        tune.main([str(frames_runs["test"]), "--grid", "0.3:0.7:0.2"])
-    _splits(frames_runs["val"], "val")
-    tune.main([str(frames_runs["val"]), "--grid", "0.3:0.7:0.2"])
-    record = json.loads((frames_runs["val"] / "threshold.json").read_text())
+    val, test = _copy(frames_runs["val"], tmp_path), _copy(frames_runs["test"], tmp_path)
+    _splits(val, "val")
+    _splits(test, "test")
+    # The intensity baseline has no checkpoint, so the model's split must be given.
+    with pytest.raises(SystemExit, match="model's training splits"):
+        tune.main([str(val), "--grid", "0.3:0.7:0.2"])
+    model_val = _model_splits(tmp_path, "val")
+    with pytest.raises(SystemExit, match="differs from the model"):  # evaluated on another split
+        tune.main([str(test), "--grid", "0.3:0.7:0.2", "--model-splits", str(model_val)])
+    model_test = _model_splits(tmp_path / "other", "test")
+    with pytest.raises(SystemExit, match="not validation subjects"):  # the model's test kidneys
+        tune.main([str(test), "--grid", "0.3:0.7:0.2", "--model-splits", str(model_test)])
+    tune.main([str(val), "--grid", "0.3:0.7:0.2", "--model-splits", str(model_val)])
+    record = json.loads((val / "threshold.json").read_text())
     assert record["split"] == "val" and record["subjects"] == [SUBJECT]
     assert record["threshold"] in (0.3, 0.5, 0.7) and record["keep_largest_component"] is True
-    assert set(record["mean_whole_organ_dice_by_threshold"]) == {"0.30", "0.50", "0.70"}
+    assert set(record["mean_whole_organ_dice_by_threshold"]) == {"0.3", "0.5", "0.7"}
+    assert record["model_splits"] == str(model_val)
+
+
+def test_fine_grids_keep_every_threshold_apart(frames_runs, tmp_path):
+    tune = _script("tune_foreground_threshold")
+    val = _copy(frames_runs["val"], tmp_path)
+    _splits(val, "val")
+    tune.main([str(val), "--grid", "0.4:0.41:0.005", "--model-splits", str(_model_splits(tmp_path, "val"))])
+    record = json.loads((val / "threshold.json").read_text())
+    assert set(record["mean_whole_organ_dice_by_threshold"]) == {"0.4", "0.405", "0.41"}
 
 
 def test_variants_refuse_tuning_subjects_reproduce_labels_and_check_identity(frames_runs, tmp_path):
     variants = _script("score_threshold_variants")
+    test, again = _copy(frames_runs["test"], tmp_path), _copy(frames_runs["test_again"], tmp_path)
     tuned = {"threshold": 0.45, "keep_largest_component": True, "subjects": [SUBJECT]}
     (tmp_path / "threshold.json").write_text(json.dumps(tuned))
     with pytest.raises(SystemExit, match="used to tune"):
-        variants.main([str(frames_runs["test"]), "--tau-from", str(tmp_path / "threshold.json")])
+        variants.main([str(test), "--tau-from", str(tmp_path / "threshold.json")])
     tuned["subjects"] = ["another_subject"]
     (tmp_path / "threshold.json").write_text(json.dumps(tuned))
-    runs = [str(frames_runs["test"]), str(frames_runs["test_again"])]
-    variants.main([*runs, "--tau-from", str(tmp_path / "threshold.json"), "--check-identical"])
-    rescored = MetricReport.load(frames_runs["test"] / SUBJECT / RESCORED_FILE)
+    variants.main([str(test), str(again), "--tau-from", str(tmp_path / "threshold.json"), "--check-identical"])
+    rescored = MetricReport.load(test / SUBJECT / RESCORED_FILE)
     names = {m.name for m in rescored.metrics}
     assert {"tuned/whole_organ_dice", "nolcc/whole_organ_dice", "tuned/false_positive_volume_ml"} <= names
     notes = rescored.metadata["sources"]["scripts/score_threshold_variants.py"]
     assert notes["recorded_labels_reproduced"] is True and notes["tuned_threshold"] == 0.45
 
 
-def test_label_error_rescoring_reproduces_the_recorded_dice(frames_runs):
+def test_label_error_rescoring_reproduces_the_recorded_dice(frames_runs, tmp_path):
     rescore = _script("rescore_label_errors")
-    rescore.main([str(frames_runs["volume"])])
-    case = frames_runs["volume"] / SUBJECT
+    run = _copy(frames_runs["volume"], tmp_path)
+    rescore.main([str(run)])
+    case = run / SUBJECT
     recorded = {m.name for m in MetricReport.load(case / "metrics.json").metrics}
     rescored = MetricReport.load(case / RESCORED_FILE)
     assert "false_positive_volume_ml" in recorded  # current runs record label errors themselves...
@@ -133,17 +165,32 @@ def test_label_error_rescoring_reproduces_the_recorded_dice(frames_runs):
     report = MetricReport.load(case / "metrics.json")
     report.metrics = [m for m in report.metrics if not m.name.startswith(("false_", "predicted_", "reference_vol"))]
     report.save(case / "metrics.json")
-    rescore.main([str(frames_runs["volume"])])
+    rescore.main([str(run)])
     added = {m.name for m in MetricReport.load(case / RESCORED_FILE).metrics}
     assert {"false_positive_volume_ml", "false_positive_beyond_10mm_fraction", "predicted_components"} <= added
     labels = load_volume(case / "segmentation.nii.gz")
     flipped = labels.array.copy()
     flipped[tuple(s // 2 for s in flipped.shape)] ^= 1
-    from sonovision.data.io import save_volume
-
     save_volume(Volume(flipped, labels.grid, "label", labels.labels, labels.metadata), case / "segmentation.nii.gz")
     with pytest.raises(SystemExit, match="recomputed whole_organ_dice"):
-        rescore.main([str(frames_runs["volume"])])
+        rescore.main([str(run)])
+
+
+def test_common_support_rescoring_merges_and_skips_only_its_own_entry(frames_runs, tmp_path):
+    rescore = _script("rescore_label_errors")
+    common = _script("rescore_common_support")
+    run = _copy(frames_runs["volume"], tmp_path)
+    case = run / SUBJECT
+    report = MetricReport.load(case / "metrics.json")
+    report.metrics = [m for m in report.metrics if not m.name.startswith(("false_", "predicted_", "reference_vol"))]
+    report.save(case / "metrics.json")
+    rescore.main([str(run)])
+    assert not common._already_rescored(case)  # another script's file does not count as done
+    merge_rescored(case, [MetricValue("rescored_only/common_support_metric", 30.0)], source=common.SOURCE, notes={})
+    assert common._already_rescored(case)
+    names = {m.name for m in MetricReport.load(case / RESCORED_FILE).metrics}
+    # Neither writer wiped the other.
+    assert {"false_positive_volume_ml", "rescored_only/common_support_metric"} <= names
 
 
 def test_ceiling_compounds_expert_masks_on_the_run_grid(frames_runs, tmp_path):
@@ -154,3 +201,16 @@ def test_ceiling_compounds_expert_masks_on_the_run_grid(frames_runs, tmp_path):
     assert row["subject"] == SUBJECT and "evaluation_only" in record
     assert row["ceiling_t0.5_lcc"] > 0.8
     assert 0.0 <= row["label_support_reference_fraction"] <= 1.0
+
+
+def test_ceiling_refuses_runs_that_name_foreign_code(frames_runs, tmp_path):
+    ceiling = _script("frame_route_ceiling")
+    run = _copy(frames_runs["val"], tmp_path)
+    config = (
+        (run / "config.yaml")
+        .read_text()
+        .replace("sonovision.data.datasets.synthetic.SyntheticSweepDataset", "os.system")
+    )
+    (run / "config.yaml").write_text(config)
+    with pytest.raises(ValueError, match="not a SonoVision dataset adapter"):
+        ceiling.main([str(run), "--out", str(tmp_path / "ceiling")])

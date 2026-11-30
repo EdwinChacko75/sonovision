@@ -19,7 +19,7 @@ from pathlib import Path
 
 from sonovision.data.io import load_volume
 from sonovision.eval.segmentation import score_labels
-from sonovision.eval.thresholds import case_dirs, merge_rescored, reference_labels
+from sonovision.eval.thresholds import case_dirs, format_score, merge_rescored, reference_labels
 from sonovision.eval.types import MetricReport
 
 SOURCE = "scripts/rescore_label_errors.py"
@@ -59,8 +59,9 @@ def main(argv: list[str] | None = None) -> None:
             merge_rescored(case, metrics, source=SOURCE, notes={"whole_organ_dice_reproduced": True})
             values = {m.name: m.value for m in metrics}
             print(
-                f"{run.name}/{case.name}: Dice {values['whole_organ_dice']:.4f} "
-                f"FP {values['false_positive_volume_ml']:.1f} ml FN {values['false_negative_volume_ml']:.1f} ml",
+                f"{run.name}/{case.name}: Dice {format_score(values['whole_organ_dice'])} "
+                f"FP {format_score(values['false_positive_volume_ml'], 1)} ml "
+                f"FN {format_score(values['false_negative_volume_ml'], 1)} ml",
                 flush=True,
             )
 

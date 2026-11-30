@@ -254,18 +254,22 @@ reference [6] (Heyer et al.) motivates it.
 - **Thresholds.** The headline uses 0.5. A validation-tuned threshold is chosen on the validation
   subjects only, applied to the test split once, and offered to the volume DynUNet
   (`seg.foreground_threshold`) as well, so neither route gets tuning the other lacks.
-- **Tools** (each scores through `score_labels`, writes `<subject>/rescored.json` merged with other
-  scripts' metrics, and never replaces a metric the run recorded):
-  - `scripts/tune_foreground_threshold.py <val run>` refuses any subject outside the run's validation
-    split and writes `threshold.json` (grid 0.20–0.80 in steps of 0.05, ties to the value nearest 0.5).
+- **Tools.** All four score through `score_labels`. The variant and rescoring scripts (and
+  `scripts/rescore_common_support.py`) merge into `<subject>/rescored.json`: they keep each other's
+  metrics and never replace a metric the run recorded.
+  - `scripts/tune_foreground_threshold.py <val run>` writes `<run>/threshold.json` (grid 0.20–0.80 in
+    steps of 0.05, ties to the value nearest 0.5). The run's split must equal the split the model was
+    trained on (the `splits.json` beside its checkpoint, or `--model-splits`), and every subject must be
+    in that split's validation list.
   - `scripts/score_threshold_variants.py <runs> --tau-from <threshold.json>` adds `tuned/*` and
     `nolcc/*` from the saved probability. It refuses runs that contain a tuning subject and checks a
     frames-route run reproduces its own labels. `--check-identical` checks the frames-route labels
     are bit-identical across runs per subject.
   - `scripts/rescore_label_errors.py <runs>` adds the label-error metrics to older runs, after
     checking that the recomputed `whole_organ_dice` equals the recorded one.
-  - `scripts/frame_route_ceiling.py <run> --out <dir>` computes the evaluation-only ceiling: expert
-    frame masks fused on the run's grid.
+  - `scripts/frame_route_ceiling.py <run> --out <dir>` computes the evaluation-only ceiling, expert
+    frame masks fused on the run's grid, and writes `<dir>/ceiling.json` (not `rescored.json`; it is
+    never a method row).
 
 ## Visual error reports
 
