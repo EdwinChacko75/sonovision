@@ -168,7 +168,7 @@ def test_tiny_nnunet_plan_train_predict_round_trip(tmp_path, monkeypatch):
 
 @pytest.mark.slow
 def test_tiny_2d_frames_lateral_mirror_and_frame_stack(tmp_path, monkeypatch):
-    """2D frames: grouped export, the lateral-only trainer, and one batched frame-stack prediction."""
+    """2D frames: grouped export, the lateral-only trainer, and frame-stack prediction (one case per frame)."""
     pytest.importorskip("nnunetv2")
     import torch
 
@@ -221,6 +221,17 @@ def test_tiny_2d_frames_lateral_mirror_and_frame_stack(tmp_path, monkeypatch):
     probabilities = model.predict_frame_stack(frames, (0.6, 0.6))
     assert probabilities.shape == (2, 5, 40, 32)
     np.testing.assert_allclose(probabilities.sum(axis=0), 1.0, atol=1e-4)
+    # Each frame is its own nnU-Net case, as in training: its z-score uses that frame's statistics only.
+    # Rescaling one frame therefore changes nothing (a z-score ignores scale), for it or its neighbours.
+    scaled = frames.copy()
+    scaled[2] *= 3.0
+    np.testing.assert_allclose(model.predict_frame_stack(scaled, (0.6, 0.6)), probabilities, atol=1e-4)
+    alone = model.predict_frame_stack(frames[1:2], (0.6, 0.6))
+    np.testing.assert_allclose(alone[:, 0], probabilities[:, 1], atol=1e-5)
+    # Passing the stack as ONE case would use sweep-wide statistics: the rescaled frame shifts every frame.
+    spacing_zyx = (999.0, 0.6, 0.6)
+    as_one_case = model._predict(frames[None], spacing_zyx)
+    assert np.abs(model._predict(scaled[None], spacing_zyx) - as_one_case).max() > 1e-3
     with pytest.raises(ValueError):
         model.predict_frame_stack(frames[0], (0.6, 0.6))  # a single frame must be passed as a stack
 

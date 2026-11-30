@@ -180,15 +180,21 @@ class NnUNetModel:
     def predict_frame_stack(self, frames: np.ndarray, spacing_rc: Sequence[float]) -> np.ndarray:
         """Softmax ``[C, N, rows, cols]`` of 2D frames ``[N, rows, cols]`` with pixel size ``(row_mm, col_mm)``.
 
-        One call for the whole stack: nnU-Net's 2D configuration predicts it slice by slice (the frames
-        are never resampled across the stack axis). Requires a model trained with the ``2d`` configuration.
+        Every frame is predicted as its own nnU-Net case, as it was trained
+        (:func:`~sonovision.training.nnunet_export.write_frame_case` writes one case per frame). nnU-Net
+        crops and z-scores per case, so passing the stack as one case would normalise each frame with the
+        whole sweep's statistics. A frame's result therefore never depends on the other frames in the
+        call. Requires a model trained with the ``2d`` configuration.
         """
         if not self.is_2d:
             raise ValueError(f"predict_frame_stack needs a 2d model; this one is {self.configuration}")
         frames = np.asarray(frames)
         if frames.ndim != 3 or len(spacing_rc) != 2:
             raise ValueError("expected frames [N, rows, cols] and spacing (row_mm, col_mm)")
-        return self._predict(frames[None], frame_spacing_xyz(spacing_rc)[::-1])
+        if frames.shape[0] == 0:
+            raise ValueError("expected at least one frame")
+        spacing_zyx = frame_spacing_xyz(spacing_rc)[::-1]
+        return np.concatenate([self._predict(frame[None, None], spacing_zyx) for frame in frames], axis=1)
 
 
 class NnUNetSegmenter(Segmenter):
