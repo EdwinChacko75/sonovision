@@ -1,0 +1,124 @@
+"""Thresholds and rescoring for saved label probabilities (frames route and volume DynUNet).
+
+A run that saved ``foreground_probability.nii.gz`` can be scored at another threshold, or with or
+without the largest-component step, without inference. The threshold is chosen on validation
+subjects only (:func:`choose_threshold`) and applied to the test split once. Every score goes
+through :func:`sonovision.eval.segmentation.score_labels`, the scorer the pipeline uses, and lands in
+``<subject>/rescored.json`` beside the run's ``metrics.json`` (:func:`merge_rescored`). A metric the
+run recorded itself is never replaced.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from sonovision.data.types import Volume
+from sonovision.eval.results_table import RESCORED_FILE, file_sha256
+from sonovision.eval.types import MetricReport, MetricValue
+from sonovision.seg.postprocess import keep_largest_foreground
+
+logger = logging.getLogger(__name__)
+
+WHOLE_ORGAN = {1: "whole_organ"}
+
+
+def threshold_probability(probability: Volume, threshold: float, *, keep_largest_component: bool) -> Volume:
+    """Whole-organ labels ``probability > threshold`` (then the largest 26-connected component)."""
+    if not (np.isfinite(threshold) and 0.0 < threshold < 1.0):
+        raise ValueError("threshold must be in (0, 1)")
+    labels = (np.asarray(probability.array) > threshold).astype(np.uint8)
+    if keep_largest_component:
+        labels = keep_largest_foreground(labels)
+    return Volume(labels, probability.grid, "label", dict(WHOLE_ORGAN))
+
+
+def threshold_grid(start: float, stop: float, step: float) -> list[float]:
+    """Inclusive, rounded grid of thresholds in (0, 1), e.g. ``0.20, 0.25, ..., 0.80``."""
+    if not (0.0 < start <= stop < 1.0) or step <= 0:
+        raise ValueError("need 0 < start <= stop < 1 and step > 0")
+    count = int(np.floor((stop - start) / step + 1e-9)) + 1
+    return [round(start + i * step, 10) for i in range(count)]
+
+
+def choose_threshold(scores: Mapping[float, Sequence[float]]) -> dict[str, Any]:
+    """Threshold with the highest mean score; ties go to the value closest to 0.5, then the lower one.
+
+    ``scores`` maps each threshold to the per-subject scores (every threshold the same subjects).
+    """
+    if not scores:
+        raise ValueError("no thresholds scored")
+    lengths = {len(values) for values in scores.values()}
+    if len(lengths) != 1 or 0 in lengths:
+        raise ValueError("every threshold needs the same, nonzero number of subject scores")
+    means = {float(t): float(np.mean(values)) for t, values in scores.items()}
+    best_mean = max(means.values())
+    tied = [t for t, mean in means.items() if abs(mean - best_mean) <= 1e-12]
+    chosen = min(tied, key=lambda t: (abs(t - 0.5), t))
+    return {"threshold": chosen, "mean_score": means[chosen], "mean_score_by_threshold": means}
+
+
+def prefixed(metrics: Iterable[MetricValue], prefix: str) -> list[MetricValue]:
+    """The same metrics under ``prefix`` (``tuned/whole_organ_dice``...)."""
+    return [replace(metric, name=f"{prefix}{metric.name}") for metric in metrics]
+
+
+def merge_rescored(case_dir: Path, metrics: Sequence[MetricValue], *, source: str, notes: Mapping[str, Any]) -> Path:
+    """Add ``metrics`` to ``<case_dir>/rescored.json``; return its path.
+
+    Names the run recorded in ``metrics.json`` are skipped (never replaced). Rescored metrics from
+    other scripts are kept; this call's names replace earlier values of the same names. A file
+    computed beside a different ``metrics.json`` (the subject was re-run) is discarded first, as
+    ``sonovision-results`` would ignore it anyway.
+    """
+    metrics_path = case_dir / "metrics.json"
+    report = MetricReport.load(metrics_path)
+    recorded = {m.name for m in report.metrics}
+    current_sha = file_sha256(metrics_path)
+    path = case_dir / RESCORED_FILE
+    existing = MetricReport(report.subject_id, report.method, [], metadata={})
+    if path.is_file():
+        loaded = MetricReport.load(path)
+        if loaded.metadata.get("metrics_sha256") == current_sha:
+            existing = loaded
+        else:
+            logger.warning("%s: computed beside a different metrics.json; replaced", path)
+    new = [m for m in metrics if m.name not in recorded]
+    names = {m.name for m in new}
+    merged = [m for m in existing.metrics if m.name not in names] + new
+    metadata = dict(existing.metadata)
+    metadata["metrics_sha256"] = current_sha
+    sources = dict(metadata.get("sources") or {})
+    if "source" in metadata and metadata["source"] not in sources:
+        sources[str(metadata["source"])] = {"note": "first writer of this file"}
+    sources[source] = dict(notes)
+    metadata["sources"] = sources
+    MetricReport(report.subject_id, report.method, merged, metadata=metadata).save(path)
+    return path
+
+
+def case_dirs(run_dir: Path) -> list[Path]:
+    """``<run>/<subject>/`` directories that hold a finished case (``metrics.json``), sorted."""
+    return sorted(p.parent for p in Path(run_dir).glob("*/metrics.json"))
+
+
+def reference_labels(run_dir: Path, subject: str, data_root: str | Path | None = None) -> Volume:
+    """The expert labels a run's subject was scored against, through the run's own dataset adapter."""
+    from sonovision.viz.scene import load_references, load_viewer_run
+
+    references = load_references(load_viewer_run(run_dir, subject), data_root)
+    if references.labels is None:
+        raise ValueError(f"{run_dir}/{subject}: the dataset has no reference labels to score against")
+    return references.labels
+
+
+def run_splits(run_dir: Path) -> dict[str, list[str]]:
+    """The run's ``splits.json`` splits."""
+    from sonovision.training.frame_seg_data import splits_from_file
+
+    return splits_from_file(Path(run_dir) / "splits.json")
