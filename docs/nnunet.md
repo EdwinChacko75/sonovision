@@ -1,0 +1,121 @@
+# nnU-Net v2 (official) in SonoVision
+
+Educational research prototype only: not clinically validated, never for diagnosis.
+
+The official nnU-Net v2 package plans, preprocesses, trains and predicts. SonoVision only writes the raw
+dataset with subject-grouped splits, starts training, and loads the trained model folder into the
+pipeline. Two routes share this code:
+
+- **3D volume route** (`seg=nnunet`): segments a reconstructed volume. Dataset IDs 501–510.
+- **2D frames route**: segments each fitting frame, then fuses the frames. It uses
+  `NnUNetModel.predict_frame_stack` and the `nnUNetTrainer_250epochs_lateralMirror` trainer. Dataset
+  IDs 511 and up.
+
+Install with `pip install -e ".[nnunet]"`, which pins `nnunetv2==2.8.1`.
+
+## Data and DUA
+
+TRUSTED-derived raw and preprocessed data live under `${paths.data_root}/nnunet/{raw,preprocessed}`.
+That is `data/`, which is gitignored, plus the private bucket under `s3://<bucket>/data/nnunet/`.
+Trained models go to `${paths.output_root}/nnunet`, in the gitignored `outputs/`. None of it ever goes
+into Git.
+
+## 3D training data (Dataset501_TrustedKidney3D)
+
+Each train or val kidney contributes two cases, both labelled with the expert mask:
+
+| case | image | target |
+|---|---|---|
+| `{kidney}_rec` | Compounding reconstruction of all 240 frames, with masks stripped. Same reconstruction settings, cache and target as the DynUNet (`reconstructed_training_subject`) | Expert mask on the reconstruction grid; nnU-Net's ignore label where the reference has no support |
+| `{kidney}_ref` | The source 3D ultrasound volume. Gaussian anti-aliasing filter, then trilinear resampling onto a 1 mm world-axis-aligned lattice over its world bounding box | Expert mask, nearest-neighbour resampled |
+
+nnU-Net reads arrays and ignores the NIfTI direction. Every image is therefore world-axis-aligned, like every
+reconstruction grid. TRUSTED sources have direction diag(-1, -1, 1), and keeping it would mirror x and y. The
+export and `seg=nnunet` both refuse rotated grids.
+
+Training on the source volumes was Edwin's decision (2026-11-29), and it applies to the nnU-Net model
+only. The DynUNet data module still uses sweep reconstructions only. Every test-time input in the
+pipeline is still a reconstruction made from the fitting frames.
+
+Protocols (`nnunet.protocol`):
+
+- **`fixed`** (default): the 42 train and 9 val kidneys of a `sonovision.split` file. Use
+  `outputs/trusted-dynunet-v1/splits.json`, the DynUNet's 42/9/8 split. This gives one fold, and the
+  test kidneys are never read.
+- **`trusted_cv`**: all 59 kidneys, with the paper's five patient-level US folds read from the
+  dataset's `README.txt`. Each fold's test kidneys serve as nnU-Net's validation set. The code
+  supports this protocol, but no folds have been trained yet.
+
+`splits_final.json` always comes from the export, grouped by kidney. `train` refuses to run without it,
+because nnU-Net would otherwise draw a random case-level split that mixes a kidney's cases, or a
+kidney's frames, across folds.
+
+Three more safeguards:
+
+- **Stale preprocessing.** `prepare` stamps the preprocessed folder with a digest of the export. `train`
+  refuses preprocessed data from an older export.
+- **Re-export.** A re-export validates its inputs first, writes into a staging folder, and replaces the
+  old export only once it has finished.
+- **Training kidneys.** Each fold records its train and val subjects in `sonovision_training.json`.
+  `sonovision-evaluate` refuses to score a subject a loaded model was trained on.
+
+## Commands
+
+```bash
+# 1. Export, on a machine with the data (CPU; the reconstruction cache makes reruns fast)
+sonovision-nnunet-export data=trusted recon=compounding nnunet.protocol=fixed \
+    nnunet.splits_file=outputs/trusted-dynunet-v1/splits.json hydra.run.dir=outputs/nnunet-export-fixed
+
+# 2. Plan and preprocess (ResEnc M preset), then install the grouped splits
+sonovision-nnunet prepare --dataset 501 --planner nnUNetPlannerResEncM --configurations 3d_fullres
+
+# 3. Train fold 0 (250 epochs). Add --continue to resume after an interruption.
+sonovision-nnunet train --dataset 501 --configuration 3d_fullres --fold 0 \
+    --trainer nnUNetTrainer_250epochs --plans nnUNetResEncUNetMPlans
+
+# 4. Evaluate like any segmenter: same split, kidneys, threshold and largest-component step
+sonovision-evaluate data=trusted recon=compounding seg=nnunet split=test \
+    seg.model_dir=outputs/nnunet/Dataset501_TrustedKidney3D/nnUNetTrainer_250epochs__nnUNetResEncUNetMPlans__3d_fullres
+```
+
+- `prepare` and `train` take `--root` (default `$SONOVISION_DATA_ROOT/nnunet`) and `--results`
+  (default `$SONOVISION_OUTPUT_ROOT/nnunet`).
+- `train` instantiates the trainer class directly, from SonoVision's variants or nnU-Net's own, so
+  nothing is copied into site-packages.
+- `NnUNetModel` builds the network and calls nnU-Net's `manual_initialization`, so inference needs
+  no `nnUNet_*` environment variables.
+- When several folds are loaded, nnU-Net 2.8 averages their logits, then applies the softmax.
+- 2D frames:
+  - Write each frame with `write_frame_case(dir, case, frame, spacing_rc, labels)`.
+  - Predict with `NnUNetModel.predict_frame_stack(frames, spacing_rc)`.
+  - Both take the pixel size as `(row_mm, col_mm)`, like `Sweep.spacing_rc`.
+
+## Inference and post-processing
+
+nnU-Net's predictor runs its own preprocessing, a sliding window with Gaussian blending, and the
+inverse of its crop and resampling. Test-time mirroring uses exactly the axes stored in the
+checkpoint. The segmenter then applies the shared post-processing:
+
+- the optional `foreground_threshold`, a validation-tuned τ on the softmax foreground;
+- the largest 26-connected component, as for every other segmenter.
+
+nnU-Net's own post-processing is not used. `save_probability=true` writes
+`foreground_probability.nii.gz` so a run can be rescored at other thresholds.
+
+For 3D, augmentation keeps nnU-Net's defaults, including mirroring along all three axes; this is
+standard nnU-Net. For 2D frames, `nnUNetTrainer_250epochs_lateralMirror`:
+
+- mirrors only the lateral (column) axis in training and at inference;
+- limits rotation to ±15°, because a 180° rotation would flip depth.
+
+## AWS
+
+Train on the L4 instance (see `docs/compute.md`).
+
+- **Data in:** upload the exported raw dataset with
+  `aws s3 sync data/nnunet/raw s3://<bucket>/data/nnunet/raw`, then pull it on the instance.
+- **Models out:** `sonovision-sync` never uploads `*.pth`, because it keeps foundation-model weights
+  out of the bucket. Push trained nnU-Net folders explicitly instead:
+  `aws s3 sync outputs/nnunet s3://<bucket>/outputs/nnunet`. These are TRUSTED-trained models, which
+  are allowed in the private bucket like DynUNet checkpoints; MedSAM2 weights never are.
+- **Stop the instance** when training ends.
