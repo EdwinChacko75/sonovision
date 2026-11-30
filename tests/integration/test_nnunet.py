@@ -212,14 +212,26 @@ def test_tiny_2d_frames_lateral_mirror_and_frame_stack(tmp_path, monkeypatch):
             continue_training=False,
         )
     )
-    model = NnUNetModel(
-        tmp_path / "results" / "Dataset511_TinyFrames" / "nnUNetTrainer_tinyLateral__nnUNetResEncUNetMPlans__2d",
-        device="cpu",
-    )
+    loads: list[int] = []
+    load_state_dict = torch.nn.Module.load_state_dict
+
+    def counting_load(self, *args, **kwargs):
+        loads.append(1)
+        return load_state_dict(self, *args, **kwargs)
+
+    monkeypatch.setattr(torch.nn.Module, "load_state_dict", counting_load)
+    model_dir = tmp_path / "results" / "Dataset511_TinyFrames" / "nnUNetTrainer_tinyLateral__nnUNetResEncUNetMPlans__2d"
+    model = NnUNetModel(model_dir, device="cpu")
     assert model.is_2d and model.mirror_axes == (1,)  # never a depth flip, in training or at inference
     frames = rng.random((5, 40, 32)).astype(np.float32)
     probabilities = model.predict_frame_stack(frames, (0.6, 0.6))
     assert probabilities.shape == (2, 5, 40, 32)
+    # One fold: the weights load once, not once per frame (nnU-Net's predictor reloads them on every call).
+    assert len(loads) == 1
+    # Several folds still load fold after fold, and average to the same result when the folds are equal.
+    twice = NnUNetModel(model_dir, folds=(0, 0), device="cpu").predict_frame_stack(frames[:2], (0.6, 0.6))
+    np.testing.assert_allclose(twice, probabilities[:, :2], atol=1e-5)
+    assert len(loads) > 3
     np.testing.assert_allclose(probabilities.sum(axis=0), 1.0, atol=1e-4)
     # Each frame is its own nnU-Net case, as in training: its z-score uses that frame's statistics only.
     # Rescaling one frame therefore changes nothing (a z-score ignores scale), for it or its neighbours.

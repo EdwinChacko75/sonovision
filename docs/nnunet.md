@@ -87,6 +87,8 @@ sonovision-evaluate data=trusted recon=compounding seg=nnunet split=test \
   nothing is copied into site-packages.
 - `NnUNetModel` builds the network and calls nnU-Net's `manual_initialization`, so inference needs
   no `nnUNet_*` environment variables.
+- nnU-Net's predictor reloads the weights on every call. With one fold, `NnUNetModel` loads them once,
+  which matters for frame-by-frame prediction. Results are unchanged.
 - When several folds are loaded, nnU-Net 2.8 averages their logits, then applies the softmax.
 - 2D frames:
   - Write each frame with `write_frame_case(dir, case, frame, spacing_rc, labels)`.
