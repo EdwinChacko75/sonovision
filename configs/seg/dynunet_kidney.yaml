@@ -3,6 +3,7 @@
 _target_: sonovision.seg.dynunet.DynUNetSegmenter
 checkpoint_path: null
 device: ${device}
+keep_largest_component: true  # keep only the largest 26-connected foreground component (as MedSAM2 and threshold do)
 model:
   num_classes: 2
   filters: [32, 64, 128]

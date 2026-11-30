@@ -4,6 +4,7 @@
 _target_: sonovision.seg.dynunet.DynUNetSegmenter
 checkpoint_path: null
 device: ${device}
+keep_largest_component: false  # off: the merged UltraBones reference holds several separate bones
 model:
   num_classes: 2
   filters: [32, 64, 128]

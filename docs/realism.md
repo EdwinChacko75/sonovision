@@ -169,7 +169,7 @@ frames, against about 950 in a real record, only because it covers 130 mm instea
 ## Tier 1 results: compounding on the test split
 
 Compounding reconstruction, threshold segmenter, 10 % of frames withheld, the 8 test kidneys. Mean ±
-standard deviation over kidneys. These runs predate a fix to the noise normalisation in
+sample standard deviation over kidneys. These runs predate a fix to the noise normalisation in
 `smooth_noise`, which moves the default trajectories by at most 0.015 mm, so they were not re-run.
 
 ```bash
@@ -181,12 +181,12 @@ python -m sonovision.cli.evaluate +experiment=trusted_freehand                  
 
 | sweeps | frames | withheld PSNR (dB) | withheld SSIM | 3D SSIM, whole grid | grid observed | 3D SSIM, observed | 3D PSNR, observed (dB) |
 |---|---|---|---|---|---|---|---|
-| legacy (`data=trusted`) | 240 | 34.06 ± 0.73 | 0.873 | 0.842 | 0.78 | 0.945 | 35.4 |
-| legacy, probe on the true side | 240 | 34.52 ± 0.46 | 0.876 | 0.824 | 0.78 | 0.942 | 35.3 |
-| freehand, exact poses | 693 | 35.45 ± 0.52 | 0.895 | 0.745 | 0.51 | 0.946 | 35.5 |
-| freehand, tracking error | 693 | 31.60 ± 1.05 | 0.803 | 0.684 | 0.51 | 0.842 | 30.6 |
+| legacy (`data=trusted`) | 240 | 34.06 ± 0.78 | 0.873 | 0.842 | 0.78 | 0.945 | 35.4 |
+| legacy, probe on the true side | 240 | 34.52 ± 0.49 | 0.876 | 0.824 | 0.78 | 0.942 | 35.3 |
+| freehand, exact poses | 693 | 35.45 ± 0.55 | 0.895 | 0.745 | 0.51 | 0.946 | 35.5 |
+| freehand, tracking error | 693 | 31.60 ± 1.13 | 0.803 | 0.684 | 0.51 | 0.842 | 30.6 |
 
-- **The legacy row reproduces the locked protocol** (34.063 ± 0.732, 3D SSIM 0.842).
+- **The legacy row reproduces the locked protocol** (34.063 ± 0.783, 3D SSIM 0.842).
 - **The probe side barely matters to compounding**, which ignores beam direction. The small shifts come
   from the 96 mm frame depth now starting from the other side of the kidney box.
 - **Freehand with exact poses is easier on withheld frames** (+1.4 dB). Four overlapping passes at a
@@ -243,17 +243,17 @@ kidney numbers from above.
 | `trusted_freehand`, tracking error | 0.987 | 0.906 | 0.92 | 0.88 | 12.0 |
 | `trusted_freehand`, exact poses | 0.993 | 0.981 | 0.99 | 0.88 | 12.0 |
 
-Reconstruction, as mean ± standard deviation over records. The "twin − real" column is the paired
+Reconstruction, as mean ± sample standard deviation over records. The "twin − real" column is the paired
 difference per record from the real frames at the same poses.
 
 | frames, poses | withheld PSNR (dB) | twin − real (dB) | withheld SSIM | 3D SSIM, observed | 3D PSNR, observed (dB) |
 |---|---|---|---|---|---|
-| UltraBones real, tracked | 22.61 ± 1.53 | | 0.636 | no 3D truth | no 3D truth |
-| UltraBones real, refined | 22.83 ± 1.40 | | 0.645 | no 3D truth | no 3D truth |
-| UltraBones twin, tracked | 29.96 ± 1.43 | +7.35 ± 0.68 | 0.871 | 0.855 | 26.4 |
-| UltraBones twin, exact | 32.05 ± 0.97 | +9.22 ± 0.82 | 0.912 | 0.946 | 32.3 |
-| `trusted_freehand`, tracking error | 31.60 ± 1.05 | | 0.803 | 0.842 | 30.6 |
-| `trusted_freehand`, exact poses | 35.45 ± 0.52 | | 0.895 | 0.946 | 35.5 |
+| UltraBones real, tracked | 22.61 ± 1.55 | | 0.636 | no 3D truth | no 3D truth |
+| UltraBones real, refined | 22.83 ± 1.42 | | 0.645 | no 3D truth | no 3D truth |
+| UltraBones twin, tracked | 29.96 ± 1.45 | +7.35 ± 0.68 | 0.871 | 0.855 | 26.4 |
+| UltraBones twin, exact | 32.05 ± 0.99 | +9.22 ± 0.82 | 0.912 | 0.946 | 32.3 |
+| `trusted_freehand`, tracking error | 31.60 ± 1.13 | | 0.803 | 0.842 | 30.6 |
+| `trusted_freehand`, exact poses | 35.45 ± 0.55 | | 0.895 | 0.946 | 35.5 |
 
 - **Image formation is most of the gap, on the same tissue.** With the same records, poses and
   withheld frames, resliced frames score 7.4 ± 0.7 dB higher on withheld frames with tracked poses,

@@ -12,6 +12,7 @@ import torch
 
 from sonovision.data.types import Volume
 from sonovision.seg.base import BoxPrompt, SegmentationResult, Segmenter
+from sonovision.seg.postprocess import keep_largest_foreground
 from sonovision.training.seg_module import SegmentationModule
 
 
@@ -29,6 +30,11 @@ class DynUNetSegmenter(Segmenter):
     ``model`` is the training hyperparameter mapping from Hydra. If supplied at inference,
     every configured value must agree with the checkpoint; it cannot silently change the
     learned model. Untrained random predictions require no adapter path and are not exposed.
+
+    ``keep_largest_component`` keeps only the largest 26-connected foreground component of the
+    argmax, the step MedSAM2 and the threshold baseline already apply, so every segmenter is
+    scored after the same post-processing. Turn it off when the reference holds several separate
+    structures (the UltraBones merged bone model).
     """
 
     info = SegmentationModule.info
@@ -38,6 +44,7 @@ class DynUNetSegmenter(Segmenter):
         checkpoint_path: str | Path | None = None,
         device: str = "cpu",
         model: Mapping[str, Any] | None = None,
+        keep_largest_component: bool = True,
     ) -> None:
         if checkpoint_path is None:
             raise ValueError("DynUNet inference requires checkpoint_path; train the adapted baseline first")
@@ -56,12 +63,15 @@ class DynUNetSegmenter(Segmenter):
         self.module.to(torch.device(device)).eval()
         self.class_names = dict(self.module.class_names)
         self.checkpoint_path = str(path.resolve())
+        self.keep_largest_component = bool(keep_largest_component)
 
     def _segment(self, volume: Volume, prompts: list[BoxPrompt]) -> SegmentationResult:
         # Keep source/output volumes on CPU; only inference windows move to the model device.
         image = torch.from_numpy(volume.array.copy()).float()[None, None]
         logits = self.module.infer_logits(image)
         array = logits.argmax(dim=1)[0].cpu().numpy().astype(np.uint8)
+        if self.keep_largest_component:
+            array = keep_largest_foreground(array)
         return SegmentationResult(
             labels=Volume(
                 array,
@@ -72,6 +82,7 @@ class DynUNetSegmenter(Segmenter):
                     "synthetic": bool(volume.metadata.get("synthetic", False)),
                     "checkpoint": self.checkpoint_path,
                     "checkpoint_sha256": self.checkpoint_sha256,
+                    "keep_largest_component": self.keep_largest_component,
                 },
             ),
             method=self.info,
@@ -81,6 +92,7 @@ class DynUNetSegmenter(Segmenter):
                 "checkpoint": self.checkpoint_path,
                 "checkpoint_sha256": self.checkpoint_sha256,
                 "inference": "sliding_window",
+                "keep_largest_component": self.keep_largest_component,
                 "prompts_used": False,
             },
         )

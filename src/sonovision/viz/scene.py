@@ -14,6 +14,7 @@ are loaded for display only, through the run's own dataset adapter.
 from __future__ import annotations
 
 import inspect
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -236,6 +237,23 @@ def load_runs(specs: Sequence[tuple[str | Path, str | None]], subject: str) -> l
     _unique_labels([run.label for run in runs])
     check_comparable(runs)
     return runs
+
+
+def dataset_citations(directories: Sequence[str | Path]) -> list[str]:
+    """Citations the runs' datasets ask for (``<run>/dataset.json``), each once, in run order.
+
+    TRUSTED's data-use agreement requires the citation on any educational material, the viewer included.
+    """
+    citations: list[str] = []
+    for directory in directories:
+        path = Path(directory) / "dataset.json"
+        try:
+            citation = json.loads(path.read_text(encoding="utf-8")).get("citation")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(citation, str) and citation and citation not in citations:
+            citations.append(citation)
+    return citations
 
 
 def load_records(specs: Sequence[tuple[str | Path, str | None]]) -> list[RunRecord]:

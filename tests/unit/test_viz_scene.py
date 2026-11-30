@@ -17,6 +17,7 @@ from sonovision.viz.scene import (
     SCORED_SOURCE_TEXT,
     check_comparable,
     common_subjects,
+    dataset_citations,
     load_records,
     load_references,
     load_runs,
@@ -178,3 +179,16 @@ def test_a_run_opened_as_the_current_directory_keeps_its_name(runs, monkeypatch)
     monkeypatch.chdir(runs["idw"])
     assert load_viewer_run(".", SUBJECT).label == "idw"
     assert [record.label for record in load_records([(".", None)])] == ["idw"]
+
+
+def test_dataset_citations_come_from_each_runs_dataset_record(tmp_path):
+    """TRUSTED's data-use agreement asks for the citation on educational material, the viewer included."""
+    import json
+
+    for name, citation in (("a", "Paper A"), ("b", "Paper A"), ("c", "Paper C")):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "dataset.json").write_text(json.dumps({"citation": citation}))
+    (tmp_path / "d").mkdir()  # no dataset record: nothing to cite
+    (tmp_path / "e").mkdir()
+    (tmp_path / "e" / "dataset.json").write_text("not json")
+    assert dataset_citations([tmp_path / n for n in "abcde"]) == ["Paper A", "Paper C"]

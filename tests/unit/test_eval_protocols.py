@@ -156,7 +156,8 @@ def test_summary_mixes_subjects_with_and_without_withheld_frames_and_omits_per_f
     assert (psnr["unit"], psnr["defined_count"], psnr["undefined_count"], psnr["missing_count"]) == ("dB", 1, 1, 0)
     assert summary["fitting_psnr"]["defined_count"] == 1 and summary["fitting_psnr"]["missing_count"] == 1
     # Per-frame scores of both roles stay in each subject's metrics.json.
-    assert sum(m.name.startswith("fitting/") for m in scored) == 2 * len(fit)
+    # psnr, ssim and organ_psnr (the frames carry masks)
+    assert sum(m.name.startswith("fitting/") for m in scored) == 3 * len(fit)
     assert not [name for name in summary if name.startswith(("withheld/", "fitting/"))]
 
 
@@ -214,3 +215,16 @@ def test_internal_validation_frames_are_located_by_position_or_by_unique_ids():
     both = {"validation_frame_ids": ["1"], "validation_frame_indices": [4]}
     assert internal_validation_indices(both, repeated) == [4]
     assert internal_validation_indices({"validation_frame_ids": ["missing"]}, sweep) is None
+
+
+def test_modelling_sweep_strips_references_but_keeps_the_pose_tolerance():
+    from dataclasses import replace
+
+    from sonovision.eval.protocols import modelling_sweep
+
+    sweep = _sweep()
+    sweep = replace(sweep, metadata={"rigid_atol": 1e-4, "config": {"oracle": "must_not_reach_model"}})
+    model = modelling_sweep(sweep, dataset="d", synthetic=True)
+    assert model.masks is None and model.labels is None
+    assert model.metadata == {"dataset": "d", "synthetic": True, "rigid_atol": 1e-4}
+    assert "rigid_atol" not in modelling_sweep(_sweep(), dataset="d", synthetic=False).metadata

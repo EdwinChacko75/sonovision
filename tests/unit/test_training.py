@@ -26,6 +26,7 @@ from sonovision.utils.seed import seed_everything
 
 pytest.importorskip("monai")
 DynUNetSegmenter = import_module("sonovision.seg.dynunet").DynUNetSegmenter
+keep_largest_foreground = import_module("sonovision.seg.postprocess").keep_largest_foreground
 SegmentationModule = import_module("sonovision.training.seg_module").SegmentationModule
 
 
@@ -91,10 +92,13 @@ def test_real_training_checkpoint_reload_and_arbitrary_grid_inference(tmp_path):
     assert torch.isfinite(actual).all()
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
     grid = VolumeGrid((9, 17, 13), (0.7, 1.2, 2.3), (5, -3, 7), rotation_matrix("y", 0.3))
-    adapter = DynUNetSegmenter(checkpoint, "cpu")
+    raw = DynUNetSegmenter(checkpoint, "cpu", keep_largest_component=False).segment(Volume(image[0, 0].numpy(), grid))
+    np.testing.assert_array_equal(raw.labels.array, actual.argmax(1)[0].numpy())
+    adapter = DynUNetSegmenter(checkpoint, "cpu")  # default: largest foreground component, as MedSAM2 and threshold
     result = adapter.segment(Volume(image[0, 0].numpy(), grid))
     assert result.labels.grid is grid
-    np.testing.assert_array_equal(result.labels.array, actual.argmax(1)[0].numpy())
+    np.testing.assert_array_equal(result.labels.array, keep_largest_foreground(actual.argmax(1)[0].numpy()))
+    assert result.extras["keep_largest_component"] is True
     assert result.labels.kind == "label"
     assert result.method.status == IntegrationStatus.ADAPTED
     assert result.inference_seconds > 0

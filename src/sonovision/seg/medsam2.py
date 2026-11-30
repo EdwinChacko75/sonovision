@@ -31,11 +31,11 @@ import numpy as np
 import torch
 from omegaconf import OmegaConf
 from PIL import Image
-from scipy.ndimage import label as cc_label
 
 from sonovision.data.types import Volume
 from sonovision.recon.base import IntegrationStatus, MethodInfo
 from sonovision.seg.base import BoxPrompt, SegmentationResult, Segmenter
+from sonovision.seg.postprocess import largest_component
 
 UPSTREAM_COMMIT = "332f30d"
 UPSTREAM_URL = "https://github.com/bowang-lab/MedSAM2"
@@ -82,16 +82,6 @@ def preprocess_frames(volume01: np.ndarray) -> tuple[torch.Tensor, np.ndarray]:
     mean = torch.tensor(IMAGENET_MEAN).view(1, 3, 1, 1)
     std = torch.tensor(IMAGENET_STD).view(1, 3, 1, 1)
     return (frames - mean) / std, uint8
-
-
-def largest_component(mask: np.ndarray) -> np.ndarray:
-    """Keep the largest 26-connected component (the official ``getLargestCC`` behaviour)."""
-    labels, count = cc_label(mask, structure=np.ones((3, 3, 3), dtype=int))
-    if count <= 1:
-        return mask.astype(bool)
-    sizes = np.bincount(labels.ravel())
-    sizes[0] = 0
-    return labels == int(np.argmax(sizes))
 
 
 def propagate_box(

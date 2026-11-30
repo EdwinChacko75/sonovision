@@ -185,7 +185,9 @@ locked numbers reproduce. `data=trusted_freehand` (`+experiment=trusted_freehand
 masks, frame lattice and splits, but sweeps them as a hand would, calibrated to UltraBones100k:
 four passes with rocking, frame drops, and observed poses with tracking error. Its frames still
 come from one fixed volume, so separate passes agree far more than real ones do. See
-[realism](realism.md) for the measurements.
+[realism](realism.md) for the measurements. Both reslicers centre the sweeps on the bounding box
+of the expert mask, a stand-in for a sonographer aiming at the kidney: the reference places the
+inputs, which are never cut off or too deep as real scans can be (onboarding section 5.4).
 
 Quick run on one kidney (CPU, 1.2 mm voxels):
 
@@ -299,10 +301,10 @@ adapted DynUNet trained on 55 compounded fibula and tibia records (1 mm grid, ev
 eight specimens (01, 03 to 08, 14) with the voxelised CT bone model as the label, 11 records of two
 more specimens for validation (09 and 12; Dice 0.61 at epoch 60), scored on the 9 records of the
 held-out specimen 02: bone Dice 0.53 ± 0.11 (fibula 0.41 over 4 records, tibia 0.62 over 5), MSSD
-6.9 ± 0.6 mm, HD95 35 ± 3 mm (`outputs/ultrabones-dynunet-v1{,-test}`). Segmentation inference takes
-6 s per record; the whole record takes 128 ± 15 s, almost all of it the 1 mm compounding (93 ± 15 s).
+6.9 ± 0.7 mm, HD95 35 ± 3 mm (`outputs/ultrabones-dynunet-v1{,-test}`). Segmentation inference takes
+6 s per record; the whole record takes 128 ± 16 s, almost all of it the 1 mm compounding (93 ± 16 s).
 One test specimen, one seed: the first real-sweep bone number, not a benchmark. Compounding scores
-18.0 ± 1.0 dB / 0.41 SSIM on the withheld planes of those sweeps, against 34 dB on resliced kidneys.
+18.0 ± 1.1 dB / 0.41 SSIM on the withheld planes of those sweeps, against 34 dB on resliced kidneys.
 
 ## On-disk contract
 

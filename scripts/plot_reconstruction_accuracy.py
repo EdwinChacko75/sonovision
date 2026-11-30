@@ -69,7 +69,8 @@ def dot_panel(ax: plt.Axes, rows: list[tuple[str, np.ndarray]], label: str, digi
         ok = values[np.isfinite(values)]
         ax.scatter(ok, np.full(ok.shape, y), s=22, facecolor="none", edgecolor=MUTED, linewidth=0.9, zorder=2)
         ax.scatter([ok.mean()], [y], marker="D", s=46, color=BLUE, zorder=3)
-        ax.plot([ok.mean() - ok.std(), ok.mean() + ok.std()], [y, y], color=BLUE, linewidth=2, zorder=1)
+        spread = ok.std(ddof=1) if ok.size >= 2 else 0.0  # sample std, as in the tables
+        ax.plot([ok.mean() - spread, ok.mean() + spread], [y, y], color=BLUE, linewidth=2, zorder=1)
         text = f" {ok.mean():.{digits}f} (n={ok.size})"
         ax.text(ax.get_xlim()[1], y, text, va="center", ha="left", fontsize=9, color=INK, clip_on=False)
     ax.set_yticks(range(len(rows)), [r[0] for r in rows][::-1], fontsize=9, color=INK)

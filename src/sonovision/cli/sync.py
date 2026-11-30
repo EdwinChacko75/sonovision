@@ -39,7 +39,18 @@ OUTPUTS_PREFIX = "outputs"
 CACHE_PREFIX = "data/cache/reconstructions"
 MIRROR_DIR = "aws"  # instance.sh pull-outputs mirrors the whole bucket into outputs/aws
 DEFAULT_TIMEOUT_S = 600.0
-RECORD_PATTERNS: tuple[str, ...] = ("*.json", "*.yaml", "*.yml", "*.log", "*.csv", "*.md", "*.txt", "*.html", "*.png")
+RECORD_PATTERNS: tuple[str, ...] = (
+    "*.json",
+    "*.yaml",
+    "*.yml",
+    "*.log",
+    "*.csv",
+    "*.md",
+    "*.txt",
+    "*.html",
+    "*.png",
+    "*.patch",  # git_diff.patch: the uncommitted code of a dirty run
+)
 ARTEFACT_PATTERNS: tuple[str, ...] = ("*.nii", "*.nii.gz", "*.npz", "*.npy", "*.svg", "*.vti", "*.stl")
 CHECKPOINT_PATTERNS: tuple[str, ...] = ("*.ckpt", "*tfevents*")
 TIERS: dict[str, tuple[str, ...] | None] = {

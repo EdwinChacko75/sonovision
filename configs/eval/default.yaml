@@ -6,6 +6,13 @@ reconstruction:
   fitting_planes: false         # also score the planes the model was fitted on ("training" PSNR/SSIM), plus
                                 # fitting_optimised_* / fitting_validation_* for a method's internal split
   gap_diagnostics: false        # nearest fitting-pixel distance, in-scan PSNR, label-transfer Dice, oracle gain
+  common_support: true          # one footprint for every method: the voxels the locked compounding baseline observes
+                                # (1.5 mm kernel around the fitting pixels). Adds reference_common/* and
+                                # reference_unobserved/* (3D), withheld_inside_* / withheld_beyond_* (planes)
+  support_kernel_mm: 1.5        # the baseline's kernel radius
+  support_grid_mm: 1.0          # the footprint lives on the baseline grid (1 mm, 2 mm margin); other grids get it resampled
+  support_margin_mm: 2.0
+  inside_fraction: 0.95         # a withheld frame is "inside" when this share of its field of view is in the footprint
   ssim_window: 7
   surface_distance_percentile: 95
 segmentation:

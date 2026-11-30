@@ -16,6 +16,25 @@ from sonovision.geometry.transforms import frame_pixel_centers_world, resample_p
 from sonovision.recon.base import ReconstructionResult
 
 
+def modelling_sweep(fitting: Sweep, *, dataset: Any, synthetic: bool) -> Sweep:
+    """The sweep a reconstructor sees: the fitting frames without masks, labels or reference metadata.
+
+    The one key passed on is ``rigid_atol``, a pose-validation tolerance an adapter sets when it
+    knowingly admits slightly non-orthonormal source poses (the simulated liver's ``l2`` sweep); it
+    carries no reference information, and without it those poses fail validation.
+    """
+    return replace(
+        fitting,
+        masks=None,
+        labels=None,
+        metadata={
+            "dataset": dataset,
+            "synthetic": synthetic,
+            **({"rigid_atol": fitting.metadata["rigid_atol"]} if "rigid_atol" in fitting.metadata else {}),
+        },
+    )
+
+
 def split_withheld(
     sweep: Sweep,
     fraction: float = 0.2,
@@ -246,6 +265,8 @@ def evaluate_withheld(
     image_metrics: bool = True,
     mask_metrics: bool = True,
     role: str = "withheld",
+    support_fractions: Sequence[float] | np.ndarray | None = None,
+    inside_fraction: float = 0.95,
 ) -> list[MetricValue]:
     """Render withheld poses only after fitting; score whole-organ foreground as label > 0.
 
@@ -257,11 +278,24 @@ def evaluate_withheld(
     intensity, label or withheld mask is used to tune any model parameter or grid.
     If frame labels exist, consistency compares all foreground labels with the predicted
     whole-organ foreground; this is distinct from individual tissue-label accuracy.
+
+    Two diagnostics sit beside the whole-frame scores. ``organ_psnr`` is the PSNR inside the
+    frame's own organ mask (needs frame masks; undefined where the frame shows no organ).
+    ``support_fractions`` (one value per frame, see :mod:`sonovision.eval.support`) splits the
+    frames into those inside the fitted sweeps (fraction >= ``inside_fraction``) and those beyond
+    them, scored separately as ``<role>_inside_*`` and ``<role>_beyond_*``: interpolation and
+    extrapolation are different questions and their mean depends only on the geometry.
     """
     metrics: list[MetricValue] = []
     families: dict[str, list[MetricValue]] = {}
     if image_metrics:
         families.update({"psnr": [], "ssim": []})
+    organ: list[MetricValue] = []
+    split: dict[str, list[MetricValue]] = {
+        f"{part}_{key}": [] for part in ("inside", "beyond") for key in ("psnr", "ssim")
+    }
+    if support_fractions is not None and withheld is not None and len(support_fractions) != withheld.n_frames:
+        raise ValueError("support_fractions needs one value per withheld frame")
     if mask_metrics:
         families["dice"] = []
     if withheld is None:
@@ -271,6 +305,14 @@ def evaluate_withheld(
             metrics.append(MetricValue.undefined(f"{role}_{key}", f"no {role} frames", unit, "consistency"))
             for count in ("defined_count", "undefined_count"):
                 metrics.append(MetricValue(f"{role}_{key}_{count}", 0.0, category="consistency"))
+        if image_metrics:
+            metrics.append(MetricValue.undefined(f"{role}_organ_psnr", f"no {role} frames", "dB", "image_similarity"))
+        if image_metrics and support_fractions is not None:
+            for name in split:
+                unit = "dB" if name.endswith("psnr") else ""
+                metrics.append(MetricValue.undefined(f"{role}_{name}", f"no {role} frames", unit, "image_similarity"))
+            for part in ("inside", "beyond"):
+                metrics.append(MetricValue(f"{role}_{part}_count", 0.0, category="coverage"))
         return metrics
     for index, pose in enumerate(withheld.poses):
         frame_id = withheld.frame_ids[index] if withheld.frame_ids is not None else str(index)
@@ -282,6 +324,24 @@ def evaluate_withheld(
             metrics.extend(scores)
             families["psnr"].append(scores[0])
             families["ssim"].append(scores[1])
+            if withheld.masks is not None:
+                in_organ = withheld.masks[index] > 0
+                organ_score = (
+                    psnr(rendered, withheld.images[index], mask=in_organ, name=f"{prefix}organ_psnr")
+                    if in_organ.any()
+                    else MetricValue.undefined(
+                        f"{prefix}organ_psnr", "no organ in this frame", "dB", "image_similarity"
+                    )
+                )
+                metrics.append(organ_score)
+                organ.append(organ_score)
+            if support_fractions is not None:
+                fraction = float(support_fractions[index])
+                if np.isfinite(fraction):
+                    metrics.append(MetricValue(f"{prefix}support_fraction", fraction, category="coverage"))
+                    part = "inside" if fraction >= inside_fraction else "beyond"
+                    split[f"{part}_psnr"].append(scores[0])
+                    split[f"{part}_ssim"].append(scores[1])
         if mask_metrics and segmentation is not None and withheld.masks is not None:
             label_plane = resample_plane(
                 segmentation, pose, withheld.frame_shape_hw, withheld.spacing_rc, mode="nearest"
@@ -300,6 +360,19 @@ def evaluate_withheld(
                 f"{role}_{key}_undefined_count", float(sum(not v.defined for v in values)), category="consistency"
             )
         )
+    if image_metrics:
+        # Same name for every subject: undefined, not missing, when the frames carry no masks.
+        metrics.append(
+            mean_defined(organ, f"{role}_organ_psnr", category="image_similarity", unit="dB")
+            if withheld.masks is not None
+            else MetricValue.undefined(f"{role}_organ_psnr", "no frame masks", "dB", "image_similarity")
+        )
+    if image_metrics and support_fractions is not None:
+        for name, values in split.items():
+            unit = "dB" if name.endswith("psnr") else ""
+            metrics.append(mean_defined(values, f"{role}_{name}", category="image_similarity", unit=unit))
+        for part in ("inside", "beyond"):
+            metrics.append(MetricValue(f"{role}_{part}_count", float(len(split[f"{part}_psnr"])), category="coverage"))
     return metrics
 
 

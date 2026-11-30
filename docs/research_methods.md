@@ -53,8 +53,12 @@ must be checked again before integration.
 | Official 3D nnU-Net | Separate scratch environment had training experiments, without project integration | Use the official planning/preprocessing/training/inference workflow; validate dataset conversion, subject separation, checkpoints and physical outputs |
 
 A MONAI DynUNet-style Lightning baseline in `training/` and `seg/dynunet.py` has executed actual
-CPU training, checkpoint reload and sliding-window inference. Synthetic supervision is explicit;
-real evaluation references cannot become training targets in this adapter. It is an adapted
+CPU training, checkpoint reload and sliding-window inference. Synthetic supervision is explicit,
+and a real dataset's expert labels become training targets only when its adapter opts in
+(`reference_labels_trainable`): TRUSTED does, with the patient-grouped split keeping the test
+kidneys out of training (`docs/results_trusted.md`). Inference keeps the largest 26-connected
+foreground component, the step MedSAM2 and the threshold baseline apply, except for the UltraBones
+bone model, whose reference holds several bones (`seg=dynunet_bone`). It is an adapted
 implementation, not official nnU-Net. Network similarity does not establish fidelity: automatic planning,
 preprocessing, training schedules, cross-validation and ensembles are separate defining behavior.
 

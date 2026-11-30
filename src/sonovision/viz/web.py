@@ -44,6 +44,7 @@ from sonovision.viz.scene import (
     References,
     ViewerRun,
     common_subjects,
+    dataset_citations,
     load_records,
     load_references,
     load_runs,
@@ -227,6 +228,7 @@ class ViewerApp:
             {
                 "mode": self.mode,
                 "disclaimer": DISCLAIMER,
+                "citations": dataset_citations([record.directory for record in self.session.records]),
                 "busy": False,
                 "status": "",
                 "subjects": self.session.subjects,
@@ -632,7 +634,12 @@ class ViewerApp:
                     columns[record.label].append(float(value.value))
                     cells.append(_format(float(value.value), 3))
             rows.append({"subject": subject, "cells": cells, "current": subject == self.data.subject})
-        mean = [f"{np.mean(values):.3f} ± {np.std(values):.3f}" if values else "n/a" for values in columns.values()]
+        mean = [
+            f"{np.mean(values):.3f} ± {np.std(values, ddof=1):.3f}"
+            if len(values) >= 2
+            else (f"{np.mean(values):.3f}" if values else "n/a")
+            for values in columns.values()
+        ]
         rows.append({"subject": "mean ± sd", "cells": mean, "current": False})
         s.cohort_rows = rows
 
@@ -910,6 +917,7 @@ class ViewerApp:
                     self.ctrl.view_update = view.update
                 with html.Div(style="flex: 1 1 42%; overflow-y: auto;", classes="pa-2"):
                     v3.VAlert("{{ disclaimer }}", type="warning", variant="tonal", density="compact", classes="mb-2")
+                    html.Div("Data: {{ c }}", v_for="c in citations", key="c", classes="text-caption mb-1")
                     html.Div("{{ notice }}", classes="text-caption mb-1")
                     v3.VAlert(
                         "{{ n }}",
