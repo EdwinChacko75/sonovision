@@ -17,6 +17,50 @@ from torch.nn import functional as F
 from sonovision.recon.base import IntegrationStatus, MethodInfo
 
 
+def masked_dice_ce(
+    logits: torch.Tensor,
+    target: torch.Tensor,
+    *,
+    num_classes: int,
+    loss: str = "dice_ce",
+    dice_weight: float = 1.0,
+    ce_weight: float = 1.0,
+    batch_dice: bool = False,
+) -> torch.Tensor:
+    """Masked soft Dice and/or cross-entropy for ``logits [B,C,...]`` and class targets ``[B,1,...]``.
+
+    ``-1`` targets (missing support, padding) contribute to neither term. Dice excludes background
+    and averages the foreground classes. ``batch_dice`` pools the Dice sums over the batch (the
+    nnU-Net convention) instead of averaging per-sample Dice, so a sample without foreground does not
+    get a Dice of its own. Shared by the 3D volume module and the 2D frame module; any spatial rank.
+    """
+    if target.shape != (logits.shape[0], 1, *logits.shape[2:]):
+        raise ValueError("target must be [B,1,...] matching logits")
+    if target.dtype != torch.long:
+        raise ValueError("target class indices must be torch.int64")
+    if torch.any((target < -1) | (target >= num_classes)):
+        raise ValueError("target contains class indices outside [-1,num_classes-1]")
+    valid = target >= 0
+    if not valid.any():
+        return logits.sum() * 0.0
+    result = logits.sum() * 0.0
+    if loss in {"ce", "dice_ce"}:
+        ce = F.cross_entropy(logits, target[:, 0], ignore_index=-1)
+        result = result + ce * (ce_weight if loss == "dice_ce" else 1.0)
+    if loss in {"dice", "dice_ce"}:
+        probabilities = torch.softmax(logits, dim=1) * valid
+        one_hot = F.one_hot(target[:, 0].clamp(min=0), num_classes).movedim(-1, 1) * valid
+        dimensions = tuple(range(2, logits.ndim))
+        intersection = (probabilities * one_hot).sum(dim=dimensions)
+        denominator = probabilities.sum(dim=dimensions) + one_hot.sum(dim=dimensions)
+        if batch_dice:
+            intersection, denominator = intersection.sum(dim=0, keepdim=True), denominator.sum(dim=0, keepdim=True)
+        dice = (2 * intersection + 1e-5) / (denominator + 1e-5)
+        dice_loss = 1 - dice[:, 1:].mean()
+        result = result + dice_loss * (dice_weight if loss == "dice_ce" else 1.0)
+    return result
+
+
 class SegmentationModule(pl.LightningModule):
     """Train a three-level 3D DynUNet with masked Dice and/or cross-entropy.
 
@@ -125,28 +169,14 @@ class SegmentationModule(pl.LightningModule):
         """Mask invalid voxels, retaining a differentiable zero if a patch has no labels."""
         if target.shape != (logits.shape[0], 1, *logits.shape[2:]):
             raise ValueError("target must be [B,1,D,H,W] matching logits")
-        if target.dtype != torch.long:
-            raise ValueError("target class indices must be torch.int64")
-        if torch.any((target < -1) | (target >= self.num_classes)):
-            raise ValueError("target contains class indices outside [-1,num_classes-1]")
-        valid = target >= 0
-        if not valid.any():
-            return logits.sum() * 0.0
-        terms = self.hparams["loss"]
-        result = logits.sum() * 0.0
-        if terms in {"ce", "dice_ce"}:
-            ce = F.cross_entropy(logits, target[:, 0], ignore_index=-1)
-            result = result + ce * (self.hparams["ce_weight"] if terms == "dice_ce" else 1.0)
-        if terms in {"dice", "dice_ce"}:
-            probabilities = torch.softmax(logits, dim=1) * valid
-            one_hot = F.one_hot(target[:, 0].clamp(min=0), self.num_classes).movedim(-1, 1) * valid
-            dimensions = tuple(range(2, logits.ndim))
-            intersection = (probabilities * one_hot).sum(dim=dimensions)
-            denominator = probabilities.sum(dim=dimensions) + one_hot.sum(dim=dimensions)
-            dice = (2 * intersection + 1e-5) / (denominator + 1e-5)
-            dice_loss = 1 - dice[:, 1:].mean()
-            result = result + dice_loss * (self.hparams["dice_weight"] if terms == "dice_ce" else 1.0)
-        return result
+        return masked_dice_ce(
+            logits,
+            target,
+            num_classes=self.num_classes,
+            loss=self.hparams["loss"],
+            dice_weight=self.hparams["dice_weight"],
+            ce_weight=self.hparams["ce_weight"],
+        )
 
     def training_step(self, batch: dict[str, Any], batch_idx: int) -> torch.Tensor:
         logits = self(batch["image"])
