@@ -1,0 +1,10 @@
+# nnU-Net v2 `2d` dataset of the frames route: every frame of the train/val kidneys as one case
+# (sonovision-nnunet-export-frames nnunet=frames2d). See docs/nnunet.md.
+# TRUSTED-derived raw and preprocessed data are DUA-bound: they stay under data/ (gitignored) and the
+# private bucket, never in Git. Trained models go to outputs/nnunet (gitignored).
+defaults:
+  - default
+dataset_id: 511                           # 511+: 2D frames route
+dataset_name: TrustedKidneyFrames2D
+protocol: fixed     # train/val subjects of splits_file; its test subjects are never read
+sources: [frames]   # recorded only: the frames export has one source

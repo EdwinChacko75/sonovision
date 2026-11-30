@@ -112,6 +112,13 @@ class FrameRouteSegmenter(SweepSegmenter):
             notes=f"Frame segmenter: {frame_info.reference}. Fusion: locked compounding baseline on the run grid.",
         )
 
+    @property
+    def training_subjects(self) -> frozenset[str] | None:
+        """Subjects the frame model trained on, when it knows them; the evaluation command refuses to
+        score them (``cli.common.run``)."""
+        subjects = getattr(self.frame_segmenter, "training_subjects", None)
+        return None if subjects is None else frozenset(str(s) for s in subjects)
+
     def frame_masks(self, sweep: Sweep) -> np.ndarray:
         return self.frame_segmenter.predict_frames(sweep) > self.hard_threshold
 
