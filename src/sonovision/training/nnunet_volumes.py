@@ -4,10 +4,11 @@ Two image sources per subject, both labelled with the same expert mask:
 
 - ``reconstruction``: the sweep-only reconstruction of all frames (masks stripped), exactly the image
   and target the DynUNet module trains on (:func:`~sonovision.training.seg_data.reconstructed_training_subject`).
-- ``reference``: the source 3D ultrasound volume, low-pass filtered and resampled onto an axis-aligned
-  lattice of ``reference_spacing_mm`` (1 mm, the reconstruction spacing, so nnU-Net plans one target
-  spacing and resamples nothing). Training on source volumes was decided by Edwin on 2026-11-29 for the
-  nnU-Net model only; the DynUNet data module keeps its sweep-only rule.
+- ``reference``: the source 3D ultrasound volume, low-pass filtered and resampled onto a
+  world-axis-aligned lattice (identity direction, like every reconstruction grid) of
+  ``reference_spacing_mm``: 1 mm, the reconstruction spacing, so nnU-Net plans one target spacing and
+  resamples nothing. Training on source volumes was decided by Edwin on 2026-11-29 for the nnU-Net
+  model only; the DynUNet data module keeps its sweep-only rule.
 
 Only the subjects passed in are read, so test subjects never reach an export that excludes them.
 """
@@ -26,7 +27,7 @@ from sonovision.data.types import Volume, VolumeGrid
 from sonovision.geometry.resample import resample_reference
 from sonovision.recon.base import Reconstructor
 from sonovision.recon.cache import ReconstructionCache
-from sonovision.training.nnunet_export import write_case
+from sonovision.training.nnunet_export import require_axis_aligned, write_case
 from sonovision.training.seg_data import reconstructed_training_subject
 
 SOURCES = ("reconstruction", "reference")
@@ -34,12 +35,16 @@ CASE_SUFFIX = {"reconstruction": "rec", "reference": "ref"}
 
 
 def reference_on_spacing(intensity: Volume, labels: Volume, spacing_mm: float) -> tuple[Volume, np.ndarray]:
-    """The source volume and its whole-organ target on an isotropic ``spacing_mm`` lattice.
+    """The source volume and its whole-organ target on an isotropic, world-axis-aligned lattice.
 
-    The lattice keeps the source origin and axes and spans its voxel-centre extent. Intensities are
-    Gaussian pre-filtered (sigma ``(spacing / source - 1) / 2`` source voxels per axis, the usual
-    anti-aliasing rule) before trilinear sampling; labels are sampled nearest. The target is ``-1``
-    where the source has no support (outside its box), as for reconstructions.
+    nnU-Net reads arrays and ignores the NIfTI direction, so every training image must share one array
+    orientation. Reconstruction grids are world-axis-aligned (identity direction), so the source volume
+    is resampled onto an identity-direction lattice spanning its world bounding box. TRUSTED sources have
+    direction ``diag(-1, -1, 1)``; keeping it would mirror x and y against the reconstructions.
+
+    Intensities are Gaussian pre-filtered in source index space (sigma ``(spacing / source - 1) / 2``
+    source voxels per axis, the usual anti-aliasing rule) before trilinear sampling; labels are sampled
+    nearest. The target is ``-1`` where the source has no support (outside its box).
     """
     if intensity.kind != "intensity" or labels.kind != "label":
         raise ValueError("expected an intensity volume and a label volume")
@@ -48,15 +53,17 @@ def reference_on_spacing(intensity: Volume, labels: Volume, spacing_mm: float) -
     if not np.isfinite(spacing_mm) or spacing_mm <= 0:
         raise ValueError("spacing_mm must be positive")
     grid = intensity.grid
-    source = np.asarray(grid.spacing_xyz, dtype=np.float64)
-    extent = (np.asarray(grid.shape_xyz, dtype=np.float64) - 1) * source
-    shape_xyz = np.floor(extent / spacing_mm + 1e-6).astype(int) + 1
+    last = np.asarray(grid.shape_xyz, dtype=np.float64) - 1
+    corners = np.array([[i, j, k] for i in (0, last[0]) for j in (0, last[1]) for k in (0, last[2])])
+    world = grid.index_to_world(corners)
+    low, high = world.min(axis=0), world.max(axis=0)
+    shape_xyz = np.floor((high - low) / spacing_mm + 1e-6).astype(int) + 1
     target = VolumeGrid(
         shape_zyx=(int(shape_xyz[2]), int(shape_xyz[1]), int(shape_xyz[0])),
         spacing_xyz=(spacing_mm, spacing_mm, spacing_mm),
-        origin_xyz=grid.origin_xyz,
-        direction=grid.direction,
+        origin_xyz=(float(low[0]), float(low[1]), float(low[2])),
     )
+    source = np.asarray(grid.spacing_xyz, dtype=np.float64)
     sigma_zyx = np.maximum(0.0, (spacing_mm / source - 1.0) / 2.0)[::-1]
     smoothed = gaussian_filter(intensity.array.astype(np.float32), sigma=tuple(sigma_zyx), mode="nearest")
     image, _ = resample_reference(intensity.with_array(smoothed), target)
@@ -78,6 +85,7 @@ def _export_subject(
     cases: dict[str, dict[str, Any]] = {}
     if "reconstruction" in sources:
         volume, labels, info = reconstructed_training_subject(dataset, reconstructor, subject, cache=cache)
+        require_axis_aligned(volume, f"{subject} reconstruction")
         case = f"{subject}_{CASE_SUFFIX['reconstruction']}"
         entry = write_case(
             dataset_dir,
@@ -94,6 +102,7 @@ def _export_subject(
         if intensity is None or reference_labels is None:
             raise ValueError(f"Subject {subject} has no reference volumes")
         image, target = reference_on_spacing(intensity, reference_labels, reference_spacing_mm)
+        require_axis_aligned(image, f"{subject} source volume")
         case = f"{subject}_{CASE_SUFFIX['reference']}"
         entry = write_case(
             dataset_dir,
@@ -119,7 +128,7 @@ _POOL_STATE: dict[str, Any] = {}
 
 
 def _pool_export(subject: str) -> dict[str, dict[str, Any]]:
-    return _export_subject(subject=subject, **_POOL_STATE)
+    return _export_subject(subject=subject, **_POOL_STATE)  # type: ignore[arg-type]
 
 
 def export_volume_cases(
@@ -158,7 +167,7 @@ def export_volume_cases(
         "cache": cache,
     }
     if workers == 1 or len(subjects) < 2:
-        per_subject = [_export_subject(subject=subject, **state) for subject in subjects]
+        per_subject = [_export_subject(subject=subject, **state) for subject in subjects]  # type: ignore[arg-type]
     else:
         import multiprocessing
 

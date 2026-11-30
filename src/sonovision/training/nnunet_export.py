@@ -13,6 +13,8 @@ Conventions:
   spacing reversed to ``(sz, sy, sx)``.
 - A 2D frame ``[rows, cols]`` is stored as a one-slice volume ``[1, rows, cols]`` with spacing
   ``(col_mm, row_mm, 999)``: nnU-Net's 2D-in-NIfTI convention; train it with the ``2d`` configuration.
+  Write frames with :func:`write_frame_case`, which takes ``spacing_rc = (row_mm, col_mm)`` like the
+  sweep and the predictor.
 - Labels: ``-1`` (no reference support, ignored by the loss) becomes nnU-Net's ignore label, which must be
   the highest label value; ``0`` stays background and ``1`` the organ.
 - Splits are always written explicitly and grouped by subject (:func:`grouped_splits`), so cases of one
@@ -34,6 +36,8 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from sonovision.data.types import Volume
 
 #: nnU-Net label values used for every SonoVision export.
 BACKGROUND, ORGAN, IGNORE = 0, 1, 2
@@ -74,6 +78,15 @@ class NnUNetPaths:
 
     def preprocessed_dataset(self, dataset_id: int, name: str) -> Path:
         return self.preprocessed / dataset_dir_name(dataset_id, name)
+
+
+def require_axis_aligned(volume: Volume, what: str) -> None:
+    """nnU-Net ignores the direction, so its inputs must all be world-axis-aligned (identity direction)."""
+    if not np.allclose(volume.grid.direction, np.eye(3), atol=1e-6):
+        raise ValueError(
+            f"{what} has a rotated grid (direction {volume.grid.direction.tolist()}); nnU-Net ignores the "
+            "direction, so resample it onto a world-axis-aligned grid first"
+        )
 
 
 def dataset_dir_name(dataset_id: int, name: str) -> str:
@@ -180,6 +193,38 @@ def write_case(
     return entry
 
 
+def frame_spacing_xyz(spacing_rc: Sequence[float]) -> tuple[float, float, float]:
+    """File spacing ``(col_mm, row_mm, 999)`` of a frame with pixel size ``(row_mm, col_mm)``.
+
+    nnU-Net reads it back reversed, ``(999, row_mm, col_mm)``: exactly the spacing
+    :meth:`sonovision.seg.nnunet.NnUNetModel.predict_frame_stack` passes for ``spacing_rc``.
+    """
+    if len(spacing_rc) != 2:
+        raise ValueError("spacing_rc is (row_mm, col_mm)")
+    return (float(spacing_rc[1]), float(spacing_rc[0]), FRAME_SLICE_SPACING)
+
+
+def write_frame_case(
+    dataset_dir: str | Path,
+    case_id: str,
+    frame: np.ndarray,
+    spacing_rc: Sequence[float],
+    labels: np.ndarray | None = None,
+    *,
+    split: str = "Tr",
+) -> dict[str, Any]:
+    """Write one 2D frame ``[rows, cols]`` with pixel size ``spacing_rc = (row_mm, col_mm)``.
+
+    Use this (not :func:`write_case` with a 2D array) for frames: it takes the pixel size in the same
+    ``(row, col)`` order as ``Sweep.spacing_rc`` and ``NnUNetModel.predict_frame_stack``.
+    """
+    frame = np.asarray(frame)
+    if frame.ndim != 2:
+        raise ValueError("a frame is [rows, cols]")
+    col_mm, row_mm, _ = frame_spacing_xyz(spacing_rc)
+    return write_case(dataset_dir, case_id, frame, (col_mm, row_mm), labels, split=split)
+
+
 def write_dataset_json(
     dataset_dir: str | Path,
     *,
@@ -214,9 +259,9 @@ def grouped_splits(
 ) -> list[dict[str, list[str]]]:
     """nnU-Net ``splits_final`` entries, one per ``(train_subjects, val_subjects)`` fold.
 
-    Every case of a subject goes where its subject goes. A subject on both sides of one fold, a subject
-    with no cases, or a case whose subject is in neither list of any fold raises, so a frame or a
-    reference volume can never leak across a fold boundary.
+    Every case of a subject goes where its subject goes. A subject on both sides of one fold, a listed
+    subject with no cases, or an exported subject on neither side of a fold raises, so a frame or a
+    reference volume can never leak across a fold boundary or silently drop out of one.
     """
     by_subject: dict[str, list[str]] = {}
     for case, subject in case_to_subject.items():
@@ -229,6 +274,9 @@ def grouped_splits(
         missing = (train_set | val_set) - set(by_subject)
         if missing:
             raise ValueError(f"fold {index}: subjects without exported cases: {sorted(missing)}")
+        unassigned = set(by_subject) - (train_set | val_set)
+        if unassigned:
+            raise ValueError(f"fold {index}: exported subjects on neither side: {sorted(unassigned)}")
         splits.append(
             {
                 "train": sorted(c for s in sorted(train_set) for c in by_subject[s]),

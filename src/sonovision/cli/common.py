@@ -95,6 +95,11 @@ def run(cfg: DictConfig, *, stage: str = "evaluate", sync: bool = True) -> Path:
         for subject in subjects:
             reconstructor = instantiate(cfg.recon)
             segmenter = None if stage == "reconstruct" else instantiate(cfg.seg)
+            trained_on = getattr(segmenter, "training_subjects", None)
+            if trained_on and subject in trained_on:
+                raise ValueError(
+                    f"{subject} is a training subject of this segmenter's model; score held-out subjects only"
+                )
             result = run_case(
                 dataset.load(subject),
                 reconstructor,

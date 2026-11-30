@@ -78,48 +78,74 @@ def export_main(cfg: DictConfig) -> None:
     output = prepare_run(cfg)
     paths = NnUNetPaths.under(settings.root, settings.results)
     dataset_dir = paths.raw_dataset(int(settings.dataset_id), str(settings.dataset_name))
-    if dataset_dir.exists() and any(dataset_dir.iterdir()):
-        if not bool(settings.overwrite):
-            raise FileExistsError(f"{dataset_dir} is not empty; set nnunet.overwrite=true to replace it")
-        shutil.rmtree(dataset_dir)
+    replacing = dataset_dir.exists() and any(dataset_dir.iterdir())
+    if replacing and not bool(settings.overwrite):
+        raise FileExistsError(f"{dataset_dir} is not empty; set nnunet.overwrite=true to replace it")
+    # Validate every input before touching an existing export; write beside it and swap at the end.
     dataset = instantiate(cfg.data)
     subjects, folds = protocol_folds(dataset, str(settings.protocol), settings.splits_file)
-    sources = list(OmegaConf.to_container(settings.sources, resolve=True))  # type: ignore[arg-type]
-    manifest = export_volume_cases(
-        dataset,
-        instantiate(cfg.recon),
-        subjects,
-        dataset_dir,
-        sources=[str(s) for s in sources],
-        reference_spacing_mm=float(settings.reference_spacing_mm),
-        cache=build_reconstruction_cache(cfg, output),
-        workers=int(settings.workers),
+    sources = [str(s) for s in OmegaConf.to_container(settings.sources, resolve=True)]  # type: ignore[union-attr]
+    staging = dataset_dir.with_name(f".{dataset_dir.name}.staging-{os.getpid()}")
+    try:
+        manifest = export_volume_cases(
+            dataset,
+            instantiate(cfg.recon),
+            subjects,
+            staging,
+            sources=sources,
+            reference_spacing_mm=float(settings.reference_spacing_mm),
+            cache=build_reconstruction_cache(cfg, output),
+            workers=int(settings.workers),
+        )
+        _finish_export(cfg, output, staging, dataset_dir, manifest, folds, sources, dataset.describe())
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    if replacing:
+        print(f"Replaced {dataset_dir}; rerun `sonovision-nnunet prepare` before training (train checks this).")
+    sync_run_outputs(cfg, output)
+    print(
+        f"{DISCLAIMER}\nnnU-Net dataset: {dataset_dir} ({len(manifest['cases'])} cases, {len(folds)} fold(s))\n"
+        f"Next: sonovision-nnunet prepare --root {paths.raw.parent} --dataset {settings.dataset_id}"
     )
+
+
+def _finish_export(
+    cfg: DictConfig,
+    output: Path,
+    staging: Path,
+    dataset_dir: Path,
+    manifest: dict[str, Any],
+    folds: list[tuple[list[str], list[str]]],
+    sources: list[str],
+    dataset_description: dict[str, Any],
+) -> None:
+    settings = cfg.nnunet
     splits = grouped_splits(manifest["case_to_subject"], folds)
     record = {
         "protocol": str(settings.protocol),
         "splits_file": None if settings.splits_file is None else str(Path(settings.splits_file).resolve()),
         "folds_subjects": [{"train": train, "val": val} for train, val in folds],
-        "dataset": dataset.describe() if hasattr(dataset, "describe") else {"name": dataset.name},
+        "dataset": dataset_description,
         "provenance": run_provenance(cfg, output),
         **manifest,
     }
     write_dataset_json(
-        dataset_dir,
+        staging,
         num_training=len(manifest["cases"]),
         extra={
             "name": dataset_dir_name(int(settings.dataset_id), str(settings.dataset_name)),
             "description": f"SonoVision export ({settings.protocol}; sources {', '.join(sources)}); DUA-bound data",
         },
     )
-    write_splits(dataset_dir, splits)
-    write_json(dataset_dir / "sonovision_export.json", record)
+    write_splits(staging, splits)
+    write_json(staging / "sonovision_export.json", record)
+    # Swap the finished export in; the previous one (if any) is removed only after the swap.
+    retired = dataset_dir.with_name(f".{dataset_dir.name}.retired-{os.getpid()}")
+    if dataset_dir.exists():
+        dataset_dir.rename(retired)
+    staging.rename(dataset_dir)
+    shutil.rmtree(retired, ignore_errors=True)
     write_json(output / "nnunet_export.json", {**record, "dataset_dir": str(dataset_dir)})
-    sync_run_outputs(cfg, output)
-    print(
-        f"{DISCLAIMER}\nnnU-Net dataset: {dataset_dir} ({len(manifest['cases'])} cases, {len(splits)} fold(s))\n"
-        f"Next: sonovision-nnunet prepare --root {paths.raw.parent} --dataset {settings.dataset_id}"
-    )
 
 
 # --------------------------------------------------------------------------------------- argparse CLI
@@ -147,6 +173,19 @@ def _sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+#: Written by ``prepare`` next to the preprocessed data: the digest of the export it was made from.
+EXPORT_STAMP = "sonovision_export.sha256"
+
+
+def _export_digest(raw_dataset: Path) -> str:
+    """Digest of an export: its manifest (cases, sources, settings, provenance), else its splits and dataset.json."""
+    names = ("sonovision_export.json",) if (raw_dataset / "sonovision_export.json").is_file() else ()
+    digest = hashlib.sha256()
+    for name in (*names, "dataset.json", "splits_final.json"):
+        digest.update(name.encode() + b"\0" + (raw_dataset / name).read_bytes())
+    return digest.hexdigest()
+
+
 def prepare(args: argparse.Namespace) -> None:
     """nnU-Net fingerprint, plans and preprocessing, then the export's subject-grouped splits."""
     paths = _paths(args)
@@ -167,6 +206,8 @@ def prepare(args: argparse.Namespace) -> None:
     print(" ".join(command), flush=True)
     subprocess.run(command, check=True, env={**os.environ, **paths.environ()})
     written = write_splits(paths.preprocessed / name, raw_splits)
+    # Train refuses preprocessed data that does not come from the current export.
+    (paths.preprocessed / name / EXPORT_STAMP).write_text(_export_digest(paths.raw / name) + "\n", encoding="utf-8")
     print(f"splits: {written} ({len(raw_splits)} fold(s), grouped by subject)")
 
 
@@ -182,8 +223,9 @@ def train(args: argparse.Namespace) -> None:
     name = _dataset_name(paths, args.dataset)
     preprocessed = paths.preprocessed / name
     splits = read_splits(preprocessed)
-    if splits != read_splits(paths.raw / name):
-        raise SystemExit(f"{preprocessed / 'splits_final.json'} differs from the export's splits; rerun prepare")
+    stamp = preprocessed / EXPORT_STAMP
+    if not stamp.is_file() or stamp.read_text(encoding="utf-8").strip() != _export_digest(paths.raw / name):
+        raise SystemExit(f"{preprocessed} was not prepared from the current export of {name}; rerun prepare")
     if not 0 <= args.fold < len(splits):
         raise SystemExit(f"fold {args.fold} is not defined: the splits have {len(splits)} fold(s)")
     plans = json.loads((preprocessed / f"{args.plans}.json").read_text(encoding="utf-8"))
@@ -205,6 +247,10 @@ def train(args: argparse.Namespace) -> None:
     trainer.perform_actual_validation(False)
     import nnunetv2
 
+    export_path = paths.raw / name / "sonovision_export.json"
+    export = json.loads(export_path.read_text(encoding="utf-8")) if export_path.is_file() else {}
+    case_to_subject = export.get("case_to_subject", {})
+    fold = splits[args.fold]
     record = {
         "trainer": args.trainer,
         "plans": args.plans,
@@ -213,13 +259,13 @@ def train(args: argparse.Namespace) -> None:
         "dataset": name,
         "nnunetv2": getattr(nnunetv2, "__version__", None),
         "splits_sha256": _sha256(preprocessed / "splits_final.json"),
-        "train_cases": len(splits[args.fold]["train"]),
-        "val_cases": len(splits[args.fold]["val"]),
-        "export": json.loads((paths.raw / name / "sonovision_export.json").read_text(encoding="utf-8")).get(
-            "provenance"
-        )
-        if (paths.raw / name / "sonovision_export.json").is_file()
-        else None,
+        "export_sha256": _export_digest(paths.raw / name),
+        "train_cases": len(fold["train"]),
+        "val_cases": len(fold["val"]),
+        # Subjects behind the cases (frames or volumes); evaluation refuses to score train subjects.
+        "train_subjects": sorted({case_to_subject.get(c, c) for c in fold["train"]}),
+        "val_subjects": sorted({case_to_subject.get(c, c) for c in fold["val"]}),
+        "export": export.get("provenance"),
         "disclaimer": DISCLAIMER,
     }
     out = Path(trainer.output_folder) / "sonovision_training.json"

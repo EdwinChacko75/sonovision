@@ -75,8 +75,13 @@ def test_export_writes_grouped_fixed_split_without_test_subjects(tmp_path):
     # A second export into the same folder is refused unless overwrite is set.
     with pytest.raises(subprocess.CalledProcessError):
         _export(tmp_path)
+    # A failing overwrite (bad protocol inputs) leaves the existing export untouched.
+    with pytest.raises(subprocess.CalledProcessError):
+        _export(tmp_path, "nnunet.overwrite=true", "nnunet.splits_file=null")
+    assert len(list((dataset_dir / "imagesTr").iterdir())) == len(cases)
     _export(tmp_path, "nnunet.overwrite=true", "nnunet.sources=[reconstruction]")
     assert len(list((dataset_dir / "imagesTr").iterdir())) == len(cases) // 2
+    assert not [p for p in dataset_dir.parent.iterdir() if p.name.startswith(".")]  # no staging leftovers
 
 
 @pytest.mark.slow
@@ -127,6 +132,8 @@ def test_tiny_nnunet_plan_train_predict_round_trip(tmp_path, monkeypatch):
     )
     record = json.loads((model_dir / "fold_0" / "sonovision_training.json").read_text())
     assert record["train_cases"] == 2 and record["val_cases"] == 2
+    _, split = _split_file(tmp_path)
+    assert record["train_subjects"] == sorted(split["train"]) and record["val_subjects"] == sorted(split["val"])
 
     segmenter = NnUNetSegmenter(model_dir=model_dir, device="cpu", save_probability=True, foreground_threshold=0.5)
     import SimpleITK as sitk  # noqa: N813
@@ -141,6 +148,22 @@ def test_tiny_nnunet_plan_train_predict_round_trip(tmp_path, monkeypatch):
     probability = result.extras["foreground_probability"]
     assert probability.shape == array.shape and probability.min() >= 0.0 and probability.max() <= 1.0
     assert result.extras["trainer"] == "nnUNetTrainer_tinyTest" and result.extras["mirror_axes"] == [0, 1, 2]
+    assert segmenter.training_subjects == frozenset(split["train"])
+
+    # A re-export invalidates the preprocessed data: train refuses until prepare runs again.
+    _export(tmp_path, "nnunet.overwrite=true", "nnunet.sources=[reconstruction]")
+    with pytest.raises(SystemExit, match="rerun prepare"):
+        cli.train(
+            argparse.Namespace(
+                **common,
+                configuration="3d_fullres",
+                fold=0,
+                trainer="nnUNetTrainer_tinyTest",
+                plans="nnUNetResEncUNetMPlans",
+                device="cpu",
+                continue_training=False,
+            )
+        )
 
 
 @pytest.mark.slow
@@ -152,7 +175,7 @@ def test_tiny_2d_frames_lateral_mirror_and_frame_stack(tmp_path, monkeypatch):
     from sonovision.cli import nnunet as cli
     from sonovision.seg.nnunet import NnUNetModel
     from sonovision.training import nnunet_trainers
-    from sonovision.training.nnunet_export import grouped_splits, write_case, write_dataset_json, write_splits
+    from sonovision.training.nnunet_export import grouped_splits, write_dataset_json, write_frame_case, write_splits
 
     class nnUNetTrainer_tinyLateral(nnunet_trainers.nnUNetTrainer_250epochs_lateralMirror):  # noqa: N801
         def __init__(self, plans, configuration, fold, dataset_json, device=torch.device("cpu")):  # noqa: B008
@@ -172,7 +195,7 @@ def test_tiny_2d_frames_lateral_mirror_and_frame_stack(tmp_path, monkeypatch):
             mask[10 + index : 25, 8:24] = 1
             frame[mask > 0] += 0.6
             case = f"{subject}_f{index:03d}"
-            write_case(raw, case, frame, (0.6, 0.6), mask)  # (col_mm, row_mm)
+            write_frame_case(raw, case, frame, (0.6, 0.6), mask)  # (row_mm, col_mm)
             case_to_subject[case] = subject
     write_dataset_json(raw, num_training=len(case_to_subject))
     write_splits(raw, grouped_splits(case_to_subject, [(["k1", "k2"], ["k3"])]))

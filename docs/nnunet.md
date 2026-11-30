@@ -27,7 +27,11 @@ Each train or val kidney contributes two cases, both labelled with the expert ma
 | case | image | target |
 |---|---|---|
 | `{kidney}_rec` | Compounding reconstruction of all 240 frames, with masks stripped. Same reconstruction settings, cache and target as the DynUNet (`reconstructed_training_subject`) | Expert mask on the reconstruction grid; nnU-Net's ignore label where the reference has no support |
-| `{kidney}_ref` | The source 3D ultrasound volume. Gaussian anti-aliasing filter, then trilinear resampling to 1 mm, keeping the source's axes and origin | Expert mask, nearest-neighbour resampled |
+| `{kidney}_ref` | The source 3D ultrasound volume. Gaussian anti-aliasing filter, then trilinear resampling onto a 1 mm world-axis-aligned lattice over its world bounding box | Expert mask, nearest-neighbour resampled |
+
+nnU-Net reads arrays and ignores the NIfTI direction. Every image is therefore world-axis-aligned, like every
+reconstruction grid. TRUSTED sources have direction diag(-1, -1, 1), and keeping it would mirror x and y. The
+export and `seg=nnunet` both refuse rotated grids.
 
 Training on the source volumes was Edwin's decision (2026-11-29), and it applies to the nnU-Net model
 only. The DynUNet data module still uses sweep reconstructions only. Every test-time input in the
@@ -45,6 +49,15 @@ Protocols (`nnunet.protocol`):
 `splits_final.json` always comes from the export, grouped by kidney. `train` refuses to run without it,
 because nnU-Net would otherwise draw a random case-level split that mixes a kidney's cases, or a
 kidney's frames, across folds.
+
+Three more safeguards:
+
+- **Stale preprocessing.** `prepare` stamps the preprocessed folder with a digest of the export. `train`
+  refuses preprocessed data from an older export.
+- **Re-export.** A re-export validates its inputs first, writes into a staging folder, and replaces the
+  old export only once it has finished.
+- **Training kidneys.** Each fold records its train and val subjects in `sonovision_training.json`.
+  `sonovision-evaluate` refuses to score a subject a loaded model was trained on.
 
 ## Commands
 
@@ -71,6 +84,11 @@ sonovision-evaluate data=trusted recon=compounding seg=nnunet split=test \
   nothing is copied into site-packages.
 - `NnUNetModel` builds the network and calls nnU-Net's `manual_initialization`, so inference needs
   no `nnUNet_*` environment variables.
+- When several folds are loaded, nnU-Net 2.8 averages their logits, then applies the softmax.
+- 2D frames:
+  - Write each frame with `write_frame_case(dir, case, frame, spacing_rc, labels)`.
+  - Predict with `NnUNetModel.predict_frame_stack(frames, spacing_rc)`.
+  - Both take the pixel size as `(row_mm, col_mm)`, like `Sweep.spacing_rc`.
 
 ## Inference and post-processing
 

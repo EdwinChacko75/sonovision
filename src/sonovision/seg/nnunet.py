@@ -27,7 +27,7 @@ from sonovision.data.types import Volume
 from sonovision.recon.base import IntegrationStatus, MethodInfo
 from sonovision.seg.base import BoxPrompt, SegmentationResult, Segmenter
 from sonovision.seg.postprocess import keep_largest_foreground
-from sonovision.training.nnunet_export import FRAME_SLICE_SPACING
+from sonovision.training.nnunet_export import frame_spacing_xyz, require_axis_aligned
 
 NNUNET_INFO = MethodInfo(
     name="nnunet",
@@ -51,8 +51,10 @@ def _sha256(path: Path) -> str:
 class NnUNetModel:
     """A trained nnU-Net model folder, ready to predict probabilities.
 
-    ``folds`` ensembles several folds (nnU-Net averages their softmax). ``mirror`` turns test-time
-    mirroring on, along exactly the checkpoint's ``inference_allowed_mirroring_axes``.
+    ``folds`` ensembles several folds (nnU-Net 2.8 averages their logits, then applies the softmax).
+    ``mirror`` turns test-time mirroring on, along exactly the checkpoint's
+    ``inference_allowed_mirroring_axes``. ``training_subjects`` are the subjects any loaded fold trained
+    on (from ``sonovision_training.json``; ``None`` for a folder trained outside ``sonovision-nnunet``).
     """
 
     def __init__(
@@ -85,6 +87,7 @@ class NnUNetModel:
         self.checkpoints: dict[str, str] = {}
         trainer_name = configuration = None
         mirror_axes: tuple[int, ...] | None = None
+        training_subjects: set[str] | None = None
         for fold in folds:
             path = self.model_dir / f"fold_{fold}" / checkpoint
             if not path.is_file():
@@ -101,6 +104,11 @@ class NnUNetModel:
                 )
             parameters.append(state["network_weights"])
             self.checkpoints[str(path.resolve())] = _sha256(path)
+            record = path.parent / "sonovision_training.json"
+            if record.is_file():
+                trained = json.loads(record.read_text(encoding="utf-8")).get("train_subjects")
+                if trained is not None:
+                    training_subjects = (training_subjects or set()) | {str(s) for s in trained}
         assert trainer_name is not None and configuration is not None
         configuration_manager = plans_manager.get_configuration(configuration)
         label_manager = plans_manager.get_label_manager(self.dataset_json)
@@ -137,6 +145,7 @@ class NnUNetModel:
         self.tile_step_size = float(tile_step_size)
         self.num_classes = int(label_manager.num_segmentation_heads)
         self.is_2d = len(configuration_manager.patch_size) == 2
+        self.training_subjects = None if training_subjects is None else frozenset(training_subjects)
 
     def describe(self) -> dict[str, Any]:
         return {
@@ -179,7 +188,7 @@ class NnUNetModel:
         frames = np.asarray(frames)
         if frames.ndim != 3 or len(spacing_rc) != 2:
             raise ValueError("expected frames [N, rows, cols] and spacing (row_mm, col_mm)")
-        return self._predict(frames[None], (FRAME_SLICE_SPACING, float(spacing_rc[0]), float(spacing_rc[1])))
+        return self._predict(frames[None], frame_spacing_xyz(spacing_rc)[::-1])
 
 
 class NnUNetSegmenter(Segmenter):
@@ -236,7 +245,14 @@ class NnUNetSegmenter(Segmenter):
         self.foreground_threshold = None if foreground_threshold is None else float(foreground_threshold)
         self.save_probability = bool(save_probability)
 
+    @property
+    def training_subjects(self) -> frozenset[str] | None:
+        """Subjects the model trained on; the evaluation CLI refuses to score them."""
+        return self.model.training_subjects
+
     def _segment(self, volume: Volume, prompts: list[BoxPrompt]) -> SegmentationResult:
+        # nnU-Net ignores the direction: inputs must share the training images' world-aligned orientation.
+        require_axis_aligned(volume, "the volume to segment")
         probabilities = self.model.predict_probabilities(volume.array, volume.grid.spacing_xyz)
         if probabilities.shape[1:] != volume.array.shape:
             raise RuntimeError(f"nnU-Net returned {probabilities.shape[1:]} for a {volume.array.shape} volume")

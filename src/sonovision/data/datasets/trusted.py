@@ -54,6 +54,8 @@ def trusted_cv_folds(readme: str | Path) -> list[list[str]]:
     if [index for index, _ in found] != list(range(1, len(found) + 1)):
         raise SweepValidationError(f"{readme}: US_cv folds are not numbered 1..{len(found)}")
     folds = [ids for _, ids in found]
+    if any(not ids for ids in folds):
+        raise SweepValidationError(f"{readme}: a US_cv fold is empty")
     seen: dict[str, int] = {}
     for index, ids in enumerate(folds):
         for subject in ids:
