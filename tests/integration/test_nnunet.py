@@ -28,6 +28,7 @@ def _split_file(tmp_path: Path) -> tuple[Path, dict[str, list[str]]]:
 
 
 def _export(tmp_path: Path, *extra: str) -> subprocess.CompletedProcess:
+    tmp_path.mkdir(parents=True, exist_ok=True)
     splits, _ = _split_file(tmp_path)
     return subprocess.run(
         [
@@ -199,3 +200,22 @@ def test_tiny_2d_frames_lateral_mirror_and_frame_stack(tmp_path, monkeypatch):
     np.testing.assert_allclose(probabilities.sum(axis=0), 1.0, atol=1e-4)
     with pytest.raises(ValueError):
         model.predict_frame_stack(frames[0], (0.6, 0.6))  # a single frame must be passed as a stack
+
+
+def test_parallel_export_matches_serial(tmp_path):
+    import SimpleITK as sitk  # noqa: N813
+
+    _export(tmp_path / "serial")
+    _export(tmp_path / "parallel", "nnunet.workers=2")
+    serial = tmp_path / "serial" / "nnunet" / "raw" / "Dataset501_TrustedKidney3D"
+    parallel = tmp_path / "parallel" / "nnunet" / "raw" / "Dataset501_TrustedKidney3D"
+    files = sorted(p.relative_to(serial) for p in serial.rglob("*.nii.gz"))
+    assert files == sorted(p.relative_to(parallel) for p in parallel.rglob("*.nii.gz"))
+    for name in files:
+        np.testing.assert_array_equal(
+            sitk.GetArrayFromImage(sitk.ReadImage(str(serial / name))),
+            sitk.GetArrayFromImage(sitk.ReadImage(str(parallel / name))),
+        )
+    assert json.loads((serial / "splits_final.json").read_text()) == json.loads(
+        (parallel / "splits_final.json").read_text()
+    )

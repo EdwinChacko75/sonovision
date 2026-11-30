@@ -66,6 +66,62 @@ def reference_on_spacing(intensity: Volume, labels: Volume, spacing_mm: float) -
     return image, target_labels
 
 
+def _export_subject(
+    dataset: SweepDataset,
+    reconstructor: Reconstructor,
+    subject: str,
+    dataset_dir: Path,
+    sources: Sequence[str],
+    reference_spacing_mm: float,
+    cache: ReconstructionCache | None,
+) -> dict[str, dict[str, Any]]:
+    cases: dict[str, dict[str, Any]] = {}
+    if "reconstruction" in sources:
+        volume, labels, info = reconstructed_training_subject(dataset, reconstructor, subject, cache=cache)
+        case = f"{subject}_{CASE_SUFFIX['reconstruction']}"
+        entry = write_case(
+            dataset_dir,
+            case,
+            volume.array.astype(np.float32),
+            volume.grid.spacing_xyz,
+            labels,
+            origin_xyz=volume.grid.origin_xyz,
+            direction=volume.grid.direction,
+        )
+        cases[case] = {"subject": subject, "source": "reconstruction", **entry, **info}
+    if "reference" in sources:
+        intensity, reference_labels = dataset.reference_volumes(subject)
+        if intensity is None or reference_labels is None:
+            raise ValueError(f"Subject {subject} has no reference volumes")
+        image, target = reference_on_spacing(intensity, reference_labels, reference_spacing_mm)
+        case = f"{subject}_{CASE_SUFFIX['reference']}"
+        entry = write_case(
+            dataset_dir,
+            case,
+            image.array.astype(np.float32),
+            image.grid.spacing_xyz,
+            target,
+            origin_xyz=image.grid.origin_xyz,
+            direction=image.grid.direction,
+        )
+        cases[case] = {
+            "subject": subject,
+            "source": "reference",
+            "source_spacing_xyz": list(intensity.grid.spacing_xyz),
+            "grid": image.grid.to_dict(),
+            **entry,
+        }
+    return cases
+
+
+# Per-process state of the export pool, inherited through fork (nothing heavy is pickled).
+_POOL_STATE: dict[str, Any] = {}
+
+
+def _pool_export(subject: str) -> dict[str, dict[str, Any]]:
+    return _export_subject(subject=subject, **_POOL_STATE)
+
+
 def export_volume_cases(
     dataset: SweepDataset,
     reconstructor: Reconstructor,
@@ -75,11 +131,14 @@ def export_volume_cases(
     sources: Sequence[str] = SOURCES,
     reference_spacing_mm: float = 1.0,
     cache: ReconstructionCache | None = None,
+    workers: int = 1,
 ) -> dict[str, Any]:
     """Write ``{subject}_{rec|ref}`` training cases; returns the manifest with ``case_to_subject``.
 
     ``sources`` picks the image sources (see the module docstring). The reference source reads
-    ``dataset.reference_volumes`` (TRUSTED skips reslicing a sweep there).
+    ``dataset.reference_volumes`` (TRUSTED skips reslicing a sweep there). ``workers > 1`` exports
+    subjects in forked processes; every subject writes its own files and the cache stores atomically,
+    so the result is the same as a serial export.
     """
     unknown = set(sources) - set(SOURCES)
     if unknown or not sources:
@@ -88,43 +147,29 @@ def export_volume_cases(
         raise ValueError("the dataset's reference labels are evaluation-only (reference_labels_trainable is False)")
     if len(set(subjects)) != len(subjects) or set(subjects) - set(dataset.subject_ids):
         raise ValueError("subjects must be distinct dataset subjects")
-    cases: dict[str, dict[str, Any]] = {}
-    for subject in subjects:
-        if "reconstruction" in sources:
-            volume, labels, info = reconstructed_training_subject(dataset, reconstructor, subject, cache=cache)
-            case = f"{subject}_{CASE_SUFFIX['reconstruction']}"
-            entry = write_case(
-                dataset_dir,
-                case,
-                volume.array.astype(np.float32),
-                volume.grid.spacing_xyz,
-                labels,
-                origin_xyz=volume.grid.origin_xyz,
-                direction=volume.grid.direction,
-            )
-            cases[case] = {"subject": subject, "source": "reconstruction", **entry, **info}
-        if "reference" in sources:
-            intensity, reference_labels = dataset.reference_volumes(subject)
-            if intensity is None or reference_labels is None:
-                raise ValueError(f"Subject {subject} has no reference volumes")
-            image, target = reference_on_spacing(intensity, reference_labels, reference_spacing_mm)
-            case = f"{subject}_{CASE_SUFFIX['reference']}"
-            entry = write_case(
-                dataset_dir,
-                case,
-                image.array.astype(np.float32),
-                image.grid.spacing_xyz,
-                target,
-                origin_xyz=image.grid.origin_xyz,
-                direction=image.grid.direction,
-            )
-            cases[case] = {
-                "subject": subject,
-                "source": "reference",
-                "source_spacing_xyz": list(intensity.grid.spacing_xyz),
-                "grid": image.grid.to_dict(),
-                **entry,
-            }
+    if not isinstance(workers, int) or isinstance(workers, bool) or workers < 1:
+        raise ValueError("workers must be a positive integer")
+    state = {
+        "dataset": dataset,
+        "reconstructor": reconstructor,
+        "dataset_dir": Path(dataset_dir),
+        "sources": list(sources),
+        "reference_spacing_mm": float(reference_spacing_mm),
+        "cache": cache,
+    }
+    if workers == 1 or len(subjects) < 2:
+        per_subject = [_export_subject(subject=subject, **state) for subject in subjects]
+    else:
+        import multiprocessing
+
+        _POOL_STATE.clear()
+        _POOL_STATE.update(state)
+        try:
+            with multiprocessing.get_context("fork").Pool(min(workers, len(subjects))) as pool:
+                per_subject = pool.map(_pool_export, list(subjects), chunksize=1)
+        finally:
+            _POOL_STATE.clear()
+    cases = {case: entry for result in per_subject for case, entry in result.items()}
     return {
         "cases": cases,
         "case_to_subject": {case: entry["subject"] for case, entry in cases.items()},

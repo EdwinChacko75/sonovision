@@ -93,6 +93,7 @@ def export_main(cfg: DictConfig) -> None:
         sources=[str(s) for s in sources],
         reference_spacing_mm=float(settings.reference_spacing_mm),
         cache=build_reconstruction_cache(cfg, output),
+        workers=int(settings.workers),
     )
     splits = grouped_splits(manifest["case_to_subject"], folds)
     record = {

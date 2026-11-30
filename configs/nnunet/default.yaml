@@ -11,3 +11,4 @@ splits_file: null   # fixed: a sonovision.split file, e.g. outputs/trusted-dynun
 sources: [reconstruction, reference]   # per kidney: sweep reconstruction of all frames, and the source volume
 reference_spacing_mm: 1.0               # source volumes are resampled to the reconstruction spacing
 overwrite: false                        # refuse to write into a non-empty dataset folder unless true
+workers: 1                              # subjects exported in parallel (forked processes)
