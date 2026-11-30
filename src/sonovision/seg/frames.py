@@ -1,9 +1,10 @@
 """Per-frame 2D segmentation for the frames route.
 
 A :class:`FrameSegmenter` maps every frame of an images-only sweep to a foreground probability map
-of the same shape. It never sees masks, labels or a reference (constraint C3, checked here as in
-:meth:`Reconstructor.fit`). Its :attr:`fingerprint` identifies the model in cache keys, so a
-retrained model can never reuse another model's fused volumes.
+of the same shape. It never sees masks, labels or a reference (constraint C3, checked here; the
+pipeline also strips both in ``eval.protocols.modelling_sweep``). Its :attr:`fingerprint`
+identifies the model in cache keys, so a retrained model can never reuse another model's fused
+volumes.
 """
 
 from __future__ import annotations

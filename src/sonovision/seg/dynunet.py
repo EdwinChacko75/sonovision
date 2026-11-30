@@ -37,10 +37,12 @@ class DynUNetSegmenter(Segmenter):
     structures (the UltraBones merged bone model).
 
     ``foreground_threshold`` (binary models only) labels voxels whose softmax foreground probability
-    exceeds it instead of taking the argmax; ``None`` keeps the argmax, and 0.5 agrees with it except
-    at exact ties. A validation-tuned value is passed explicitly, never chosen on the test split.
-    ``save_probability`` returns that probability as ``extras["foreground_probability"]`` so a run
-    can be rescored at other thresholds without inference.
+    exceeds it instead of taking the argmax; ``None`` keeps the argmax. It is applied to the logit
+    difference (``l1 - l0 > logit(t)``, equivalent to ``p1 > t`` without float32 softmax rounding),
+    so 0.5 reproduces the argmax exactly, ties included (both give background). A validation-tuned
+    value is passed explicitly, never chosen on the test split. ``save_probability`` returns the
+    softmax foreground as ``extras["foreground_probability"]`` so a run can be rescored at other
+    thresholds without inference.
     """
 
     info = SegmentationModule.info
@@ -86,13 +88,14 @@ class DynUNetSegmenter(Segmenter):
         image = torch.from_numpy(volume.array.copy()).float()[None, None]
         logits = self.module.infer_logits(image)
         probability = None
-        if self.foreground_threshold is not None or self.save_probability:
+        if self.save_probability:
             probability = torch.softmax(logits, dim=1)[0, 1].cpu().numpy().astype(np.float32)
         if self.foreground_threshold is None:
             array = logits.argmax(dim=1)[0].cpu().numpy().astype(np.uint8)
         else:
-            assert probability is not None
-            array = (probability > self.foreground_threshold).astype(np.uint8)
+            t = self.foreground_threshold
+            margin = (logits[:, 1] - logits[:, 0])[0].cpu().numpy()
+            array = (margin > np.log(t / (1.0 - t))).astype(np.uint8)
         if self.keep_largest_component:
             array = keep_largest_foreground(array)
         return SegmentationResult(

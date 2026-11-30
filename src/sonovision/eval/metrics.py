@@ -107,7 +107,7 @@ def label_error_metrics(prediction: np.ndarray, reference: np.ndarray, grid: Vol
         MetricValue("false_positive_volume_ml", float(false_positive.sum()) * voxel_ml, "ml", category=category),
         MetricValue("false_negative_volume_ml", float((ref & ~pred).sum()) * voxel_ml, "ml", category=category),
     ]
-    name = "false_positive_beyond_10mm_fraction"
+    name = f"false_positive_beyond_{LEAK_DISTANCE_MM:g}mm_fraction"
     if not false_positive.any():
         metrics.append(MetricValue.undefined(name, "no false-positive voxels", category=category))
     elif not ref.any():

@@ -147,9 +147,14 @@ def run_case(
     )
     route = None if segmenter is None else "frames" if isinstance(segmenter, SweepSegmenter) else "volume"
     segmentation: SegmentationResult | None
+    label_sweep = model_sweep
     if isinstance(segmenter, SweepSegmenter):
-        # Frames route: the modelling sweep (images and poses only, C3) onto the reconstruction grid.
-        segmentation = segmenter.segment_sweep(model_sweep, grid, cache=cache)
+        # Frames route: the modelling sweep (images and poses only, C3) onto the reconstruction grid,
+        # with the reconstruction's final poses when the method refined them, so labels and intensity
+        # stay registered.
+        if not np.array_equal(reconstruction.poses, model_sweep.poses):
+            label_sweep = model_sweep.with_poses(reconstruction.poses, reconstruction.pose_source)
+        segmentation = segmenter.segment_sweep(label_sweep, grid, cache=cache)
     elif segmenter is not None:
         segmentation = segmenter.segment(reconstruction.volume, prompts or None)
     else:
@@ -166,6 +171,9 @@ def run_case(
             "segmentation": None if segmentation is None else segmentation.summary(),
             "segmentation_route": route,
             "frame_segmentation": None if segmentation is None else segmentation.extras.get("frame_route"),
+            "frame_segmentation_poses": None
+            if route != "frames"
+            else ("reconstruction (refined)" if label_sweep is not model_sweep else "input"),
             "segmentation_prompts": None if not prompts else describe_prompts(prompt_options, prompts),
             "fitting_frame_ids": fitting.frame_ids,
             "withheld_frame_ids": [] if withheld is None else withheld.frame_ids,
@@ -183,11 +191,35 @@ def run_case(
         report.add(
             MetricValue("segmentation_inference_seconds", segmentation.inference_seconds, "s", category="runtime")
         )
-    if isinstance(segmenter, SweepSegmenter) and withheld is not None and withheld.masks is not None:
+    if isinstance(segmenter, SweepSegmenter):
         # Scoring only, after fusion: the frame segmenter on withheld images (masks stripped) against their masks.
-        predicted_frames = segmenter.frame_masks(replace(withheld, masks=None, labels=None, metadata={}))
-        if predicted_frames is not None:
+        # rigid_atol is a pose-validation tolerance, not reference data; without it admitted poses fail.
+        predicted_frames = None
+        if withheld is not None and withheld.masks is not None:
+            images_only = replace(
+                withheld,
+                masks=None,
+                labels=None,
+                metadata={k: withheld.metadata[k] for k in ("rigid_atol",) if k in withheld.metadata},
+            )
+            predicted_frames = segmenter.frame_masks(images_only)
+        if predicted_frames is not None and withheld is not None and withheld.masks is not None:
             report.extend(frame_dice_metrics(predicted_frames, withheld.masks, "frame_segmentation/withheld"))
+        else:
+            # Same names for every subject: undefined, not missing.
+            no_masks = withheld is None or withheld.masks is None
+            reason = "no withheld frames with masks" if no_masks else "frame segmenter gives no per-frame masks"
+            report.extend(
+                [
+                    MetricValue.undefined(name, reason, category="segmentation_accuracy")
+                    for name in (
+                        "frame_segmentation/withheld_dice",
+                        "frame_segmentation/withheld_dice_pooled",
+                        "frame_segmentation/withheld_frames_scored",
+                        "frame_segmentation/withheld_frames_empty",
+                    )
+                ]
+            )
     observed = reconstruction.extras.get("coverage_mask")
     filled = reconstruction.extras.get("filled_mask")
     if observed is not None:

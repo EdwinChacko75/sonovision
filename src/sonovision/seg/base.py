@@ -7,9 +7,10 @@ Two routes produce a label volume on the reconstruction grid:
   models (MedSAM2) additionally take :class:`BoxPrompt` objects; automatic models (nnU-Net, DynUNet,
   thresholding) ignore prompts.
 - **Frames route** (:class:`SweepSegmenter`): consumes the modelling sweep, the 2D frames and poses the
-  reconstructor saw, segments each frame and fuses the results onto the reconstruction grid. Like
-  :meth:`Reconstructor.fit`, it refuses a sweep that carries masks or labels (constraint C3), so a
-  frames-route prediction comes from images alone by construction.
+  reconstructor saw, segments each frame and fuses the results onto the reconstruction grid. It
+  refuses a sweep that carries masks or labels (constraint C3), so a frames-route prediction comes
+  from images alone by construction; the pipeline strips both in ``eval.protocols.modelling_sweep``
+  before the reconstructor or this route sees the sweep.
 """
 
 from __future__ import annotations
@@ -121,11 +122,16 @@ class SweepSegmenter(ABC):
     def segment_sweep(
         self, sweep: Sweep, grid: VolumeGrid, *, cache: ReconstructionCache | None = None
     ) -> SegmentationResult:
-        """Segment ``sweep``'s frames and fuse them onto ``grid``; validates inputs and records time."""
+        """Segment ``sweep``'s frames and fuse them onto ``grid``; validates inputs and records time.
+
+        A positive ``inference_seconds`` set by :meth:`_segment_sweep` is kept (a route whose fusion may
+        come from the cache reports the original fusion time); otherwise the wall time is recorded.
+        """
         require_images_only(sweep, f"{self.info.name}.segment_sweep")
         start = time.perf_counter()
         result = self._segment_sweep(sweep, grid, cache)
-        result.inference_seconds = time.perf_counter() - start
+        if result.inference_seconds <= 0:
+            result.inference_seconds = time.perf_counter() - start
         if result.labels.kind != "label":
             raise RuntimeError(f"{self.info.name} must return a label volume")
         if not result.labels.grid.same_geometry(grid):

@@ -227,13 +227,17 @@ reference [6] (Heyer et al.) motivates it.
 
 - **Same inputs as the intensity fit.** The route receives the modelling sweep itself, the object
   the reconstructor saw (fitting frames, images and poses, no masks or label names), and the run's
-  grid. Intensity and labels therefore share frames, withheld split, poses and lattice.
+  grid. Intensity and labels therefore share frames, withheld split, poses and lattice. A method that
+  refines poses hands its final poses to the fusion (`frame_segmentation_poses` in the metadata).
 - **C3 by construction.** `SweepSegmenter.segment_sweep` and `FrameSegmenter.predict_frames` refuse a
-  sweep that carries masks or label names, as `Reconstructor.fit` does. Expert frame masks are used
+  sweep that carries masks or label names; the pipeline strips both (`modelling_sweep`) before the
+  reconstructor or the route sees the sweep. Expert frame masks are used
   only to train a frame model (train and validation subjects) and to score.
 - **Fusion.** The locked compounding baseline (distance-weighted, 1.5 mm kernel, hole fill radius 2,
-  one pass) compounds probabilities, not hard masks (`fusion_input=hard` is an ablation). Voxels no
-  frame observed stay background: unobserved means unlabelled. The fused probability is thresholded
+  one pass) compounds probabilities, not hard masks (`fusion_input=hard` is an ablation). Exactly that
+  compounder is accepted: the IDW-backfilled one would label voxels no frame observed. Voxels outside
+  the hole-filled support stay background; hole filling gives voxels within 2 voxels of the observed
+  footprint an averaged probability, as it does for intensities. The fused probability is thresholded
   (`threshold`, 0.5 unless a validation-tuned value is passed), then the shared largest-component step
   applies. `foreground_probability.nii.gz` and `label_coverage_mask.nii.gz` are saved beside
   `segmentation.nii.gz`, so other thresholds can be scored without rerunning.

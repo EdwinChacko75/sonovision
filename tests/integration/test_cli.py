@@ -54,6 +54,16 @@ def test_actual_hydra_cpu_pipeline(tmp_path):
     assert (diagnostics / "index.html").is_file()
 
 
+def test_dynunet_threshold_and_probability_are_overridable():
+    with initialize_config_dir(version_base="1.3", config_dir=str(ROOT / "configs")):
+        for name in ("dynunet_kidney", "dynunet_tiny", "dynunet_bone"):
+            cfg = compose(
+                config_name="config",
+                overrides=[f"seg={name}", "seg.foreground_threshold=0.4", "seg.save_probability=true"],
+            )
+            assert cfg.seg.foreground_threshold == 0.4 and cfg.seg.save_probability is True
+
+
 def test_smoke_experiment_allows_segmenter_replacement():
     with initialize_config_dir(version_base="1.3", config_dir=str(ROOT / "configs")):
         cfg = compose(config_name="config", overrides=["+experiment=synthetic_smoke", "seg=dynunet_tiny"])

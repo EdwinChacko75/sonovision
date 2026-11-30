@@ -355,6 +355,7 @@ def test_frames_route_sees_only_fitting_images(tmp_path):
     assert route["n_frames_segmented"] == len(expected_fit)
     assert route["frame_inputs"] == "fitting frames, images only"
     assert result.report.metadata["segmentation_route"] == "frames"
+    assert result.report.metadata["frame_segmentation_poses"] == "input"
     assert result.segmentation.labels.grid.same_geometry(result.reconstruction.volume.grid)
 
 
@@ -416,3 +417,46 @@ def test_volume_route_records_its_route_and_saves_no_frame_artifacts(tmp_path):
     assert result.report.metadata["frame_segmentation"] is None
     assert not (tmp_path / "label_coverage_mask.nii.gz").exists()
     assert result.report.get("frame_segmentation/withheld_dice") is None
+
+
+def test_frames_route_keeps_rigid_tolerance_for_withheld_scoring(tmp_path):
+    case = _case()
+    poses = case.sweep.poses.copy()
+    poses[:, :3, :3] *= 1.005  # slightly non-orthonormal, admitted by the adapter's tolerance
+    sweep = replace(case.sweep, poses=poses, metadata={**case.sweep.metadata, "rigid_atol": 0.02})
+    result = run_case(replace(case, sweep=sweep), _reconstructor(), _frames_route(), tmp_path, withheld_fraction=0.25)
+    assert result.report.get("frame_segmentation/withheld_dice_pooled").defined
+
+
+def test_frames_route_reports_undefined_frame_scores_without_withheld_masks(tmp_path):
+    case = _case()
+    case = replace(case, sweep=replace(case.sweep, masks=None, labels=None))
+    result = run_case(case, _reconstructor(), _frames_route(), tmp_path, withheld_fraction=0.25)
+    for suffix in ("dice", "dice_pooled", "frames_scored", "frames_empty"):
+        metric = result.report.get(f"frame_segmentation/withheld_{suffix}")
+        assert metric is not None and not metric.defined
+
+
+class RefiningCompounding(SpyCompounding):
+    """Pretends to refine poses: shifts every final pose by 1 mm along x."""
+
+    def _fit(self, sweep, grid):
+        result = super()._fit(sweep, grid)
+        poses = result.poses.copy()
+        poses[:, 0, 3] += 1.0
+        return replace(result, poses=poses, pose_source="estimated")
+
+
+def test_frames_route_fuses_with_refined_poses(tmp_path):
+    spy = SpyFrames()
+    result = run_case(
+        _case(),
+        RefiningCompounding(method="nearest", grid_margin_mm=1, hole_fill_passes=0),
+        _frames_route(spy),
+        tmp_path,
+        withheld_fraction=0.25,
+    )
+    fused = spy.seen[0]
+    np.testing.assert_array_equal(fused.poses, result.reconstruction.poses)
+    assert fused.pose_source == "estimated"
+    assert result.report.metadata["frame_segmentation_poses"] == "reconstruction (refined)"

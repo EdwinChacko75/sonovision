@@ -4,6 +4,8 @@ _target_: sonovision.seg.dynunet.DynUNetSegmenter
 checkpoint_path: null
 device: ${device}
 keep_largest_component: true  # keep only the largest 26-connected foreground component (as MedSAM2 and threshold do)
+foreground_threshold: null   # null = argmax; a validation-tuned value (0, 1) on the softmax foreground
+save_probability: false      # true writes foreground_probability.nii.gz for threshold variants
 model:
   num_classes: 2
   filters: [32, 64, 128]

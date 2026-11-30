@@ -7,13 +7,15 @@ intensity method therefore gets its labels compounded on its own grid; on TRUSTE
 grid is the compounding grid, so the label volume does not depend on the intensity method at all
 (a label head inside a neural method would be a later, separate fusion).
 
-Unobserved voxels (zero compounding weight after the compounder's local hole filling) get
-probability zero: unobserved means unlabelled, never imputed. The fused probability, the label
-support and every setting are returned for the run's artifacts.
+Voxels outside the compounder's hole-filled support get probability zero and stay background. The
+locked fusion's local hole filling (radius 2 voxels, one pass) does give voxels just outside the
+observed footprint an averaged probability, as it does for intensities; nothing further is imputed.
+The fused probability, the label support and every setting are returned for the run's artifacts.
 """
 
 from __future__ import annotations
 
+import time
 from dataclasses import replace
 from typing import Any, Literal
 
@@ -82,8 +84,10 @@ class FrameRouteSegmenter(SweepSegmenter):
         if not isinstance(frame_segmenter, FrameSegmenter):
             raise TypeError("frame_segmenter must be a FrameSegmenter")
         fusion = CompoundingReconstructor() if fusion is None else fusion
-        if not isinstance(fusion, CompoundingReconstructor):
-            raise TypeError("the frames route fuses with known-pose compounding (CompoundingReconstructor)")
+        # Exactly the compounder: subclasses such as the IDW-backfilled one extrapolate into voxels no
+        # frame observed, which would label them outside the recorded support.
+        if type(fusion) is not CompoundingReconstructor:
+            raise TypeError("the frames route fuses with known-pose compounding (CompoundingReconstructor itself)")
         if fusion_input not in ("probability", "hard"):
             raise ValueError("fusion_input must be 'probability' or 'hard'")
         for name, value in (("threshold", threshold), ("hard_threshold", hard_threshold)):
@@ -123,7 +127,9 @@ class FrameRouteSegmenter(SweepSegmenter):
         }
 
     def _segment_sweep(self, sweep: Sweep, grid: VolumeGrid, cache: ReconstructionCache | None) -> SegmentationResult:
+        start = time.perf_counter()
         probabilities = self.frame_segmenter.predict_frames(sweep)
+        frame_seconds = time.perf_counter() - start
         values = (
             (probabilities > self.hard_threshold).astype(np.float32) if self.fusion_input == "hard" else probabilities
         )
@@ -139,6 +145,7 @@ class FrameRouteSegmenter(SweepSegmenter):
             **self.settings(),
             "frame_inputs": "fitting frames, images only",
             "n_frames_segmented": len(sweep),
+            "frame_inference_seconds": frame_seconds,
             "fusion_fit_seconds": fused.fit_seconds,
             "fusion_cache": None if record is None else record.to_dict(),
             "label_support_fraction": float(support.mean()),
@@ -153,7 +160,9 @@ class FrameRouteSegmenter(SweepSegmenter):
         return SegmentationResult(
             labels=Volume(labels, grid, "label", dict(self.class_names), metadata),
             method=self.info,
-            inference_seconds=0.0,
+            # On a fusion cache hit fit_seconds is the original fusion's, so this does not depend on
+            # which run happened to compound first (the cache's runtime policy).
+            inference_seconds=frame_seconds + fused.fit_seconds,
             class_names=dict(self.class_names),
             extras={
                 "foreground_probability": probability,
