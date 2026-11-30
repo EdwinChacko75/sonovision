@@ -1,0 +1,12 @@
+# @package _global_
+# Software smoke: two CPU steps of the 2D frame model on synthetic frames (frames route).
+defaults:
+  - override /data: synthetic_tiny
+  - override /seg: frames_dynunet_tiny
+  - override /trainer: smoke
+experiment_name: synthetic_frames_smoke
+device: cpu
+training:
+  batch_size: 4
+sync:
+  after_run: null   # smoke runs are not pushed to the bucket
