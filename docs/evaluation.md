@@ -217,6 +217,44 @@ Known caveats attached to every TRUSTED result: frames are resliced from one rea
 scores measure geometry and interpolation, not acoustic fusion; MedSAM2 is zero-shot on renal
 ultrasound; the dataset's DUA requires citation and forbids redistribution.
 
+## Frames route: 2D segmentation fused into 3D
+
+A run labels its reconstruction grid by one of two routes, recorded as `segmentation_route` in its
+metadata. The **volume route** (every result before 2026-11-30) segments the reconstructed volume.
+The **frames route** (`seg=frames_*`, `seg/fusion.py`) segments each fitting frame in 2D and fuses
+the per-frame foreground probabilities into a label volume by known-pose compounding. Proposal
+reference [6] (Heyer et al.) motivates it.
+
+- **Same inputs as the intensity fit.** The route receives the modelling sweep itself, the object
+  the reconstructor saw (fitting frames, images and poses, no masks or label names), and the run's
+  grid. Intensity and labels therefore share frames, withheld split, poses and lattice. A method that
+  refines poses hands its final poses to the fusion (`frame_segmentation_poses` in the metadata).
+- **C3 by construction.** `SweepSegmenter.segment_sweep` and `FrameSegmenter.predict_frames` refuse a
+  sweep that carries masks or label names; the pipeline strips both (`modelling_sweep`) before the
+  reconstructor or the route sees the sweep. Expert frame masks are used
+  only to train a frame model (train and validation subjects) and to score.
+- **Fusion.** The locked compounding baseline (distance-weighted, 1.5 mm kernel, hole fill radius 2,
+  one pass) compounds probabilities, not hard masks (`fusion_input=hard` is an ablation). Exactly that
+  compounder is accepted: the IDW-backfilled one would label voxels no frame observed. Voxels outside
+  the hole-filled support stay background; hole filling gives voxels within 2 voxels of the observed
+  footprint an averaged probability, as it does for intensities. The fused probability is thresholded
+  (`threshold`, 0.5 unless a validation-tuned value is passed), then the shared largest-component step
+  applies. `foreground_probability.nii.gz` and `label_coverage_mask.nii.gz` are saved beside
+  `segmentation.nii.gz`, so other thresholds can be scored without rerunning.
+- **The labels do not depend on the intensity method** while fusion is compounding: on a common grid
+  every method gets the same label volume. Results report the frames route as one row, with this
+  stated; a label head inside a neural method would be a separate fusion.
+- **Scoring is shared.** `eval/segmentation.score_labels` scores both routes on the full reference
+  lattice. It adds `false_positive_volume_ml`, `false_negative_volume_ml`, `predicted_volume_ml`,
+  `reference_volume_ml`, `false_positive_beyond_10mm_fraction` (false positives more than 10 mm from
+  the reference organ: leaks, not loose boundaries) and `predicted_components`. The frames route also
+  reports `label_support_reference_fraction` (reference organ inside the fused label support) and
+  `frame_segmentation/withheld_dice*`. That last score is the frame model applied to the withheld
+  images after fusion, scored against their masks, and never fused.
+- **Thresholds.** The headline uses 0.5. A validation-tuned threshold is chosen on the validation
+  subjects only, applied to the test split once, and offered to the volume DynUNet
+  (`seg.foreground_threshold`) as well, so neither route gets tuning the other lacks.
+
 ## Visual error reports
 
 With `[viz]` installed and `diagnostics.enabled=true`, evaluation/reconstruction/checkpoint

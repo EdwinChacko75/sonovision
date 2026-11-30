@@ -19,6 +19,7 @@ segmentation:
   per_class_dice: true
   surface_distances: true
   slice_consistency: true
+  label_errors: true            # FP / FN volume (ml), FP share > 10 mm from the reference organ (leaks), components
   prompts:                      # only consulted by promptable segmenters (MedSAM2)
     source: none                # none | manual (boxes: [{label,key_slice_k,x0,y0,x1,y1}]) | reference_oracle
     margin_vox: 3               # reference_oracle: padding around the reference box (evaluation-only stand-in for a user box)

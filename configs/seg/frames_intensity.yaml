@@ -1,0 +1,26 @@
+# Frames route (2D segmentation of each fitting frame, fused onto the run grid by known-pose compounding)
+# with the UNTRAINED intensity ramp as the frame segmenter: for smoke runs and CI only, never a reported
+# method. The trained 2D model is seg=frames_dynunet.
+#   sonovision-evaluate +experiment=synthetic_smoke seg=frames_intensity
+_target_: sonovision.seg.fusion.FrameRouteSegmenter
+frame_segmenter:
+  _target_: sonovision.seg.frames.IntensityFrameSegmenter
+  low: 0.25
+  high: 0.75
+# The locked compounding baseline (configs/recon/compounding.yaml); the grid always comes from the run.
+fusion:
+  _target_: sonovision.recon.compounding.CompoundingReconstructor
+  grid_spacing_xyz: [1.0, 1.0, 1.0]
+  grid_margin_mm: 2.0
+  method: distance_weighted
+  kernel_radius_mm: 1.5
+  hole_fill_radius_vox: 2
+  hole_fill_passes: 1
+  gaussian_sigma_mm: null
+  distance_epsilon_mm: 0.001
+fusion_input: probability   # probability | hard (per-frame masks at hard_threshold, an ablation)
+threshold: 0.5              # on the fused probability; a validation-tuned value is passed explicitly
+hard_threshold: 0.5
+keep_largest_component: true
+class_names:
+  1: whole_organ

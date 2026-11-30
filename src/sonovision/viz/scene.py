@@ -79,6 +79,17 @@ class ViewerRun:
         return None if name is None else str(name)
 
     @property
+    def segmentation_route(self) -> str | None:
+        """``"volume"`` (segmenter on the reconstruction), ``"frames"`` (2D frames fused) or ``None``.
+
+        Runs made before the frames route existed record no route; a segmentation there is the volume route.
+        """
+        route = self.metadata.get("segmentation_route")
+        if route is not None:
+            return str(route)
+        return None if self.segmenter is None else "volume"
+
+    @property
     def display_notice(self) -> str | None:
         notice = self.volume.metadata.get("display_notice")
         return None if notice is None else str(notice)

@@ -104,6 +104,18 @@ def test_real_training_checkpoint_reload_and_arbitrary_grid_inference(tmp_path):
     assert result.inference_seconds > 0
     assert result.extras["checkpoint_sha256"] == hashlib.sha256(checkpoint.read_bytes()).hexdigest()
     assert result.class_names == {1: "whole_organ"}
+    assert "foreground_probability" not in result.extras and result.extras["foreground_threshold"] is None
+    # A foreground threshold replaces the argmax; save_probability returns the softmax foreground.
+    probability = torch.softmax(actual, 1)[0, 1].numpy()
+    thresholded = DynUNetSegmenter(
+        checkpoint, "cpu", keep_largest_component=False, foreground_threshold=0.3, save_probability=True
+    ).segment(Volume(image[0, 0].numpy(), grid))
+    np.testing.assert_array_equal(thresholded.labels.array, (probability > 0.3).astype(np.uint8))
+    np.testing.assert_allclose(thresholded.extras["foreground_probability"], probability, rtol=0, atol=1e-6)
+    at_half = DynUNetSegmenter(checkpoint, "cpu", keep_largest_component=False, foreground_threshold=0.5)
+    np.testing.assert_array_equal(at_half.segment(Volume(image[0, 0].numpy(), grid)).labels.array, raw.labels.array)
+    with pytest.raises(ValueError, match=r"\(0, 1\)"):
+        DynUNetSegmenter(checkpoint, "cpu", foreground_threshold=1.0)
     assert data.manifest["image_source"] == "sweep_only_reconstruction"
     assert data.manifest["synthetic"] is True
     assert data.manifest["target_source"] == "simulated_training_labels"

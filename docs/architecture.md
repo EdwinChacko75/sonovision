@@ -12,7 +12,10 @@ SyntheticSweepDataset / UltraNerfDataset / ManifestSweepDataset
          └── reference intensity/labels: evaluation only
 
 run_case: withhold frames → remove masks/reference metadata → Reconstructor.fit(Sweep)
-         → intensity Volume → Segmenter.segment(Volume) → label Volume
+         → intensity Volume → label Volume, by one of two routes:
+              volume route:  Segmenter.segment(Volume)
+              frames route:  SweepSegmenter.segment_sweep(the same Sweep, the run grid)
+                             = 2D FrameSegmenter per frame → compound probabilities with the poses
          → evaluate withheld frames and independent references → persist report/artifacts
 
 EducationalViewer: persisted intensity + optional labels/frames → interactive scene / exports
@@ -46,7 +49,9 @@ evaluation. It rejects real datasets; real evaluation references cannot be reuse
 | `recon/implicitvol.py`, `implicitvol_core.py`, `training/implicitvol_module.py`, `training/percase.py` | Adapted ImplicitVol implicit volume on known poses (optional delta pose refinement); shared per-case Lightning fit helper |
 | `recon/ultragauss.py`, `ultragauss_core.py`, `training/ultragauss_module.py` | UltraGauss from the paper: Gaussian set, chi-square plane bounds, pair rasteriser, shadow, density control with Adam-state surgery, wall-clock snapshots |
 | `seg/base.py`, `seg/threshold.py`, `seg/postprocess.py` | Shared label contract, binary threshold baseline, and the largest-component step every whole-organ segmenter is scored after |
+| `seg/frames.py`, `seg/fusion.py` | Frames route: per-frame 2D segmentation of an images-only sweep, probability compounding onto the run grid (cache channel `frame_foreground_probability`), threshold and largest component |
 | `training/`, `seg/dynunet.py` | Verified adapted Lightning/MONAI training, checkpoints and sliding-window inference |
+| `eval/segmentation.py` | The one label scorer every route, script and rescoring uses (reference lattice), label-error volumes, per-frame 2D Dice |
 | `eval/` | Metric definitions, withheld-frame protocol and strict JSON reports; `eval/support.py` is the common support (the compounding baseline's observed footprint) every method is scored on |
 | `pipeline.py` | Scientific orchestration and subject artifacts |
 | `cli/` | Hydra commands, selected subject splits and environment/config capture |

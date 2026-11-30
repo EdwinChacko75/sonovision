@@ -17,6 +17,11 @@ change because an entry exists. The device that rendered the volume is recorded 
 ``render_device`` extra and is deliberately not part of the key: renders of one checkpoint on
 different devices agree to floating-point precision, which is what those consumers need.
 
+A sweep whose images are not intensities (per-frame label probabilities fused by the frames route)
+declares ``metadata["channel"]``. The channel, and the frame segmenter that produced the images, join
+the key context and the entry moves to ``<method>.<channel>/``, so such an entry can never be served
+as an intensity reconstruction. Intensity sweeps carry no channel and keep their keys unchanged.
+
 Cached volumes are derived from the dataset they came from and carry its licence: TRUSTED-derived
 entries stay under ``data/`` and the team's private bucket, never in Git.
 """
@@ -97,6 +102,16 @@ def _file_stem(name: str) -> str:
     return _UNSAFE_NAME.sub("_", name).strip("._") or "entry"
 
 
+#: Sweep-metadata keys that identify a non-intensity image stack; recorded in the key only when present.
+CHANNEL_CONTEXT_KEYS = ("channel", "frame_segmenter_sha256")
+
+
+def sweep_channel(sweep: Sweep) -> str | None:
+    """The image channel a sweep declares, or ``None`` for ordinary intensity frames."""
+    channel = sweep.metadata.get("channel")
+    return None if channel in (None, "intensity") else str(channel)
+
+
 def _sidecar(path: Path) -> Path:
     return path.with_name(path.name + ".json")
 
@@ -106,17 +121,21 @@ def cache_key(reconstructor: Reconstructor, sweep: Sweep, grid: VolumeGrid | Non
     params = reconstructor.cache_params()
     if params is None:
         return None
+    context: dict[str, Any] = {
+        "dataset": sweep.metadata.get("dataset"),
+        "synthetic": bool(sweep.metadata.get("synthetic", False)),
+        "pose_source": sweep.pose_source,
+    }
+    if sweep_channel(sweep) is not None:
+        # Only non-intensity sweeps add these, so every existing intensity key stays valid.
+        context.update({name: sweep.metadata[name] for name in CHANNEL_CONTEXT_KEYS if sweep.metadata.get(name)})
     payload = {
         "schema": CACHE_SCHEMA_VERSION,
         "method": reconstructor.info.name,
         "revision": int(reconstructor.CACHE_REVISION),
         "params": params,
         "sweep_sha256": sweep_digest(sweep),
-        "sweep_context": {
-            "dataset": sweep.metadata.get("dataset"),
-            "synthetic": bool(sweep.metadata.get("synthetic", False)),
-            "pose_source": sweep.pose_source,
-        },
+        "sweep_context": context,
         "grid": None if grid is None else grid.to_dict(),
     }
     return CacheKey(hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest(), payload)
@@ -200,9 +219,11 @@ class ReconstructionCache:
         return {"dir": str(self.directory), "mode": self.mode, "schema_version": CACHE_SCHEMA_VERSION}
 
     def entry_path(self, reconstructor: Reconstructor, sweep: Sweep, key: CacheKey) -> Path:
-        return (
-            self.directory / _file_stem(reconstructor.info.name) / f"{_file_stem(sweep.subject_id)}__{key.key[:16]}.npz"
-        )
+        folder = _file_stem(reconstructor.info.name)
+        channel = sweep_channel(sweep)
+        if channel is not None:
+            folder = f"{folder}.{_file_stem(channel)}"
+        return self.directory / folder / f"{_file_stem(sweep.subject_id)}__{key.key[:16]}.npz"
 
     def load(
         self, reconstructor: Reconstructor, sweep: Sweep, grid: VolumeGrid | None, key: CacheKey

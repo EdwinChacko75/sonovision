@@ -14,7 +14,7 @@ import numpy as np
 from sonovision.data.datasets.base import SweepCase
 from sonovision.data.io import save_sweep, save_volume
 from sonovision.data.types import Sweep, Volume
-from sonovision.eval.metrics import coverage_metrics, dice, image_similarity, per_class_dice, surface_distances
+from sonovision.eval.metrics import coverage_metrics, image_similarity
 from sonovision.eval.protocols import (
     evaluate_withheld,
     fitting_subset_metrics,
@@ -25,6 +25,7 @@ from sonovision.eval.protocols import (
     split_withheld,
 )
 from sonovision.eval.report import aggregate_reports as aggregate_metrics
+from sonovision.eval.segmentation import frame_dice_metrics, reference_fraction_inside, score_labels
 from sonovision.eval.support import (
     INSIDE_FRACTION,
     SUPPORT_GRID_MM,
@@ -37,10 +38,10 @@ from sonovision.eval.support import (
     support_grid,
 )
 from sonovision.eval.types import MetricReport, MetricValue
-from sonovision.geometry.resample import resample_reference, resample_volume
+from sonovision.geometry.resample import resample_reference
 from sonovision.recon.base import ReconstructionResult, Reconstructor
 from sonovision.recon.cache import ReconstructionCache, reconstruct
-from sonovision.seg.base import SegmentationResult, Segmenter
+from sonovision.seg.base import SegmentationResult, Segmenter, SweepSegmenter
 from sonovision.seg.prompts import describe_prompts, prompts_from_options
 
 DISCLAIMER = "Educational research prototype only. Not clinically validated. Never for diagnosis or commercial use."
@@ -59,7 +60,7 @@ class PipelineResult:
 def run_case(
     case: SweepCase,
     reconstructor: Reconstructor,
-    segmenter: Segmenter | None,
+    segmenter: Segmenter | SweepSegmenter | None,
     output_dir: Path | str,
     *,
     withheld_fraction: float = 0.1,
@@ -81,6 +82,12 @@ def run_case(
     ``cache`` reuses a bit-identical earlier reconstruction of the same modelling sweep when the
     method is cacheable; the report then carries that fit's original ``fit_seconds`` and
     ``reconstruction_cache_hit = 1``.
+
+    ``segmenter`` picks the route. A :class:`Segmenter` labels the reconstructed volume (volume
+    route). A :class:`SweepSegmenter` segments the modelling sweep's frames, the same images-only
+    object the reconstructor saw, and fuses them onto the reconstruction grid (frames route); its
+    fused probability and label support are saved beside the labels, and withheld frames are
+    segmented afterwards for a direct 2D score, never fused.
     """
     options = dict(evaluation or {})
     reconstruction_options = options.get("reconstruction", {})
@@ -138,7 +145,20 @@ def run_case(
         if segmenter is not None and segmenter.requires_prompts
         else []
     )
-    segmentation = None if segmenter is None else segmenter.segment(reconstruction.volume, prompts or None)
+    route = None if segmenter is None else "frames" if isinstance(segmenter, SweepSegmenter) else "volume"
+    segmentation: SegmentationResult | None
+    label_sweep = model_sweep
+    if isinstance(segmenter, SweepSegmenter):
+        # Frames route: the modelling sweep (images and poses only, C3) onto the reconstruction grid,
+        # with the reconstruction's final poses when the method refined them, so labels and intensity
+        # stay registered.
+        if not np.array_equal(reconstruction.poses, model_sweep.poses):
+            label_sweep = model_sweep.with_poses(reconstruction.poses, reconstruction.pose_source)
+        segmentation = segmenter.segment_sweep(label_sweep, grid, cache=cache)
+    elif segmenter is not None:
+        segmentation = segmenter.segment(reconstruction.volume, prompts or None)
+    else:
+        segmentation = None
     report = MetricReport(
         case.subject_id,
         reconstruction.method.name,
@@ -149,6 +169,11 @@ def run_case(
             "reconstruction": reconstruction.summary(),
             "reconstruction_cache": None if cache_record is None else cache_record.to_dict(),
             "segmentation": None if segmentation is None else segmentation.summary(),
+            "segmentation_route": route,
+            "frame_segmentation": None if segmentation is None else segmentation.extras.get("frame_route"),
+            "frame_segmentation_poses": None
+            if route != "frames"
+            else ("reconstruction (refined)" if label_sweep is not model_sweep else "input"),
             "segmentation_prompts": None if not prompts else describe_prompts(prompt_options, prompts),
             "fitting_frame_ids": fitting.frame_ids,
             "withheld_frame_ids": [] if withheld is None else withheld.frame_ids,
@@ -166,6 +191,35 @@ def run_case(
         report.add(
             MetricValue("segmentation_inference_seconds", segmentation.inference_seconds, "s", category="runtime")
         )
+    if isinstance(segmenter, SweepSegmenter):
+        # Scoring only, after fusion: the frame segmenter on withheld images (masks stripped) against their masks.
+        # rigid_atol is a pose-validation tolerance, not reference data; without it admitted poses fail.
+        predicted_frames = None
+        if withheld is not None and withheld.masks is not None:
+            images_only = replace(
+                withheld,
+                masks=None,
+                labels=None,
+                metadata={k: withheld.metadata[k] for k in ("rigid_atol",) if k in withheld.metadata},
+            )
+            predicted_frames = segmenter.frame_masks(images_only)
+        if predicted_frames is not None and withheld is not None and withheld.masks is not None:
+            report.extend(frame_dice_metrics(predicted_frames, withheld.masks, "frame_segmentation/withheld"))
+        else:
+            # Same names for every subject: undefined, not missing.
+            no_masks = withheld is None or withheld.masks is None
+            reason = "no withheld frames with masks" if no_masks else "frame segmenter gives no per-frame masks"
+            report.extend(
+                [
+                    MetricValue.undefined(name, reason, category="segmentation_accuracy")
+                    for name in (
+                        "frame_segmentation/withheld_dice",
+                        "frame_segmentation/withheld_dice_pooled",
+                        "frame_segmentation/withheld_frames_scored",
+                        "frame_segmentation/withheld_frames_empty",
+                    )
+                ]
+            )
     observed = reconstruction.extras.get("coverage_mask")
     filled = reconstruction.extras.get("filled_mask")
     if observed is not None:
@@ -281,23 +335,18 @@ def run_case(
     if geometry_enabled and segmentation is not None and case.reference_label_volume is not None:
         reference_labels = case.reference_label_volume
         # Evaluate on the full reference lattice so missing reconstruction coverage is penalized.
-        predicted = resample_volume(segmentation.labels, reference_labels.grid)
-        report.add(dice(predicted.array > 0, reference_labels.array > 0, "whole_organ_dice"))
-        if segmentation_options.get("surface_distances", True):
-            report.extend(surface_distances(predicted.array > 0, reference_labels.array > 0, reference_labels.grid))
-        if not segmentation_options.get("per_class_dice", True):
-            pass
-        elif len(segmentation.class_names) == 1:
-            for label_id in reference_labels.labels or {}:
-                report.add(
-                    MetricValue.undefined(
-                        f"dice_class_{label_id}",
-                        "whole-organ binary method does not predict individual tissue classes",
-                        category="segmentation_accuracy",
-                    )
-                )
-        else:
-            report.extend(per_class_dice(predicted.array, reference_labels.array, reference_labels.labels or {}))
+        report.extend(
+            score_labels(
+                segmentation.labels,
+                reference_labels,
+                class_names=segmentation.class_names,
+                options=segmentation_options,
+            )
+        )
+        label_support = segmentation.extras.get("label_coverage_mask")
+        if label_support is not None:
+            support_volume = Volume(np.asarray(label_support, dtype=np.uint8), grid, "label")
+            report.add(reference_fraction_inside(support_volume, reference_labels))
         report.metadata["segmentation_evaluation_grid"] = reference_labels.grid.to_dict()
     elif geometry_enabled:
         report.add(
@@ -311,6 +360,11 @@ def run_case(
     save_volume(reconstruction.volume, destination / "reconstruction.nii.gz")
     if segmentation is not None:
         save_volume(segmentation.labels, destination / "segmentation.nii.gz")
+        # Fused / predicted foreground probability and label support, for threshold variants and figures.
+        for key in ("foreground_probability", "label_coverage_mask"):
+            array = segmentation.extras.get(key)
+            if array is not None:
+                save_volume(Volume(np.asarray(array, dtype=np.float32), grid), destination / f"{key}.nii.gz")
     save_sweep(model_sweep, destination / "fitting.npz")
     if withheld is not None and withheld_rendered is not None:
         save_sweep(withheld, destination / "withheld.npz")

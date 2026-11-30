@@ -397,7 +397,10 @@ class ViewerApp:
 
     def update_method(self) -> None:
         run, s = self.run, self.state
-        notices = [f"{run.label}: {run.method}" + (f" + {run.segmenter}" if run.segmenter else "")]
+        labels = "" if not run.segmenter else f" + {run.segmenter}"
+        if run.segmentation_route == "frames":
+            labels += " (frames route: 2D segmentation fused onto this grid)"
+        notices = [f"{run.label}: {run.method}{labels}"]
         if run.display_notice:
             notices.append(run.display_notice)
         s.notice = " · ".join(notices)
