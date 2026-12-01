@@ -101,8 +101,8 @@ restored = SegmentationModule.load_from_checkpoint("trained.ckpt", weights_only=
 
 The unit suite runs real CPU optimizer steps, finite train/validation metrics, checkpoint
 reload and bit-identical sliding-window predictions, plus rotated anisotropic grid preservation.
-A separately marked GPU smoke runs only with CUDA. Full-scale training, an authorized real-data supervision protocol, independent anatomical
-validation and official nnU-Net integration remain future work.
+A separately marked GPU smoke runs only with CUDA. Full-scale training, an authorized real-data supervision protocol and independent anatomical
+validation remain future work. Official nnU-Net v2 is integrated separately ([nnunet.md](nnunet.md)).
 
 ## Visual error monitoring
 

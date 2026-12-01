@@ -10,6 +10,7 @@ integrations. No published-method benchmark or clinical validation is claimed.
 | `CompoundingReconstructor` | `simplified_baseline` | Known-pose pixel-centre forward splatting; nearest, bounded inverse-distance or truncated Gaussian kernels; explicit original/filled support |
 | `ThresholdSegmenter` | `simplified_baseline` | Gaussian smoothing, Otsu/fixed threshold, optional hole filling and component filtering; one foreground label |
 | `DynUNetSegmenter` | `adapted_reimplementation` | MONAI three-level DynUNet, Lightning training on reconstructed synthetic subjects, checkpoints and sliding windows; not official nnU-Net |
+| `NnUNetSegmenter` | `faithful_integration` | Official nnU-Net v2 (`nnunetv2` 2.8.1) planning, preprocessing, training and inference; SonoVision writes the raw dataset and subject-grouped splits and loads the trained folder. Measured once on TRUSTED with a fixed split, see [nnunet.md](nnunet.md) |
 | `StudioReconstructor` | `adapted_reimplementation` | Pinned UltraNeRF-Studio encoder/MLP/render_method_3; per-case Lightning MSE optimization, fixed-seed native rendering and explicitly labelled compounded display volume. Original Ultra-NeRF parity is not claimed. |
 | `UltraGaussReconstructor` | `adapted_reimplementation` | UltraGauss (ICLR 2026) written from the paper, no official code: probe-plane-intersection Gaussian rendering (Eq 6-9), triangular precision (Eq 10-11), chi-square box rasterisation (Eq 13-14), Beer-Lambert shadow (Eq 15), paper init and learning rates, 3DGS-style density control; pure PyTorch pair rasteriser, fp32 only. |
 | `ImplicitVolReconstructor` | `adapted_reimplementation` | Pinned ImplicitVol SIREN field, positional encoding, SSIM-5 loss and learning-rate schedule; per-case Lightning optimisation on **known** poses with optional per-frame delta refinement; native plane rendering; volume = field sampled on the grid. Not the sensorless pipeline (no PlaneInVol). |
@@ -34,7 +35,8 @@ for whole-organ versus individual tissue evaluation and metric definitions.
 
 ## Required research methods: unimplemented
 
-Faithful original Ultra-NeRF and official 3D nnU-Net remain unimplemented. An adapted Studio
+Faithful original Ultra-NeRF remains unimplemented. Official 3D nnU-Net is integrated since
+2026-11-30 (see [nnunet.md](nnunet.md)). An adapted Studio
 variant is operational; it is not substituted for original Ultra-NeRF fidelity. ImplicitVol is
 now an **adapted reimplementation** on known poses (see below). UltraGauss is an **adapted
 reimplementation from the paper** (see below); because no official code exists, no claim of
@@ -50,7 +52,7 @@ must be checked again before integration.
 | ImplicitVol | Integrated 2026-11-26, see "ImplicitVol" below | Done for the known-pose setting: upstream field/encoding/loss/schedule pinned at `996f6ea`, physical geometry normalised from the fitting frames. The sensorless initialiser (PlaneInVol) is fetal-brain-specific and remains out of scope. |
 | Ultra-NeRF | Cached official clone `4271e03` used TensorFlow 1.15/Python 3.7; newer Studio renderer differed | Preserve tissue-parameter field and acoustic forward model; test attenuation/reflection/scatter and stochastic behavior; numerically compare a PyTorch adaptation |
 | MedSAM2 | Integrated 2026-11-26, see "MedSAM2" below | Done: pinned fork `332f30d`, official weights, key-slice box + bidirectional propagation, grid/box transforms tested; ultrasound kidney performance is being measured on TRUSTED |
-| Official 3D nnU-Net | Separate scratch environment had training experiments, without project integration | Use the official planning/preprocessing/training/inference workflow; validate dataset conversion, subject separation, checkpoints and physical outputs |
+| Official 3D nnU-Net | Integrated 2026-11-30, see [nnunet.md](nnunet.md) | Done: the official planning, preprocessing, training and inference workflow, with tested dataset conversion, subject-grouped splits, checkpoint records and physical outputs. Measured once on TRUSTED with a fixed split; the paper's 5-fold protocol has not been run |
 
 A MONAI DynUNet-style Lightning baseline in `training/` and `seg/dynunet.py` has executed actual
 CPU training, checkpoint reload and sliding-window inference. Synthetic supervision is explicit,

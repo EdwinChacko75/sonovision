@@ -132,6 +132,104 @@ standard nnU-Net. For 2D frames, `nnUNetTrainer_250epochs_lateralMirror`:
 - mirrors only the lateral (column) axis in training and at inference;
 - limits rotation to ±15°, because a 180° rotation would flip depth.
 
+## TRUSTED kidney result (fixed split, 2026-11-30)
+
+Status: measured once (one model, one seed) and audited on 2026-12-01. The audit found no error in
+the numbers and six limits on what they mean; both are below.
+
+What was run:
+
+- **Model.** `nnUNetPlannerResEncM`, `3d_fullres`, `nnUNetTrainer_250epochs`, fold 0 of
+  Dataset501_TrustedKidney3D: 84 training cases (the reconstruction and the source volume of each of
+  the 42 training kidneys) and 18 validation cases. Plan: patch 128×112×160, batch 2, 1 mm spacing.
+  Trained once, unseeded, in 9.8 hours on an AWS L4.
+- **Split.** The fixed 42/9/8 split of `outputs/trusted-dynunet-v1/splits.json`, grouped by patient.
+  The 8 test kidneys come from 6 patients. None of them has a lesion.
+- **Scoring.** Final checkpoint, threshold 0.5 (argmax), largest component, test-time mirroring on.
+  Each row was scored once, after validation.
+- **Comparison.** The DynUNet of `docs/results_trusted.md`, through the same pipeline: same split,
+  same 10 % withheld frames, same reconstruction settings, same threshold and largest-component step.
+  For the three neural rows both segmenters read the volume rendered from the same saved
+  reconstruction checkpoint.
+
+Whole-organ Dice on the 8 test kidneys, mean ± SD over kidneys (the spread over the 8 kidneys, not
+an uncertainty of the mean):
+
+| Volume | nnU-Net | DynUNet † | Difference [95 % interval] ‡ | nnU-Net MSSD / HD95 mm | DynUNet MSSD / HD95 mm |
+|---|---|---|---|---|---|
+| compounding | 0.920 ± 0.030 | 0.795 ± 0.065 | +0.124 [0.094, 0.153] | 1.4 / 4.3 | 4.6 / 23.7 |
+| ImplicitVol | 0.917 ± 0.032 | 0.735 ± 0.085 | +0.182 [0.152, 0.231] | 1.5 / 4.5 | 6.6 / 35.4 |
+| UltraGauss-100k, 1 h | 0.918 ± 0.030 | 0.772 ± 0.072 | +0.146 [0.114, 0.183] | 1.5 / 4.4 | 5.5 / 29.0 |
+| Ultra-NeRF | 0.879 ± 0.066 | 0.473 ± 0.159 | +0.407 [0.312, 0.503] | 2.2 / 7.0 | 9.4 / 35.0 |
+
+- † The DynUNet row is seed 0, the best of its three seeds on these kidneys (0.795, 0.743, 0.783 on
+  compounding; mean 0.774). Against seeds 1 and 2 the difference on compounding is +0.195 and
+  +0.145 per patient (+0.177 and +0.136 per kidney), 6 of 6 patients.
+- ‡ The difference is the mean over the 8 kidneys. Its interval is the project's paired bootstrap
+  with patients as clusters (`sonovision.eval.paired.paired_bootstrap` with `groups`; the paired
+  comparison is described in [evaluation.md](evaluation.md)): 10,000 resamples of the 6 patients,
+  seed 0, percentile interval.
+- Weighted by patient instead (the kidneys of one patient averaged first), the audit gives +0.133
+  [0.096, 0.170], +0.197 [0.146, 0.248], +0.157 [0.114, 0.199] and +0.406 [0.242, 0.571] in the
+  table's order: the 95 % t-interval on the 6 patient means.
+- The nnU-Net is higher for 6 of 6 patients (8 of 8 kidneys) in every row. The exact sign-flip test
+  on patients gives p = 0.031, the smallest value 6 patients allow.
+- Validation (9 kidneys, compounding, same scoring): 0.889 against 0.818.
+- A threshold tuned on the validation kidneys (0.20, at the edge of the grid, on a flat curve) gives
+  0.923 / 0.919 / 0.921 / 0.890 on test in the table's order. It is a secondary result; the table
+  uses 0.5.
+
+What the result supports:
+
+- On resliced TRUSTED sweeps with this split, the nnU-Net pipeline segments the 8 test kidneys
+  clearly better than the DynUNet pipeline, for every patient and in every reconstruction.
+- **About 0.90 is the figure to expect on unseen TRUSTED kidneys**, not 0.92. Over all 17 held-out
+  kidneys (validation and test) the audit measures 0.907 [0.875, 0.939] per patient (12 patients,
+  95 % t-interval; 0.904 as the mean over the 17 kidneys). Kidneys with lesions score lower: the two
+  in validation reach 0.73 and 0.81, and the test set has none.
+
+Limits:
+
+1. **Sweep placement comes from the expert mask.** The sweeps are resliced around the mask's
+   bounding box, so the whole kidney always lies inside the swept volume. The result does not depend
+   on the kidney being centred: with the box shifted, loosened, or centred from the scan volume
+   instead of the mask, the audit measures 0.902, 0.909 and 0.897. The position alone carries
+   information: a predictor that ignores the image and pastes the mean training mask at that anchor
+   scores 0.58. The result does depend on the kidney being complete: where a kidney is cut off, that
+   kidney loses 3 to 10 points.
+2. **Resliced sweeps, not freehand ultrasound.** Every frame is cut from the volume the experts
+   labelled, with exact poses. With simulated hand trajectories and tracking error the audit
+   measures 0.904 (that is still resliced texture). No number here was measured on real freehand
+   data, and none should be assumed to carry over.
+3. **Ground truth.** Training, scoring and placement all use the STAPLE consensus of the two
+   annotators. Against annotator 1 and annotator 2 alone the test Dice is 0.910 and 0.914; the two
+   annotators agree with each other at 0.947.
+4. **Two training recipes, not two architectures.** Besides the network (six-stage ResEnc with 32
+   to 320 features against three levels with 32 to 128), the nnU-Net had twice the training cases
+   (it also trained on the source volumes), a larger patch (128×112×160 against 64³), about six
+   times the training steps, nnU-Net's full augmentation against flips, test-time mirroring, and a
+   larger GPU. The table cannot say which of these matters.
+5. **Small sample, one seed.** 6 patients, and no seed variance for the nnU-Net. The test kidneys
+   were also looked at during the DynUNet false-positive diagnosis of 2026-11-29, which led to the
+   largest-component step and to this retraining, so the test set is not untouched.
+6. **Not comparable with the TRUSTED paper.** The paper reports 0.807 for nnU-Net on the source
+   volumes, from 5-fold cross-validation over all 59 kidneys with its own pipeline; this is one fixed
+   split. The gap is not explained. Input resolution at inference is not the reason: on the true
+   volumes of the test kidneys the model scores 0.913, and 0.914 when they are squashed to 128³ and
+   back. Training at 128³, as the paper does, was not tested. The absence of lesion kidneys in test
+   explains 1 to 2 points, not 11. The paper's 5-fold
+   protocol (`nnunet.protocol=trusted_cv`) has not been run, so this result must not be described as
+   better than the paper's.
+
+A controlled ablation of limit 4's training-data difference (reconstructions only against
+reconstructions plus source volumes, same seed and initial weights) is running as of 2026-12-01. It
+has no result yet.
+
+Records: runs `outputs/trusted-nnunet3d-v1-val`, `outputs/trusted-nnunet3d-v1-test-lcc` and
+`outputs/postseg-<method>-nnunet3d-lcc`; model `outputs/nnunet/Dataset501_TrustedKidney3D`; audit
+`outputs/audit-nnunet-report/report.md`. `outputs/` is not in Git; the runs and the model are in
+the private bucket.
+
 ## AWS
 
 Train on the L4 instance (see `docs/compute.md`).

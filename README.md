@@ -24,7 +24,7 @@ medical imaging libraries and PyVista/VTK.
 | --- | --- |
 | **Implemented and software-verified** | Known-pose compounding; adapted UltraNeRF-Studio neural-field training/inference; coverage; generated phantoms and pinned simulated liver adapter; physical I/O; threshold segmentation; metrics; Lightning DynUNet training; viewer, error galleries and exports. |
 | **Implemented, scientifically unvalidated** | Reconstruction/segmentation accuracy and viewer anatomy. Execution is tested on generated phantoms and one external simulated liver case; useful learned segmentation and real anatomical validity have not been established. |
-| **Unimplemented research methods** | Faithful original Ultra-NeRF and official 3D nnU-Net. The Studio (Ultra-NeRF) and ImplicitVol adaptations, UltraGauss written from its paper, and the faithful MedSAM2 integration are separate supported methods. |
+| **Unimplemented research methods** | Faithful original Ultra-NeRF. The Studio (Ultra-NeRF) and ImplicitVol adaptations, UltraGauss written from its paper, the faithful MedSAM2 integration and the official nnU-Net v2 integration ([docs/nnunet.md](docs/nnunet.md)) are separate supported methods. |
 | **Blocked real-data integrations** | Source-specific adapters need permitted, complete data and verified poses, spacing/calibration, subject identities and reference registration. Real-data training additionally needs a separate authorized supervision protocol. |
 
 Compounding is a conventional fixed-kernel splatting baseline: choosing Gaussian weights does
