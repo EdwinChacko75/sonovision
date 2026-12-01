@@ -1,0 +1,90 @@
+# V&V audit of the TRUSTED results
+
+Arshan Ghanbari, 29–30 Nov 2026, with Claude Code. The group asked for an audit of the repo's metrics,
+protocols and results. It checks two things: that each reported number is computed the way the docs say
+(verification), and that the numbers measure what the proposal's objectives O1–O4 need (validation). It
+does not judge why the methods work; that is the methodology write-up.
+
+- **First pass (29 Nov, `audit/`):** code and docs read against `e4eeaa7`; every TRUSTED number in
+  `docs/results_trusted.md` recomputed from the run records in the bucket; the metric code re-implemented
+  independently (k-d tree distances, array-shift surfaces, SimpleITK) on 32 segmentations and 600 frames.
+  Findings F-01 to F-11. The team fixed them in PR #22.
+- **Second pass (30 Nov, `audit-v2/`):** the PR #22 fixes checked against the regenerated records (369
+  checks, all reproduce), then the code and runs added since: `score_labels`, the frames route, nnU-Net 3D
+  and 2D, the freehand variant and the paired bootstrap. Findings F-12 to F-16.
+
+## Findings (status on 30 Nov)
+
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| F-01 | Major | Under the team's own ranking rule (Dice and MSSD after segmentation), compounding is as good as or better than the neural reconstructors | Resolved (wording adopted) |
+| F-02 | Major | DynUNet had no largest-component step while MedSAM2 and threshold did | Resolved (`seg/postprocess.py`, `*-lcc` reruns) |
+| F-03 | Major | Withheld PSNR scored whole frames, and the 3D reference score included voxels no frame observed | Partly: the common-support scores exist, but the default columns still show the whole-grid `reference/ssim` |
+| F-04 | Major | Five decisions were taken after seeing test-kidney results | Partly: `results_trusted.md:67` still headlines DynUNet seed 0 |
+| F-05 | Minor | The expert mask's bounding box places every input sweep | Resolved (documented) |
+| F-06 | Minor | "5 patients" in the test split should be 6 | Resolved |
+| F-07 | Minor | Tables used the population std | Resolved (`ddof=1`) |
+| F-08 | Minor | Eight slips across the docs | Partly: `research_methods.md:3` still says "Updated November 17" |
+| F-09 | Minor | Figures predated three fixes | Resolved |
+| F-10 | Minor | Most runs ran from a dirty tree and saved no diff | Resolved going forward (`git_diff.patch`) |
+| F-11 | Major | The cross-sweep score mixed interpolation with guessing beyond every fitted frame | Resolved (`withheld_inside_*` / `withheld_beyond_*`) |
+| F-12 | Major (branch) | `eval/paired.py`'s rule "better if the 95 % bootstrap interval excludes zero" fires about 11 % of the time on noise with 6 patients | Open |
+| F-13 | Minor (branch) | Both nnU-Net routes are labelled `FAITHFUL` (1 fold × 250 epochs; the 2D route is "not official in two respects") | Open |
+| F-14 | Minor (branch) | The nnU-Net version in every training record is null | Fixed on `feat/nnunet-3d` (`351afef`) |
+| F-15 | Major for pose-refinement claims | With the freehand variant's drifting tracking error, withheld frames share the error with their fitting neighbours; compounding beats the true volume (31.6 vs 30.1 dB) | Open |
+| F-16 | Minor (branch) | `paired_bootstrap`'s `first_better_subjects` counts "first higher" whatever the metric's direction (wrong for MSSD, HD95 and error volumes) | Open |
+
+Also open from the first pass: O2's outline Dice (`withheld_dice`) and the annotator band are in no headline
+table. Details, evidence and suggested fixes for each finding are in the two `FINDINGS.md` files.
+
+## Results the audit reproduced
+
+- nnU-Net 3D on the 8 test kidneys: Dice 0.920, MSSD 1.45 mm, HD95 4.3 mm, against DynUNet 0.795 / 4.58 /
+  23.7; better for all 6 patients on all three (exact sign-flip p = 0.031, the floor with 6 patients).
+- Frames route, **validation only** (9 kidneys, 6 patients; no test run yet): ResNet34-UNet 0.836 and
+  nnU-Net 2D 0.822 tie the volume route's DynUNet (0.818) and trail nnU-Net 3D (0.889) for all 6 patients.
+- The two annotators agree at Dice 0.947 / HD95 2.9 mm on the test kidneys and 0.930 / 4.9 mm on the
+  validation kidneys. Quote this band beside every Dice.
+
+## Requests for the team
+
+1. F-12: claim "better" only where the exact patient-level sign-flip test supports it (with 6 test patients,
+   all 6 must agree), and report k of 6 patients.
+2. F-16: pass the metric's direction to `paired_bootstrap`, or rename the field `first_higher_subjects`.
+3. F-13: label the nnU-Net routes "official code, reduced schedule" (`ADAPTED`).
+4. F-15: judge pose refinement on `trusted_freehand` by the 3D scores, not by withheld frames.
+5. Upload `outputs/trusted-dynunet-v1-val` (the frame-route comparison's volume-route reference row; it is
+   not in the bucket), and the scripts behind `frame-route-comparison/val_gate.json`, the combined
+   `selection.json` and `val_field_of_view.json`.
+6. Provenance: `scripts/tune_foreground_threshold.py` records `git rev-parse HEAD` of the folder it runs in
+   (the frames-route `threshold.json` files say `65cb4c8`, which lacks the script); the nnU-Net 2D export
+   ran dirty with no diff; `rescored.json` records no commit.
+7. Carried over: `DEFAULT_METRICS` (common-support SSIM, `withheld_dice`), the `--split` drive-colon bug
+   on Windows (`cli/results.py`: use `rpartition`), `results_trusted.md:67`, the "Updated November 17"
+   header, and the threshold grid's lower edge (nnU-Net's tuned 0.2 is its lowest value).
+
+## Layout
+
+| Folder | Contents |
+|---|---|
+| `audit/` | First pass: `PLAN.md`, `FINDINGS.md` (F-01 to F-11, Phases A–C), `scripts/`, `out/` (JSON, CSV and logs) |
+| `audit-v2/` | Second pass: `STATUS.md` (follow-through on PR #22), `PLAN.md`, `FINDINGS.md` (F-12 onwards), `scripts/`, `out/` |
+
+The files are copied unchanged from Arshan's workspace, so the paths inside them (`E:/MIE429-data/...`,
+"from `MIE429/`") are that machine's, and the docs cite commits and bucket listings as of 30 Nov.
+
+**Not included, on purpose:** figures, any image of patient data, derived masks or meshes, and the run
+records themselves. The TRUSTED data use agreement forbids redistribution; images may appear only in
+presentations and publications, with the citation (Ndzimbong et al., *Sci Data* 12:615, 2025).
+
+## Rerunning
+
+- Every script takes its paths as arguments; each docstring has its command line, and both `FINDINGS.md`
+  files end with a "Rerun" section. The inputs are run records pulled from the bucket (download commands in
+  `audit-v2/STATUS.md`, "Rerun") and TRUSTED masks read from the archive with `audit/scripts/zip_s3_members.py`.
+- Run Python with `-I` (and `-B`) because the scripts read downloaded data. The second-pass scripts take a
+  `git archive` copy of the commit under test as their source tree; first-pass scripts fall back to the
+  installed `sonovision` package.
+- Repo runs push their records to the team bucket by default. Run repo code only through
+  `audit-v2/scripts/a24_launch.py`, which checks the copy against the commit and refuses unless
+  `sync.after_run=null` and `cache.reconstructions=off` are passed.
