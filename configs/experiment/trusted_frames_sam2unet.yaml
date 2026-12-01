@@ -1,0 +1,35 @@
+# @package _global_
+# SAM 2.1 Hiera-Tiny encoder with a U-Net decoder (prompt-free) as the frame model on TRUSTED. Same data,
+# split, augmentation and checkpoint cadence as trusted_frames_resnet34unet. At 512 px it needs about
+# 16 GB of GPU memory (an L4 with bf16); seg.frame_segmenter.model.input_size=320 is the smaller setting.
+#   sonovision-train-frames +experiment=trusted_frames_sam2unet seed=0 \
+#     hydra.run.dir=outputs/trusted-frames-sam2unet
+defaults:
+  - override /data: trusted
+  - override /seg: frames_sam2unet
+  - override /trainer: gpu
+experiment_name: trusted_frames_sam2unet
+device: cuda
+training:
+  batch_size: 16
+  num_workers: 4
+  splits_file: outputs/trusted-dynunet-v1/splits.json   # same train/val/test kidneys as the 3D DynUNet
+  aug:                             # matched to nnU-Net's intensity family; depth is never flipped
+    lateral_flip: 0.5
+    gain: [0.75, 1.33]
+    gamma: [0.7, 1.5]
+    tgc_ramp: 0.2
+    blur_sigma_px: 1.0
+    blur_probability: 0.2
+    speckle_sigma: 0.05
+    speckle_probability: 0.3
+    rotation_deg: 15.0
+    scale: [0.9, 1.1]
+    translation_px: 8.0
+  checkpoint_every_epoch_until: 30
+  checkpoint_every_n_epochs: 5
+  frames_cache_dir: ${paths.cache_dir}/frames   # under data/ (TRUSTED DUA); reused by later seeds and models
+trainer:
+  max_epochs: 25
+  max_steps: -1
+  precision: bf16-mixed

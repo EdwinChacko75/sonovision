@@ -1,0 +1,72 @@
+"""Paired comparison of two runs over the same subjects, with a bootstrap confidence interval.
+
+With a handful of test subjects the mean of a metric says little on its own. Two runs scored on the
+same subjects are compared by the per-subject difference; :func:`paired_bootstrap` resamples the
+subjects with replacement and reports the percentile interval of the mean difference. A claim that
+one run is better holds only when that interval excludes zero.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+import numpy as np
+
+
+def paired_bootstrap(
+    a: Mapping[str, float | None],
+    b: Mapping[str, float | None],
+    *,
+    resamples: int = 10_000,
+    seed: int = 0,
+    level: float = 0.95,
+) -> dict[str, Any]:
+    """Mean per-subject difference ``a - b`` and its percentile bootstrap interval over subjects.
+
+    ``a`` and ``b`` map each subject to its score. They must hold exactly the same subjects, each with a
+    defined, finite score: a missing or undefined score is an error, never dropped silently, because
+    dropping it would compare different subject sets.
+    """
+    if set(a) != set(b):
+        only_a, only_b = sorted(set(a) - set(b)), sorted(set(b) - set(a))
+        raise ValueError(f"the runs score different subjects: only in the first {only_a}, only in the second {only_b}")
+    if len(a) < 2:
+        raise ValueError("a paired bootstrap needs at least two subjects")
+    if not isinstance(resamples, int) or isinstance(resamples, bool) or resamples < 1:
+        raise ValueError("resamples must be a positive integer")
+    if not 0.0 < level < 1.0:
+        raise ValueError("level must be in (0, 1)")
+    subjects = sorted(a)
+    undefined = [s for s in subjects if a[s] is None or b[s] is None]
+    if undefined:
+        raise ValueError(f"undefined scores for subjects {undefined}")
+    first = np.array([float(a[s]) for s in subjects])  # type: ignore[arg-type]
+    second = np.array([float(b[s]) for s in subjects])  # type: ignore[arg-type]
+    if not (np.all(np.isfinite(first)) and np.all(np.isfinite(second))):
+        raise ValueError("scores must be finite")
+    differences = first - second
+    rng = np.random.default_rng(seed)
+    picks = rng.integers(0, len(subjects), size=(resamples, len(subjects)))
+    means = differences[picks].mean(axis=1)
+    low, high = np.quantile(means, [(1.0 - level) / 2.0, 1.0 - (1.0 - level) / 2.0])
+    return {
+        "n": len(subjects),
+        "subjects": subjects,
+        "mean_first": float(first.mean()),
+        "mean_second": float(second.mean()),
+        "mean_difference": float(differences.mean()),
+        "ci_low": float(low),
+        "ci_high": float(high),
+        "level": level,
+        "excludes_zero": bool(low > 0.0 or high < 0.0),
+        "first_better_subjects": int(np.count_nonzero(differences > 0)),
+        "differences": {s: float(d) for s, d in zip(subjects, differences, strict=True)},
+        "resamples": resamples,
+        "seed": seed,
+    }
+
+
+def format_difference(result: Mapping[str, Any], digits: int = 3) -> str:
+    """``+0.012 [-0.020, +0.041]``: the mean difference and its interval, for a table cell."""
+    return f"{result['mean_difference']:+.{digits}f} [{result['ci_low']:+.{digits}f}, {result['ci_high']:+.{digits}f}]"

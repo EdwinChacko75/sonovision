@@ -233,17 +233,40 @@ def test_evaluate_runs_the_frames_route_from_hydra(tmp_path):
     assert Path(fusion["path"]).parent.name == "compounding.frame_foreground_probability"
 
 
-def test_train_frames_then_evaluate_the_frames_route_with_that_checkpoint(tmp_path):
+FRAMES_2P5D_AUGMENTED = (
+    "seg.frame_segmenter.model.in_channels=3",
+    "training.aug.gain=[0.75,1.33]",
+    "training.aug.gamma=[0.7,1.5]",
+    "training.aug.tgc_ramp=0.2",
+    "training.aug.blur_sigma_px=1.0",
+    "training.aug.blur_probability=0.2",
+    "training.aug.speckle_sigma=0.05",
+    "training.aug.speckle_probability=0.3",
+    "training.aug.rotation_deg=15",
+    "training.aug.scale=[0.9,1.1]",
+    "training.aug.translation_px=8",
+    "training.checkpoint_every_epoch_until=1",
+)
+
+
+@pytest.mark.parametrize(
+    "extra", [("training.checkpoint_every_n_epochs=1",), FRAMES_2P5D_AUGMENTED], ids=["parity", "2.5d"]
+)
+def test_train_frames_then_evaluate_the_frames_route_with_that_checkpoint(tmp_path, extra):
     train = tmp_path / "train"
     cli(
         "train_frames",
         "+experiment=synthetic_frames_smoke",
         f"hydra.run.dir={train}",
         f"paths.cache_dir={tmp_path}/cache",
-        "training.checkpoint_every_n_epochs=1",
+        *extra,
     )
     checkpoint = train / "last.ckpt"
     assert checkpoint.is_file()
+    # Every epoch's metrics are recorded with the checkpoint kept for it (selection by validation kidneys).
+    curve = json.loads((train / "training_curve.json").read_text())["epochs"]
+    assert [entry["epoch"] for entry in curve] == [0] and curve[0]["checkpoint"] == "epoch000.ckpt"
+    assert "val/loss" in curve[0] and (train / "checkpoints" / "epoch000.ckpt").is_file()
     manifest = json.loads((train / "training_data.json").read_text())
     splits = json.loads((train / "splits.json").read_text())["splits"]
     assert set(manifest["subjects"]) == set(splits["train"]) | set(splits["val"])
@@ -256,7 +279,8 @@ def test_train_frames_then_evaluate_the_frames_route_with_that_checkpoint(tmp_pa
         "evaluate",
         "+experiment=synthetic_smoke",
         "seg=frames_dynunet_tiny",
-        f"seg.frame_segmenter.checkpoint_path={checkpoint}",
+        f"seg.frame_segmenter.checkpoint_path={train}/checkpoints/epoch000.ckpt",
+        *[option for option in extra if option.startswith("seg.")],
         "diagnostics.enabled=false",
         f"hydra.run.dir={run}",
         f"paths.cache_dir={tmp_path}/cache",

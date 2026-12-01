@@ -132,6 +132,7 @@ def test_label_errors_measure_millilitres_leaks_and_components():
     assert values["false_negative_volume_ml"] == pytest.approx(60 * 8e-3)
     assert values["false_positive_volume_ml"] == pytest.approx(37 * 8e-3)
     assert values["false_positive_beyond_10mm_fraction"] == pytest.approx(1 / 37)
+    assert values["false_positive_within_3mm_fraction"] == pytest.approx(36 / 37)  # the loose boundary
     assert values["predicted_components"] == 2
 
 
@@ -141,6 +142,7 @@ def test_label_errors_declare_undefined_leak_share():
     ref[1:3, 1:3, 1:3] = True
     exact = {m.name: m for m in label_error_metrics(ref, ref, grid)}
     assert not exact["false_positive_beyond_10mm_fraction"].defined
+    assert not exact["false_positive_within_3mm_fraction"].defined
     assert exact["false_positive_volume_ml"].value == 0
     no_reference = {m.name: m for m in label_error_metrics(ref, np.zeros_like(ref), grid)}
     assert not no_reference["false_positive_beyond_10mm_fraction"].defined

@@ -112,7 +112,18 @@ class FrameRouteSegmenter(SweepSegmenter):
             notes=f"Frame segmenter: {frame_info.reference}. Fusion: locked compounding baseline on the run grid.",
         )
 
-    def frame_masks(self, sweep: Sweep) -> np.ndarray:
+    @property
+    def training_subjects(self) -> frozenset[str] | None:
+        """Subjects the frame model trained on, when it knows them; the evaluation command refuses to
+        score them (``cli.common.run``)."""
+        subjects = getattr(self.frame_segmenter, "training_subjects", None)
+        return None if subjects is None else frozenset(str(s) for s in subjects)
+
+    def frame_masks(self, sweep: Sweep) -> np.ndarray | None:
+        # Withheld frames are not neighbours of each other, so a model that reads a frame's neighbours
+        # (2.5D) would be scored on input it never sees: its direct 2D score is reported as undefined.
+        if not self.frame_segmenter.per_frame:
+            return None
         return self.frame_segmenter.predict_frames(sweep) > self.hard_threshold
 
     def settings(self) -> dict[str, Any]:

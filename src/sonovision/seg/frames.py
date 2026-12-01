@@ -25,6 +25,9 @@ class FrameSegmenter(ABC):
     """Foreground probability ``[N, H, W]`` in ``[0, 1]`` for each frame of a sweep."""
 
     info: MethodInfo
+    #: Whether a frame's probabilities depend on that frame alone. A model that also reads the frame's
+    #: neighbours in the sweep (2.5D) sets this to ``False``; it cannot be scored on isolated frames.
+    per_frame: bool = True
 
     @property
     @abstractmethod
@@ -38,7 +41,7 @@ class FrameSegmenter(ABC):
     def predict_frames(self, sweep: Sweep) -> np.ndarray:
         """Validated per-frame foreground probabilities for an images-only sweep."""
         require_images_only(sweep, f"{self.info.name}.predict_frames")
-        probabilities = np.asarray(self._predict(sweep.images, sweep.spacing_rc))
+        probabilities = np.asarray(self._predict_sweep(sweep))
         if probabilities.shape != sweep.images.shape:
             raise RuntimeError(
                 f"{self.info.name} returned probabilities of shape {probabilities.shape} "
@@ -47,6 +50,11 @@ class FrameSegmenter(ABC):
         if not np.all(np.isfinite(probabilities)) or probabilities.min() < 0 or probabilities.max() > 1:
             raise RuntimeError(f"{self.info.name} returned probabilities outside [0, 1] or non-finite values")
         return probabilities.astype(np.float32, copy=False)
+
+    def _predict_sweep(self, sweep: Sweep) -> np.ndarray:
+        """Inference on an images-only sweep. Models that need more than single frames override this
+        (2.5D input stacks neighbours by ``sweep.sweep_ids``); the default segments frame by frame."""
+        return self._predict(sweep.images, sweep.spacing_rc)
 
     @abstractmethod
     def _predict(self, images: np.ndarray, spacing_rc: tuple[float, float]) -> np.ndarray:

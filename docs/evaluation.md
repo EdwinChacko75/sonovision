@@ -247,7 +247,8 @@ reference [6] (Heyer et al.) motivates it.
 - **Scoring is shared.** `eval/segmentation.score_labels` scores both routes on the full reference
   lattice. It adds `false_positive_volume_ml`, `false_negative_volume_ml`, `predicted_volume_ml`,
   `reference_volume_ml`, `false_positive_beyond_10mm_fraction` (false positives more than 10 mm from
-  the reference organ: leaks, not loose boundaries) and `predicted_components`. The frames route also
+  the reference organ: leaks), `false_positive_within_3mm_fraction` (a loose boundary) and
+  `predicted_components`. The frames route also
   reports `label_support_reference_fraction` (reference organ inside the fused label support) and
   `frame_segmentation/withheld_dice*`. That last score is the frame model applied to the withheld
   images after fusion, scored against their masks, and never fused.
@@ -257,8 +258,9 @@ reference [6] (Heyer et al.) motivates it.
 - **Tools.** All four score through `score_labels`. The variant and rescoring scripts (and
   `scripts/rescore_common_support.py`) merge into `<subject>/rescored.json`: they keep each other's
   metrics and never replace a metric the run recorded.
-  - `scripts/tune_foreground_threshold.py <val run>` writes `<run>/threshold.json` (grid 0.20–0.80 in
-    steps of 0.05, ties to the value nearest 0.5). The run's split must equal the split the model was
+  - `scripts/tune_foreground_threshold.py <val run>` writes `<run>/threshold.json` (default grid
+    0.20–0.80 in steps of 0.05, `--grid 0.05:0.80:0.05` for a wider one; ties go to the value nearest
+    0.5). The run's split must equal the split the model was
     trained on (the `splits.json` beside its checkpoint, or `--model-splits`), and every subject must be
     in that split's validation list.
   - `scripts/score_threshold_variants.py <runs> --tau-from <threshold.json>` adds `tuned/*` and
@@ -266,7 +268,19 @@ reference [6] (Heyer et al.) motivates it.
     frames-route run reproduces its own labels. `--check-identical` checks the frames-route labels
     are bit-identical across runs per subject.
   - `scripts/rescore_label_errors.py <runs>` adds the label-error metrics to older runs, after
-    checking that the recomputed `whole_organ_dice` equals the recorded one.
+    checking that the recomputed `whole_organ_dice` equals the recorded one. Two options say where a
+    route's false positives sit. `--shared-fp-with <run>` adds `false_positive_shared_fraction`: the
+    share of a subject's false-positive voxels that the other run (for example the 3D DynUNet run)
+    labels falsely too. `--empty-frames` adds the false positives on fitting frames whose expert mask
+    is empty, the frames past the kidney's poles (`empty_frame_false_positive_pixel_fraction`,
+    `empty_frames_with_false_positives_fraction`, `empty_fitting_frames`); it reloads the frames, about
+    a minute per TRUSTED kidney.
+  - `scripts/select_frame_checkpoint.py --tie-band B NAME=<val run> ...` chooses a frame model's
+    checkpoint from its validation runs (`docs/training.md`, "Choosing a checkpoint and a model").
+  - `scripts/paired_bootstrap.py <run> <run> --metric <name>` gives the per-subject difference of two
+    runs with a seeded bootstrap 95% interval over subjects (10,000 resamples). The runs must score
+    the same subjects. With 8 test kidneys the mean alone says little: a claim that one run is better
+    needs an interval that excludes zero.
   - `scripts/frame_route_ceiling.py <run> --out <dir>` computes the evaluation-only ceiling, expert
     frame masks fused on the run's grid, and writes `<dir>/ceiling.json` (not `rescored.json`; it is
     never a method row).

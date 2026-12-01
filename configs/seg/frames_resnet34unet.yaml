@@ -1,0 +1,54 @@
+# Frames route with a U-Net on an ImageNet ResNet-34 encoder (segmentation-models-pytorch; optional extra
+# frames-pretrained). Frames stay on their native lattice and are replicated to three channels.
+# The encoder weights are a local file under paths.weights_dir, never downloaded at run time.
+# Train:    sonovision-train-frames +experiment=trusted_frames_resnet34unet
+# Evaluate: sonovision-evaluate data=trusted recon=compounding seg=frames_resnet34unet \
+#             seg.frame_segmenter.checkpoint_path=outputs/trusted-frames-resnet34unet/checkpoints/epochNNN.ckpt
+_target_: sonovision.seg.fusion.FrameRouteSegmenter
+frame_segmenter:
+  _target_: sonovision.seg.frame_model.FrameModelSegmenter
+  checkpoint_path: null       # required for evaluation
+  device: ${device}
+  batch_size: 64
+  model:                      # training hyperparameters; at inference they must match the checkpoint
+    backbone: smp_unet
+    encoder: resnet34
+    in_channels: 1            # 1: the frame | 3: the frame and its two sweep neighbours (2.5D)
+    input_policy: native      # zero-pad to the stride multiple (160 x 128 needs none), crop back
+    num_classes: 2
+    loss: dice_ce
+    batch_dice: true
+    normalisation: imagenet
+    optimizer: adamw
+    learning_rate: 0.001            # decoder
+    encoder_learning_rate: 0.0001
+    weight_decay: 0.0001
+    schedule: cosine
+    dice_weight: 1.0
+    ce_weight: 1.0
+    class_names:
+      1: whole_organ
+    pretrained_weights:
+      name: resnet34.IMAGENET1K_V1
+      file: resnet34-b627a593.pth
+      source_url: https://download.pytorch.org/models/resnet34-b627a593.pth
+      licence: BSD-3-Clause (torchvision); weights trained on ImageNet-1k
+      research_only: false
+      sha256: b627a593bcbe140c234610266fe4f8ae95ea42fc881d091c9b6052e6b1d0590f
+# The locked compounding baseline (configs/recon/compounding.yaml); the grid always comes from the run.
+fusion:
+  _target_: sonovision.recon.compounding.CompoundingReconstructor
+  grid_spacing_xyz: [1.0, 1.0, 1.0]
+  grid_margin_mm: 2.0
+  method: distance_weighted
+  kernel_radius_mm: 1.5
+  hole_fill_radius_vox: 2
+  hole_fill_passes: 1
+  gaussian_sigma_mm: null
+  distance_epsilon_mm: 0.001
+fusion_input: probability     # probability | hard (per-frame masks at hard_threshold, an ablation)
+threshold: 0.5                # on the fused probability; a validation-tuned value is passed explicitly
+hard_threshold: 0.5
+keep_largest_component: true
+class_names:
+  1: whole_organ

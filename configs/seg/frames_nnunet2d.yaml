@@ -1,0 +1,33 @@
+# Frames route with an official nnU-Net v2 `2d` model trained on exported frames (docs/nnunet.md):
+#   sonovision-nnunet-export-frames data=trusted nnunet=frames2d nnunet.splits_file=<splits.json>
+#   sonovision-nnunet prepare --dataset 511 --configurations 2d
+#   sonovision-nnunet train --dataset 511 --configuration 2d --trainer nnUNetTrainer_250epochs_lateralMirror
+# Inference runs nnU-Net's predictor on the mask-free fitting frames, one case per frame as trained, with
+# test-time mirroring along the lateral axis only (set by the trainer, stored in the checkpoint).
+_target_: sonovision.seg.fusion.FrameRouteSegmenter
+frame_segmenter:
+  _target_: sonovision.seg.frame_nnunet.NnUNetFrameSegmenter
+  # e.g. ${nnunet.results}/Dataset511_TrustedKidneyFrames2D/nnUNetTrainer_250epochs_lateralMirror__nnUNetResEncUNetMPlans__2d
+  model_dir: null
+  folds: [0]
+  checkpoint: checkpoint_final.pth   # or checkpoint_best.pth (nnU-Net's best EMA pseudo-Dice)
+  device: ${device}
+  mirror: true
+  tile_step_size: 0.5
+# The locked compounding baseline (configs/recon/compounding.yaml); the grid always comes from the run.
+fusion:
+  _target_: sonovision.recon.compounding.CompoundingReconstructor
+  grid_spacing_xyz: [1.0, 1.0, 1.0]
+  grid_margin_mm: 2.0
+  method: distance_weighted
+  kernel_radius_mm: 1.5
+  hole_fill_radius_vox: 2
+  hole_fill_passes: 1
+  gaussian_sigma_mm: null
+  distance_epsilon_mm: 0.001
+fusion_input: probability     # probability | hard (per-frame masks at hard_threshold, an ablation)
+threshold: 0.5                # on the fused probability; a validation-tuned value is passed explicitly
+hard_threshold: 0.5
+keep_largest_component: true
+class_names:
+  1: whole_organ

@@ -84,6 +84,8 @@ def surface_distances(prediction: np.ndarray, reference: np.ndarray, grid: Volum
 
 #: Distance from the reference foreground beyond which a false positive is a leak, not a boundary error.
 LEAK_DISTANCE_MM = 10.0
+#: False positives no farther than this from the reference are a loose boundary, not a leak.
+BOUNDARY_DISTANCE_MM = 3.0
 
 
 def label_error_metrics(prediction: np.ndarray, reference: np.ndarray, grid: VolumeGrid) -> list[MetricValue]:
@@ -91,8 +93,10 @@ def label_error_metrics(prediction: np.ndarray, reference: np.ndarray, grid: Vol
 
     ``false_positive_beyond_10mm_fraction`` is the share of false-positive voxels whose centre lies more
     than :data:`LEAK_DISTANCE_MM` from the nearest reference foreground voxel centre: leaks into other
-    tissue rather than a loose boundary. It is undefined without false positives or without a reference
-    foreground. ``predicted_components`` counts 26-connected foreground components of the prediction.
+    tissue rather than a loose boundary. ``false_positive_within_3mm_fraction`` is the share within
+    :data:`BOUNDARY_DISTANCE_MM`: a loose boundary. Both are undefined without false positives or
+    without a reference foreground. ``predicted_components`` counts 26-connected foreground components
+    of the prediction.
     """
     pred, ref = _pair(prediction, reference)
     if pred.shape != grid.shape_zyx:
@@ -107,14 +111,18 @@ def label_error_metrics(prediction: np.ndarray, reference: np.ndarray, grid: Vol
         MetricValue("false_positive_volume_ml", float(false_positive.sum()) * voxel_ml, "ml", category=category),
         MetricValue("false_negative_volume_ml", float((ref & ~pred).sum()) * voxel_ml, "ml", category=category),
     ]
-    name = f"false_positive_beyond_{LEAK_DISTANCE_MM:g}mm_fraction"
+    far = f"false_positive_beyond_{LEAK_DISTANCE_MM:g}mm_fraction"
+    near = f"false_positive_within_{BOUNDARY_DISTANCE_MM:g}mm_fraction"
     if not false_positive.any():
-        metrics.append(MetricValue.undefined(name, "no false-positive voxels", category=category))
+        metrics.extend(MetricValue.undefined(n, "no false-positive voxels", category=category) for n in (far, near))
     elif not ref.any():
-        metrics.append(MetricValue.undefined(name, "reference foreground is empty", category=category))
+        metrics.extend(
+            MetricValue.undefined(n, "reference foreground is empty", category=category) for n in (far, near)
+        )
     else:
         distance = distance_transform_edt(~ref, sampling=grid.spacing_zyx)[false_positive]
-        metrics.append(MetricValue(name, float((distance > LEAK_DISTANCE_MM).mean()), category=category))
+        metrics.append(MetricValue(far, float((distance > LEAK_DISTANCE_MM).mean()), category=category))
+        metrics.append(MetricValue(near, float((distance <= BOUNDARY_DISTANCE_MM).mean()), category=category))
     _, count = connected_components(pred, structure=np.ones((3, 3, 3), dtype=int))
     metrics.append(MetricValue("predicted_components", float(count), category=category))
     return metrics
