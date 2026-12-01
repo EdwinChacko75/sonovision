@@ -1,0 +1,23 @@
+# @package _global_
+# 2D DynUNet frame model for the frames route on TRUSTED (route plan "parity" run): the 3D baseline's
+# family in 2D, trained on every frame of the 42 train kidneys of the 3D model's split and validated on
+# the 9 val kidneys; test kidneys are never loaded. Flip-only augmentation, fixed epochs, last.ckpt.
+#   CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=0 sonovision-train-frames \
+#     +experiment=trusted_frames_dynunet seed=0 hydra.run.dir=outputs/trusted-frames-dynunet-v1
+defaults:
+  - override /data: trusted
+  - override /seg: frames_dynunet
+  - override /trainer: gpu
+experiment_name: trusted_frames_dynunet
+device: cuda
+training:
+  batch_size: 32
+  num_workers: 4
+  splits_file: outputs/trusted-dynunet-v1/splits.json   # same train/val/test kidneys as the 3D DynUNet
+  augment: lateral_flip
+  checkpoint_every_n_epochs: 5
+  frames_cache_dir: ${paths.cache_dir}/frames   # under data/ (TRUSTED DUA); reused by later seeds and models
+trainer:
+  max_epochs: 50
+  max_steps: -1
+  precision: 32-true

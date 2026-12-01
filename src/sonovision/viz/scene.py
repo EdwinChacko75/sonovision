@@ -22,6 +22,7 @@ from typing import Any, Literal
 
 import numpy as np
 
+from sonovision.data.datasets.base import SweepDataset
 from sonovision.data.io import load_sweep, load_volume
 from sonovision.data.types import Sweep, Volume, VolumeGrid
 from sonovision.eval.results_table import RunRecord, load_run
@@ -308,28 +309,25 @@ def _moved(node: Any, old_root: str, new_root: str) -> Any:
     return node
 
 
-def load_references(run: ViewerRun, data_root: str | Path | None = None) -> References:
-    """Reference volumes through the dataset adapter recorded in ``<run>/config.yaml``.
+def build_run_dataset(
+    run_dir: str | Path, subject: str, data_root: str | Path | None = None, *, light: bool = False
+) -> SweepDataset:
+    """The dataset adapter recorded in ``<run>/config.yaml``, built for one subject, guarded.
 
     Only a :class:`SweepDataset` subclass named at the top of the ``data`` config is built, and
     nested ``_target_`` entries are refused: run folders travel between machines and people, and
-    the viewer must not run whatever a configuration names. Runs store absolute paths of the
-    machine that made them; ``data_root`` moves every path under the run's ``paths.data_root``
-    there (e.g. a run made on the AWS instance, opened on the workstation).
-
-    The adapter is built for this one subject where its constructor allows it, so discovery and
-    validation stay cheap, and :meth:`SweepDataset.reference_volumes` skips building a sweep where
-    the adapter supports that. The expert labels must sit on the lattice the run was scored on.
+    no tool may run whatever a configuration names. Runs store absolute paths of the machine that
+    made them; ``data_root`` moves every path under the run's ``paths.data_root`` there (e.g. a run
+    made on the AWS instance, opened on the workstation). The adapter is built for this one subject
+    where its constructor allows it; ``light`` also skips adapter validation where supported.
     """
     from hydra.errors import InstantiationException
     from hydra.utils import get_class, instantiate
     from omegaconf import OmegaConf
 
-    from sonovision.data.datasets.base import SweepDataset
-
-    config_path = run.directory / "config.yaml"
+    config_path = Path(run_dir) / "config.yaml"
     if not config_path.is_file():
-        raise FileNotFoundError(f"{config_path} is missing; references cannot be located")
+        raise FileNotFoundError(f"{config_path} is missing; the run's dataset cannot be located")
     cfg = OmegaConf.load(config_path)
     if "data" not in cfg or "_target_" not in cfg.data:
         raise ValueError(f"{config_path} has no data adapter")
@@ -345,7 +343,7 @@ def load_references(run: ViewerRun, data_root: str | Path | None = None) -> Refe
     if not (isinstance(target, type) and issubclass(target, SweepDataset)):
         raise ValueError(f"{config_path}: data._target_ {data['_target_']!r} is not a SonoVision dataset adapter")
     if _nested_targets(data):
-        raise ValueError(f"{config_path}: nested _target_ entries under data are not built by the viewer")
+        raise ValueError(f"{config_path}: nested _target_ entries under data are not built from run folders")
     if data_root is not None:
         recorded = OmegaConf.select(cfg, "paths.data_root")
         if recorded is None:
@@ -353,13 +351,26 @@ def load_references(run: ViewerRun, data_root: str | Path | None = None) -> Refe
         data = _moved(data, str(recorded), str(data_root))
     parameters = inspect.signature(target).parameters
     if "subjects" in parameters:
-        data["subjects"] = [run.subject]
-    if "validate" in parameters:
+        data["subjects"] = [subject]
+    if light and "validate" in parameters:
         data["validate"] = False
     try:
         dataset = instantiate(OmegaConf.create(data))
     except InstantiationException as exc:  # Hydra wraps the adapter's own error; callers expect ValueError
         raise ValueError(f"{config_path}: {target.__name__} could not be built: {exc.__cause__ or exc}") from exc
+    assert isinstance(dataset, SweepDataset)
+    return dataset
+
+
+def load_references(run: ViewerRun, data_root: str | Path | None = None) -> References:
+    """Reference volumes through the dataset adapter recorded in ``<run>/config.yaml``.
+
+    The adapter is built by :func:`build_run_dataset` (guarded, one subject, paths movable with
+    ``data_root``), and :meth:`SweepDataset.reference_volumes` skips building a sweep where the
+    adapter supports that. The expert labels must sit on the lattice the run was scored on.
+    """
+    config_path = run.directory / "config.yaml"
+    dataset = build_run_dataset(run.directory, run.subject, data_root, light=True)
     intensity, labels = dataset.reference_volumes(run.subject)
     expected = run.metadata.get("segmentation_evaluation_grid")
     if (

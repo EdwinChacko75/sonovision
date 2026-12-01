@@ -38,6 +38,11 @@ training:
   batch_size: 1
   patches_per_subject: 2
   num_workers: 0
+  # Frame training (sonovision-train-frames) only:
+  splits_file: null              # pin the split to an earlier run's splits.json (mismatch = error)
+  augment: lateral_flip          # none | lateral_flip (never a depth flip)
+  checkpoint_every_n_epochs: null  # also keep checkpoints/epochNNN.ckpt every N epochs (NNN zero-based: epoch004 = 5 epochs trained)
+  frames_cache_dir: null         # e.g. ${paths.cache_dir}/frames: frames + masks per subject, reused by seeds/models
 
 hydra:
   run:

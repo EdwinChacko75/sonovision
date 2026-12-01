@@ -156,3 +156,36 @@ and [Lightning checkpoint documentation](https://lightning.ai/docs/pytorch/stabl
 for the library behavior used here. These links are upstream references; environment versions
 are recorded with experiment outputs. All SonoVision outputs remain educational only, never
 for diagnosis or commercial use.
+
+## 2D frame model (frames route)
+
+`sonovision-train-frames` trains the frame model of the frames route (`docs/evaluation.md`,
+"Frames route"): a 2D MONAI DynUNet, the same family, loss and optimiser as the 3D baseline, so the
+two routes differ in 2D against 3D rather than in architecture. It is an adapted baseline, not
+official nnU-Net.
+
+- **Data.** Every frame and frame mask of the train subjects; the validation subjects' frames for
+  monitoring. Test subjects are never loaded (`setup("test")` raises). `training.splits_file` pins
+  the split to an earlier run's `splits.json`; the TRUSTED experiment pins the 3D DynUNet's, so both
+  models see the same 42 train kidneys. A mismatch is an error.
+- **Frames.** The native lattice (TRUSTED: 160 × 128 px at 0.6 mm), no resampling. The checkpoint
+  records the lattice, and inference refuses any other. `normalisation: none` keeps the [0, 1]
+  frames the compounder sees; `zscore` standardises each frame's scanned pixels.
+- **Augmentation.** Seeded lateral flips only. Depth order carries attenuation and shadowing, so
+  depth is never flipped.
+- **Monitoring.** Each epoch logs `val/dice2d_pooled` (foreground Dice pooled over every validation
+  pixel), `val/empty_frame_fp_rate` (foreground on frames whose mask is empty, past the kidney
+  poles), `train/dice2d_pooled` and the losses. `training.checkpoint_every_n_epochs` keeps
+  `checkpoints/epochNNN.ckpt` next to `last.ckpt`. `NNN` is Lightning's zero-based epoch: `epoch004.ckpt`
+  is the model after 5 epochs of training.
+
+```bash
+# CPU smoke (two steps), then the frames route with that checkpoint
+CUDA_VISIBLE_DEVICES='' sonovision-train-frames +experiment=synthetic_frames_smoke hydra.run.dir=outputs/frames-demo
+CUDA_VISIBLE_DEVICES='' sonovision-evaluate +experiment=synthetic_smoke seg=frames_dynunet_tiny \
+  seg.frame_segmenter.checkpoint_path=outputs/frames-demo/last.ckpt hydra.run.dir=outputs/frames-demo-eval
+# TRUSTED parity run (one RTX 2070: about 10 min loading, then the 50 epochs)
+CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=0 sonovision-train-frames +experiment=trusted_frames_dynunet \
+  seed=0 hydra.run.dir=outputs/trusted-frames-dynunet-v1
+```
+

@@ -50,6 +50,7 @@ from sonovision.eval.support import (
     resample_support,
     support_grid,
 )
+from sonovision.eval.thresholds import merge_rescored
 from sonovision.eval.types import MetricReport, MetricValue
 from sonovision.geometry.resample import resample_reference
 from sonovision.recon.base import IntegrationStatus, MethodInfo, ReconstructionResult
@@ -58,6 +59,20 @@ from sonovision.viz.scene import load_references, load_viewer_run
 
 PSNR_CHECK_DB = 1e-4
 """Largest accepted difference between a recomputed and a recorded per-frame PSNR."""
+
+
+SOURCE = "scripts/rescore_common_support.py"
+
+
+def _already_rescored(case: Path) -> bool:
+    """This script's metrics are in the case's current rescored.json (other scripts' entries do not count)."""
+    path = case / RESCORED_FILE
+    if not path.is_file():
+        return False
+    rescored = MetricReport.load(path)
+    if rescored.metadata.get("metrics_sha256") != file_sha256(case / "metrics.json"):
+        return False
+    return SOURCE in (rescored.metadata.get("sources") or {}) or rescored.metadata.get("source") == SOURCE
 
 
 def _commit() -> str | None:
@@ -202,15 +217,13 @@ def rescore_subject(
             metrics.extend(scored)
     present = {m.name for m in report.metrics}
     new = [m for m in metrics if m.name not in present]
-    rescored = MetricReport(
-        subject,
-        report.method,
+    # Merged with what other rescoring scripts wrote (tuned/*, label errors); recorded metrics never replaced.
+    merge_rescored(
+        case_dir,
         new,
-        metadata={
-            "source": "scripts/rescore_common_support.py",
+        source=SOURCE,
+        notes={
             "commit": _commit(),
-            # sonovision-results merges this file only beside this exact metrics.json.
-            "metrics_sha256": file_sha256(case_dir / "metrics.json"),
             "support_kernel_mm": kernel_mm,
             "support_grid_mm": grid_mm,
             "support_margin_mm": margin_mm,
@@ -219,7 +232,6 @@ def rescore_subject(
             **notes,
         },
     )
-    rescored.save(case_dir / RESCORED_FILE)
     values = {m.name: m.value for m in new}
     return {
         "run": run_dir.name,
@@ -254,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
             case = metrics.parent
             if not (case / "reconstruction.nii.gz").is_file() or not (case / "fitting.npz").is_file():
                 continue
-            if args.skip_existing and (case / RESCORED_FILE).is_file():
+            if args.skip_existing and _already_rescored(case):
                 continue
             jobs.append((run_dir, case.name))
     failures = 0

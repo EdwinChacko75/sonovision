@@ -26,7 +26,9 @@ def cli(command, *arguments):
     )
 
 
-@pytest.mark.parametrize("command", ["synth", "reconstruct", "segment", "evaluate", "benchmark", "viewer", "train"])
+@pytest.mark.parametrize(
+    "command", ["synth", "reconstruct", "segment", "evaluate", "benchmark", "viewer", "train", "train_frames"]
+)
 def test_cli_help_resolves_all_entrypoints(command):
     assert "Hydra" in cli(command, "--help").stdout
 
@@ -229,3 +231,41 @@ def test_evaluate_runs_the_frames_route_from_hydra(tmp_path):
     fusion = second["frame_segmentation"]["fusion_cache"]
     assert fusion["hit"] is True
     assert Path(fusion["path"]).parent.name == "compounding.frame_foreground_probability"
+
+
+def test_train_frames_then_evaluate_the_frames_route_with_that_checkpoint(tmp_path):
+    train = tmp_path / "train"
+    cli(
+        "train_frames",
+        "+experiment=synthetic_frames_smoke",
+        f"hydra.run.dir={train}",
+        f"paths.cache_dir={tmp_path}/cache",
+        "training.checkpoint_every_n_epochs=1",
+    )
+    checkpoint = train / "last.ckpt"
+    assert checkpoint.is_file()
+    manifest = json.loads((train / "training_data.json").read_text())
+    splits = json.loads((train / "splits.json").read_text())["splits"]
+    assert set(manifest["subjects"]) == set(splits["train"]) | set(splits["val"])
+    assert manifest["test_subjects_loaded"] is False
+    metrics = json.loads((train / "training_metrics.json").read_text())
+    assert metrics["parameters"] > 0 and metrics["frame_shape_hw"] == [40, 48]
+    assert list((train / "checkpoints").glob("epoch*.ckpt"))
+    run = tmp_path / "evaluate"
+    cli(
+        "evaluate",
+        "+experiment=synthetic_smoke",
+        "seg=frames_dynunet_tiny",
+        f"seg.frame_segmenter.checkpoint_path={checkpoint}",
+        "diagnostics.enabled=false",
+        f"hydra.run.dir={run}",
+        f"paths.cache_dir={tmp_path}/cache",
+    )
+    subject = json.loads((run / "summary.json").read_text())["subjects"][0]
+    metadata = json.loads((run / subject / "metadata.json").read_text())
+    assert metadata["segmentation_route"] == "frames"
+    assert metadata["segmentation"]["method"]["name"] == "frame_dynunet+compounding_fusion"
+    frame_model = metadata["frame_segmentation"]["frame_segmenter"]
+    assert frame_model["checkpoint_sha256"] == frame_model["fingerprint"]
+    report = json.loads((run / subject / "metrics.json").read_text())
+    assert any(m["name"] == "whole_organ_dice" and m["defined"] for m in report["metrics"])
