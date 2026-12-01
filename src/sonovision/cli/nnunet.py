@@ -266,7 +266,7 @@ def train(args: argparse.Namespace) -> None:
         torch.backends.cudnn.benchmark = True
     trainer.run_training()
     trainer.perform_actual_validation(False)
-    import nnunetv2
+    import importlib.metadata
 
     export_path = paths.raw / name / "sonovision_export.json"
     export = json.loads(export_path.read_text(encoding="utf-8")) if export_path.is_file() else {}
@@ -278,7 +278,7 @@ def train(args: argparse.Namespace) -> None:
         "configuration": args.configuration,
         "fold": args.fold,
         "dataset": name,
-        "nnunetv2": getattr(nnunetv2, "__version__", None),
+        "nnunetv2": importlib.metadata.version("nnunetv2"),
         "splits_sha256": _sha256(preprocessed / "splits_final.json"),
         "export_sha256": _export_digest(paths.raw / name),
         "train_cases": len(fold["train"]),

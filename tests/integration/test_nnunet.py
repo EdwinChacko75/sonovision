@@ -132,6 +132,7 @@ def test_tiny_nnunet_plan_train_predict_round_trip(tmp_path, monkeypatch):
     )
     record = json.loads((model_dir / "fold_0" / "sonovision_training.json").read_text())
     assert record["train_cases"] == 2 and record["val_cases"] == 2
+    assert record["nnunetv2"] == "2.8.1"  # the pinned version, read from the installed package
     _, split = _split_file(tmp_path)
     assert record["train_subjects"] == sorted(split["train"]) and record["val_subjects"] == sorted(split["val"])
 
