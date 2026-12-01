@@ -611,11 +611,11 @@ Mean over the 8 test kidneys, threshold 0.5, largest component kept, compounded 
   there, against 0.889 for the 3D nnU-Net. The ResNet-34 U-Net scored 0.836 with the seed used for
   selection; both lie within the pre-set tie band (0.065), so the selection rule chose the nnU-Net
   2D. Two further ResNet-34 seeds, run after the choice was locked and not used for selection, score
-  0.844 and 0.839 (mean of the three 0.839, sample SD 0.004). Hard-mask fusion (per-frame masks compounded, not probabilities): slightly worse, by 0.002
-  Dice (patient-clustered interval -0.0026 to -0.0007). Test-time mirroring off: slightly lower, by
-  0.005; the evidence is weak (patient-clustered interval -0.0091 to -0.00003, kidney-level -0.0129
-  to +0.0013, sign-flip p = 0.22), and it cuts 2D model inference from about 10 s to 6.4 s per
-  kidney.
+  0.844 and 0.839 (mean of the three 0.839, sample SD 0.004). Hard-mask fusion (per-frame masks
+  compounded, not probabilities): slightly worse, by 0.002 Dice (patient-clustered interval -0.0026
+  to -0.0007). Test-time mirroring off: slightly lower, by 0.005; the evidence is weak
+  (patient-clustered interval -0.0091 to -0.00003, kidney-level -0.0129 to +0.0013, sign-flip p =
+  0.22), and it cuts 2D model inference from about 10 s to 6.4 s per kidney.
 - **The frames route stops here.** No further 2D models, test runs, 2.5D input, freehand check or
   other reconstruction methods are planned for it.
 
