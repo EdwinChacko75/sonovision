@@ -13,6 +13,7 @@ defaults:
   - diagnostics: default
   - cache: default
   - sync: default
+  - nnunet: default
   - _self_
 
 experiment_name: default

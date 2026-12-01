@@ -92,9 +92,18 @@ def run(cfg: DictConfig, *, stage: str = "evaluate", sync: bool = True) -> Path:
             raise TypeError("diagnostics configuration must be a mapping")
         diagnostics = {str(key): value for key, value in raw_diagnostics.items()}
         cache = build_reconstruction_cache(cfg, output)
-        for subject in subjects:
+        # Check every selected subject against the model's training subjects before any case runs.
+        first_segmenter = None if stage == "reconstruct" else instantiate(cfg.seg)
+        trained_on = getattr(first_segmenter, "training_subjects", None) or ()
+        overlap = [subject for subject in subjects if subject in trained_on]
+        if overlap:
+            raise ValueError(
+                f"{', '.join(overlap)}: training subject(s) of this segmenter's model; score held-out subjects only"
+            )
+        for index, subject in enumerate(subjects):
             reconstructor = instantiate(cfg.recon)
-            segmenter = None if stage == "reconstruct" else instantiate(cfg.seg)
+            # One segmenter per case, as before; the first case uses the instance checked above.
+            segmenter = first_segmenter if index == 0 or stage == "reconstruct" else instantiate(cfg.seg)
             result = run_case(
                 dataset.load(subject),
                 reconstructor,

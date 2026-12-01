@@ -19,9 +19,60 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader, Dataset
 
 from sonovision.data.datasets.base import SweepDataset, subject_level_split
+from sonovision.data.types import Volume
 from sonovision.geometry.resample import resample_reference
 from sonovision.recon.base import Reconstructor
 from sonovision.recon.cache import ReconstructionCache, reconstruct
+
+
+def reconstructed_training_subject(
+    dataset: SweepDataset,
+    reconstructor: Reconstructor,
+    subject_id: str,
+    *,
+    cache: ReconstructionCache | None = None,
+    whole_organ: bool = True,
+    num_classes: int = 2,
+) -> tuple[Volume, np.ndarray, dict[str, Any]]:
+    """One subject's sweep-only reconstruction (all frames, masks stripped) and its int64 training target.
+
+    The target is the reference label resampled onto the reconstruction grid, ``-1`` where the reference
+    has no support. Shared by the DynUNet data module and the nnU-Net export, so both train on the same
+    images and targets.
+    """
+    case = dataset.load(subject_id)
+    if case.reference_label_volume is None:
+        raise ValueError(f"Subject {subject_id} lacks supervised reference labels")
+    if np.any(case.reference_label_volume.array < 0):
+        raise ValueError(f"Subject {subject_id} reference label IDs must be non-negative")
+    if case.reference_label_volume.kind != "label":
+        raise ValueError(f"Subject {subject_id} reference target must be a label volume")
+    # Strip evaluation masks and generator parameters before reconstructing.
+    sweep = replace(
+        case.sweep,
+        masks=None,
+        labels=None,
+        metadata={
+            "synthetic": dataset.is_synthetic,
+            "dataset": dataset.name,
+        },
+    )
+    reconstruction, record = reconstruct(reconstructor, sweep, cache=cache, volume_only=True)
+    target, valid = resample_reference(case.reference_label_volume, reconstruction.volume.grid)
+    if not valid.any():
+        raise ValueError(f"Subject {subject_id} has no reference label overlap with reconstructed grid")
+    labels = (target.array > 0).astype(np.int64) if whole_organ else target.array.astype(np.int64)
+    if (labels[valid] < 0).any() or (labels[valid] >= num_classes).any():
+        raise ValueError(f"Subject {subject_id} target IDs do not match num_classes={num_classes}")
+    labels[~valid] = -1
+    info = {
+        "grid": reconstruction.volume.grid.to_dict(),
+        "valid_target_voxels": int(valid.sum()),
+        "fit_seconds": reconstruction.fit_seconds,
+        "coverage_fraction": reconstruction.extras.get("coverage_fraction"),
+        "reconstruction_cache": None if record is None else record.to_dict(),
+    }
+    return reconstruction.volume, labels, info
 
 
 class _SegmentationPatches(Dataset):
@@ -181,46 +232,22 @@ class SegmentationDataModule(pl.LightningDataModule):
             raise ValueError(f"Cannot prepare empty {split} split; supervised training needs >=3 independent subjects")
         prepared = []
         for subject_id in self.splits[split]:
-            case = self.dataset.load(subject_id)
-            if case.reference_label_volume is None:
-                raise ValueError(f"Subject {subject_id} lacks supervised reference labels")
-            if np.any(case.reference_label_volume.array < 0):
-                raise ValueError(f"Subject {subject_id} reference label IDs must be non-negative")
-            if case.reference_label_volume.kind != "label":
-                raise ValueError(f"Subject {subject_id} reference target must be a label volume")
-            # Strip evaluation masks and generator parameters before reconstructing.
-            sweep = replace(
-                case.sweep,
-                masks=None,
-                labels=None,
-                metadata={
-                    "synthetic": self.dataset.is_synthetic,
-                    "dataset": self.dataset.name,
-                },
+            volume, labels, info = reconstructed_training_subject(
+                self.dataset,
+                self.reconstructor,
+                subject_id,
+                cache=self.cache,
+                whole_organ=self.whole_organ,
+                num_classes=self.num_classes,
             )
-            reconstruction, record = reconstruct(self.reconstructor, sweep, cache=self.cache, volume_only=True)
-            target, valid = resample_reference(case.reference_label_volume, reconstruction.volume.grid)
-            if not valid.any():
-                raise ValueError(f"Subject {subject_id} has no reference label overlap with reconstructed grid")
-            labels = (target.array > 0).astype(np.int64) if self.whole_organ else target.array.astype(np.int64)
-            if (labels[valid] < 0).any() or (labels[valid] >= self.num_classes).any():
-                raise ValueError(f"Subject {subject_id} target IDs do not match num_classes={self.num_classes}")
-            labels[~valid] = -1
             prepared.append(
                 {
                     "subject_id": subject_id,
-                    "image": torch.from_numpy(reconstruction.volume.array.copy()).unsqueeze(0).float(),
+                    "image": torch.from_numpy(volume.array.copy()).unsqueeze(0).float(),
                     "target": torch.from_numpy(labels).unsqueeze(0),
                 }
             )
-            self.manifest["subjects"][subject_id] = {
-                "split": split,
-                "grid": reconstruction.volume.grid.to_dict(),
-                "valid_target_voxels": int(valid.sum()),
-                "fit_seconds": reconstruction.fit_seconds,
-                "coverage_fraction": reconstruction.extras.get("coverage_fraction"),
-                "reconstruction_cache": None if record is None else record.to_dict(),
-            }
+            self.manifest["subjects"][subject_id] = {"split": split, **info}
         self._prepared[split] = prepared
         self._datasets[split] = _SegmentationPatches(
             prepared,
