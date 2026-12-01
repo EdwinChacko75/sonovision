@@ -189,7 +189,10 @@ Only `frames_nnunet2d` is official nnU-Net. The other three are adapted models i
 - **Frame cache.** `training.frames_cache_dir` keeps each subject's frames, masks and sweep ids, so
   seeds, models and the nnU-Net export reslice each kidney once (about a minute each on TRUSTED).
 - **Training subjects are refused at evaluation.** A frames-route run on a subject the frame model
-  trained on stops with an error.
+  trained on stops with an error. The subjects travel inside the checkpoint (older checkpoints: the
+  `training_data.json` of their training run, so keep such a checkpoint in its run folder). A model
+  that names no training subjects is scored with a logged warning, and its runs record
+  `frame_segmentation.frame_segmenter.training_subjects_known: false`.
 
 ### Lightning models (`sonovision-train-frames`)
 

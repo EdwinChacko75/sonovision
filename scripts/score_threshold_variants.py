@@ -9,10 +9,13 @@ For every subject of each run with ``foreground_probability.nii.gz`` this adds t
 It also re-derives each run's own labels from the saved probability. For frames-route runs this must
 reproduce ``segmentation.nii.gz`` exactly or the script stops. Volume-route runs label by the logit
 margin, so a softmax threshold can differ at near-ties; their mismatch count is recorded instead.
-A threshold tuned on any subject of a run being scored is refused.
+A threshold tuned on any subject of a run being scored is refused, and so is a threshold tuned for
+another model (``threshold.json`` records the model's hash; an older file without one is applied with
+a warning).
 
 ``--check-identical`` also checks that the frames-route labels are bit-identical across the given
-runs per subject (they are, on one grid, whatever the intensity method).
+runs per subject (they are, on one grid, whatever the intensity method). It fails when a subject is in
+only one of the runs, since nothing was compared for it.
 
     python scripts/score_threshold_variants.py outputs/frames-*-dynunet2d \\
         --tau-from outputs/frames-compounding-dynunet2d-val/threshold.json --check-identical
@@ -37,6 +40,7 @@ from sonovision.eval.thresholds import (
     merge_rescored,
     prefixed,
     reference_labels,
+    run_model_fingerprint,
     threshold_probability,
 )
 
@@ -64,8 +68,17 @@ def main(argv: list[str] | None = None) -> None:
     tuned_on = set(tuned["subjects"])
     tau_sha = hashlib.sha256(args.tau_from.read_bytes()).hexdigest()
     frames_labels: dict[str, list[tuple[Path, np.ndarray, dict]]] = defaultdict(list)
+    tuned_model = tuned.get("model_fingerprint")
+    if tuned_model is None:
+        print(f"warning: {args.tau_from} records no model hash; cannot check it was tuned for these runs' model")
     for run in args.runs:
         cases = case_dirs(run)
+        run_model = run_model_fingerprint(cases) if cases else None
+        if tuned_model is not None and run_model != tuned_model:
+            raise SystemExit(
+                f"{run}: labelled by a different model than the one {args.tau_from} was tuned for; "
+                "a threshold applies only to the model it was tuned on"
+            )
         overlap = sorted(tuned_on & {c.name for c in cases})
         if overlap:
             raise SystemExit(f"{run}: subjects {overlap} were used to tune {args.tau_from}; refusing to score them")
@@ -80,6 +93,7 @@ def main(argv: list[str] | None = None) -> None:
             saved = load_volume(case / "segmentation.nii.gz")
             notes: dict = {"tuned_threshold": tau, "tuned_lcc": tuned_lcc, "tau_from": str(args.tau_from)}
             notes["tau_from_sha256"] = tau_sha
+            notes["tau_model_checked"] = tuned_model is not None
             rule = _recorded_rule(metadata)
             if rule is not None:
                 _, threshold, lcc = rule
@@ -118,12 +132,22 @@ def main(argv: list[str] | None = None) -> None:
             )
     if args.check_identical:
         differing = []
+        compared = 0
+        alone = sorted(subject for subject, entries in frames_labels.items() if len(entries) < 2)
         for subject, entries in sorted(frames_labels.items()):
             first_run, first, first_grid = entries[0]
             for run, array, grid in entries[1:]:
+                compared += 1
                 if grid != first_grid or not np.array_equal(array, first):
                     differing.append(f"{subject}: {run} differs from {first_run}")
-        print(f"frames-route labels identical across runs: {not differing} ({len(frames_labels)} subjects)")
+        if alone:
+            differing.append(f"in one frames-route run only, so not compared: {alone}")
+        if not compared:
+            differing.append("no subject is in two frames-route runs: nothing was compared")
+        print(
+            f"frames-route labels identical across runs: {not differing} "
+            f"({len(frames_labels) - len(alone)} subjects, {compared} comparisons)"
+        )
         if differing:
             raise SystemExit("\n".join(differing))
 

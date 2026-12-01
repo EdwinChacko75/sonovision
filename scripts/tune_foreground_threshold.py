@@ -6,8 +6,10 @@ pipeline's scorer (``whole_organ_dice`` on the reference lattice, after the larg
 unless ``--lcc off``), and writes ``<run>/threshold.json``. Ties go to the threshold closest to 0.5.
 The run's subjects must all be validation subjects of the split the MODEL was trained on: the
 ``splits.json`` beside the checkpoint recorded in the run (or ``--model-splits``) must equal the run's
-own, and every subject must be in its ``val`` list. A threshold is never tuned on training or test
-subjects.
+own, and every subject must be in its ``val`` list, and every ``val`` subject must have a finished case (a run
+that stopped part-way is refused). A threshold is never tuned on training or test subjects.
+``threshold.json`` records the hash of the model that labelled the run, so the threshold is applied
+only to runs of the same model.
 
     python scripts/tune_foreground_threshold.py outputs/frames-compounding-dynunet2d-val --lcc on
 """
@@ -27,6 +29,7 @@ from sonovision.eval.thresholds import (
     format_score,
     reference_labels,
     require_validation_run,
+    run_model_fingerprint,
     threshold_grid,
     threshold_probability,
 )
@@ -35,8 +38,12 @@ DICE_ONLY = {"surface_distances": False, "per_class_dice": False, "label_errors"
 
 
 def _commit() -> str | None:
-    result = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
-    return result.stdout.strip() or None
+    """The repository's commit, or ``None`` outside a checkout or without git (never an error)."""
+    try:
+        root = Path(__file__).resolve().parents[1]
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip() or None
+    except (OSError, subprocess.CalledProcessError):
+        return None
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -53,6 +60,7 @@ def main(argv: list[str] | None = None) -> None:
     thresholds = threshold_grid(start, stop, step)
     cases = case_dirs(args.run)
     model_splits = require_validation_run(args.run, cases, args.model_splits)
+    fingerprint = run_model_fingerprint(cases)
     scores: dict[float, list[float]] = {t: [] for t in thresholds}
     per_subject: dict[str, dict[str, float | None]] = {}
     for case in cases:
@@ -81,6 +89,7 @@ def main(argv: list[str] | None = None) -> None:
         "subjects": [c.name for c in cases],
         "split": "val",
         "model_splits": str(model_splits),
+        "model_fingerprint": fingerprint,
         "run": str(args.run),
         "rule": "max mean val whole_organ_dice; ties to the threshold closest to 0.5",
         "source": "scripts/tune_foreground_threshold.py",

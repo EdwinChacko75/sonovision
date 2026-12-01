@@ -1,19 +1,13 @@
 # @package _global_
-# trusted_frames_sam2unet with the Hiera encoder initialised from MedSAM2 instead of SAM 2.1.
+# trusted_frames_sam2unet with the Hiera encoder initialised from MedSAM2 instead of SAM 2.1
+# (configs/seg/frames_sam2unet_medsam2.yaml, which is also the config to evaluate the trained model with).
 # MedSAM2 weights are for research and education only: every run made with this model carries
 # pretrained_weights.research_only = true in its metadata. The file is never committed or pushed.
 #   sonovision-train-frames +experiment=trusted_frames_sam2unet_medsam2 seed=0 \
 #     hydra.run.dir=outputs/trusted-frames-sam2unet-medsam2
+#   sonovision-evaluate data=trusted recon=compounding seg=frames_sam2unet_medsam2 \
+#     seg.frame_segmenter.checkpoint_path=outputs/trusted-frames-sam2unet-medsam2/checkpoints/epochNNN.ckpt
 defaults:
   - trusted_frames_sam2unet
+  - override /seg: frames_sam2unet_medsam2
 experiment_name: trusted_frames_sam2unet_medsam2
-seg:
-  frame_segmenter:
-    model:
-      pretrained_weights:
-        name: MedSAM2_latest
-        file: MedSAM2_latest.pt
-        source_url: https://huggingface.co/wanglab/MedSAM2
-        licence: research and education use only (MedSAM2 weights); code Apache-2.0
-        research_only: true
-        sha256: null          # recorded when the file is loaded

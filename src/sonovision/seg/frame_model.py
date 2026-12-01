@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,8 @@ from sonovision.seg.frame_models.neighbours import stack_neighbours
 from sonovision.seg.frames import FrameSegmenter
 from sonovision.training.frame_seg_module import FrameSegmentationModule
 
+logger = logging.getLogger(__name__)
+
 
 class FrameModelSegmenter(FrameSegmenter):
     """Softmax foreground probability per frame from a :class:`FrameSegmentationModule` checkpoint.
@@ -27,9 +30,11 @@ class FrameModelSegmenter(FrameSegmenter):
     configuration cannot silently change the learned model. A 2.5D model (three input channels) stacks
     each frame with its neighbours in the sweep it is given; that sweep carries no masks.
 
-    ``training_subjects`` are the subjects the model trained on, read from the ``training_data.json``
-    the training command wrote beside the checkpoint (``None`` if that file is gone); the evaluation
-    command refuses to score them.
+    ``training_subjects`` are the subjects the model trained on; the evaluation command refuses to score
+    them. They are read from the checkpoint itself, or, for a checkpoint written before they were
+    stored there, from the ``training_data.json`` of its training run (beside the checkpoint or above
+    its ``checkpoints/`` folder). With neither, they are ``None``: nothing can be refused, which is
+    logged as a warning and recorded in the run (``training_subjects_known: false``).
     """
 
     info = FrameSegmentationModule.info
@@ -65,8 +70,16 @@ class FrameModelSegmenter(FrameSegmenter):
         self.frame_shape_hw = tuple(int(n) for n in self.module.hparams["frame_shape_hw"])
         self.frame_spacing_rc = tuple(float(s) for s in self.module.hparams["frame_spacing_rc"])
         self.per_frame = self.module.in_channels == 1
-        # Resolved: a symlink or a bare file name must still find the training run's record.
-        self.training_subjects = _training_subjects(path.resolve())
+        if self.module.training_subjects is not None:
+            self.training_subjects: frozenset[str] | None = frozenset(self.module.training_subjects)
+        else:  # Resolved: a symlink or a bare file name must still find the training run's record.
+            self.training_subjects = _training_subjects(path.resolve())
+        if self.training_subjects is None:
+            logger.warning(
+                "%s: neither the checkpoint nor a training_data.json of its run names the training subjects; "
+                "scoring a subject it trained on cannot be refused",
+                path,
+            )
 
     @property
     def fingerprint(self) -> str:
@@ -81,6 +94,7 @@ class FrameModelSegmenter(FrameSegmenter):
             "frame_shape_hw": list(self.frame_shape_hw),
             "frame_spacing_rc": list(self.frame_spacing_rc),
             "pretrained_weights": hparams.get("pretrained_weights"),
+            "training_subjects_known": self.training_subjects is not None,
             "hparams": hparams,
         }
 

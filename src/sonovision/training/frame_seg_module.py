@@ -260,6 +260,18 @@ class FrameSegmentationModule(pl.LightningModule):
         self.info = frame_model_info(self.hparams["backbone"], self.hparams["encoder"], record)
         return record
 
+    #: Train-split subjects, set by the training command and carried inside every checkpoint, so a
+    #: checkpoint copied without its run folder still says which subjects it must not be scored on.
+    training_subjects: list[str] | None = None
+
+    def on_save_checkpoint(self, checkpoint: dict[str, Any]) -> None:
+        if self.training_subjects is not None:
+            checkpoint["training_subjects"] = sorted(str(s) for s in self.training_subjects)
+
+    def on_load_checkpoint(self, checkpoint: dict[str, Any]) -> None:
+        subjects = checkpoint.get("training_subjects")
+        self.training_subjects = None if subjects is None else [str(s) for s in subjects]
+
     def on_fit_start(self) -> None:
         configured = self.hparams["pretrained_weights"]
         if configured is not None and not configured.get("loaded"):
@@ -363,7 +375,7 @@ class FrameSegmentationModule(pl.LightningModule):
     def validation_step(self, batch: dict[str, Any], batch_idx: int) -> None:
         logits = self.infer_logits(batch["image"])
         target = batch["target"].long()
-        self.log("val/loss", self.compute_loss(logits, target), batch_size=batch["image"].shape[0])
+        self.log("val/loss", self.compute_loss(logits, target), batch_size=batch["image"].shape[0], sync_dist=True)
         self._accumulate(self._val_sums, logits, target)
 
     def on_validation_epoch_end(self) -> None:

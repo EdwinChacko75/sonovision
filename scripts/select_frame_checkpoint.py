@@ -7,6 +7,9 @@ and the checkpoint it used, takes the checkpoint's epoch and 2D proxy from the t
 band of the best (``eval.selection``). It also reports the Spearman correlation between the 2D proxy and
 the 3D score across the checkpoints.
 
+The checkpoints must come from one training run, and ``--curve`` must be that run's own
+``training_curve.json``: runs of two seeds, or another run's curve, are refused.
+
 Validation subjects only, and of the split the model trained on: each run's ``splits.json`` must equal
 the model's (the ``splits.json`` of its training run, or ``--model-splits`` for nnU-Net models), and
 runs that score different subjects are refused. Checkpoints are ordered by epoch (``epochNNN.ckpt``;
@@ -69,6 +72,30 @@ def read_run(run: Path, model_splits: Path | None) -> dict:
     }
 
 
+def training_run_folder(checkpoint: str) -> Path | None:
+    """The training run a Lightning checkpoint path belongs to (``None`` for an nnU-Net checkpoint name)."""
+    path = Path(checkpoint)
+    if path.suffix != ".ckpt" or not path.is_absolute():
+        return None
+    return path.parent.parent if path.parent.name == "checkpoints" else path.parent
+
+
+def _require_one_training_run(rows: dict[str, dict], curve: Path | None) -> None:
+    """Epochs and the 2D proxy are comparable only within one training run, and only with its own curve."""
+    folders = {name: training_run_folder(row["checkpoint"]) for name, row in rows.items()}
+    known = {str(folder.resolve()) for folder in folders.values() if folder is not None}
+    if len(known) > 1:
+        listing = ", ".join(f"{name}: {folder}" for name, folder in folders.items())
+        raise SystemExit(f"the checkpoints come from different training runs ({listing}); select within one run")
+    if curve is not None:
+        if not known:
+            raise SystemExit("--curve needs checkpoints that record their training run (Lightning .ckpt files)")
+        if str(curve.resolve().parent) not in known:
+            raise SystemExit(
+                f"{curve} is not the training_curve.json of the checkpoints' training run {next(iter(known))}"
+            )
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("runs", nargs="+", help="NAME=RUN validation runs, one per checkpoint")
@@ -92,6 +119,7 @@ def main(argv: list[str] | None = None) -> None:
         entry = curve.get(row["epoch"], {}) if row["epoch"] is not None else {}
         row["proxy"], row["empty_frame_fp_rate"] = entry.get(PROXY), entry.get("val/empty_frame_fp_rate")
         rows[name] = row
+    _require_one_training_run(rows, args.curve)
     with_epoch = [name for name, row in rows.items() if row["epoch"] is not None]
     if with_epoch and len(with_epoch) != len(rows):
         unknown = sorted(set(rows) - set(with_epoch))

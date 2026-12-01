@@ -11,7 +11,9 @@ run recorded itself is never replaced.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+import os
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -59,7 +61,8 @@ def choose_threshold(scores: Mapping[float, Sequence[float]]) -> dict[str, Any]:
     means = {float(t): float(np.mean(values)) for t, values in scores.items()}
     best_mean = max(means.values())
     tied = [t for t, mean in means.items() if abs(mean - best_mean) <= 1e-12]
-    chosen = min(tied, key=lambda t: (abs(t - 0.5), t))
+    # The distance is rounded: abs(0.7 - 0.5) < abs(0.3 - 0.5) in floating point, which would beat the lower value.
+    chosen = min(tied, key=lambda t: (round(abs(t - 0.5), 9), t))
     return {"threshold": chosen, "mean_score": means[chosen], "mean_score_by_threshold": means}
 
 
@@ -75,8 +78,30 @@ def merge_rescored(case_dir: Path, metrics: Sequence[MetricValue], *, source: st
     other scripts are kept; this call's names replace earlier values of the same names, and its notes
     are merged over the notes ``source`` left before. A file
     computed beside a different ``metrics.json`` (the subject was re-run) is discarded first, as
-    ``sonovision-results`` would ignore it anyway.
+    ``sonovision-results`` would ignore it anyway. The read-merge-write holds a lock on the case folder
+    and replaces the file atomically, so scripts rescoring one run at the same time keep each other's metrics.
     """
+    with _case_lock(case_dir):
+        return _merge_rescored(case_dir, metrics, source=source, notes=notes)
+
+
+@contextmanager
+def _case_lock(case_dir: Path) -> Iterator[None]:
+    """Exclusive advisory lock on the case folder, so concurrent rescoring scripts merge one at a time."""
+    try:
+        import fcntl
+    except ImportError:  # no flock on this platform: the atomic replace still prevents truncated files
+        yield
+        return
+    handle = os.open(case_dir, os.O_RDONLY)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(handle)  # closing releases the lock
+
+
+def _merge_rescored(case_dir: Path, metrics: Sequence[MetricValue], *, source: str, notes: Mapping[str, Any]) -> Path:
     metrics_path = case_dir / "metrics.json"
     report = MetricReport.load(metrics_path)
     recorded = {m.name for m in report.metrics}
@@ -101,7 +126,13 @@ def merge_rescored(case_dir: Path, metrics: Sequence[MetricValue], *, source: st
     # note an earlier call left for a metric that is still in the file.
     sources[source] = {**dict(sources.get(source) or {}), **dict(notes)}
     metadata["sources"] = sources
-    MetricReport(report.subject_id, report.method, merged, metadata=metadata).save(path)
+    # Written beside the file and moved into place: a reader or an interrupted writer never sees half a file.
+    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        MetricReport(report.subject_id, report.method, merged, metadata=metadata).save(temporary)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
     return path
 
 
@@ -178,7 +209,41 @@ def require_validation_run(run_dir: Path, cases: Sequence[Path], model_splits: P
     outside = sorted(c.name for c in cases if c.name not in set(trained["val"]))
     if outside:
         raise SystemExit(f"{run_dir}: subjects {outside} are not validation subjects of the model's split")
+    missing = sorted(set(trained["val"]) - {c.name for c in cases})
+    if missing:
+        raise SystemExit(
+            f"{run_dir}: validation subjects {missing} have no finished case; "
+            "the run is incomplete, and a choice made on part of the split is not the validation choice"
+        )
     return found
+
+
+def model_fingerprint(case_dir: Path) -> str | None:
+    """Hash of the model that labelled a case, as the run recorded it; ``None`` when it recorded none.
+
+    Frames-route runs record the frame model's fingerprint in their metadata; volume segmenters record
+    their checkpoint hash (nnU-Net: the hashes of every fold's checkpoint) in ``segmentation.nii.gz``.
+    """
+    import json
+
+    from sonovision.data.io import load_volume
+
+    metadata = json.loads((Path(case_dir) / "metadata.json").read_text())
+    segmenter = (metadata.get("frame_segmentation") or {}).get("frame_segmenter") or {}
+    recorded = segmenter.get("fingerprint") or segmenter.get("checkpoint_sha256")
+    labels = Path(case_dir) / "segmentation.nii.gz"
+    if recorded is None and labels.is_file():
+        stored = load_volume(labels).metadata
+        recorded = stored.get("checkpoint_sha256") or stored.get("checkpoints_sha256")
+    return None if recorded in (None, "", "None") else str(recorded)
+
+
+def run_model_fingerprint(cases: Sequence[Path]) -> str | None:
+    """The one model fingerprint of a run's cases; raises ``SystemExit`` when its cases disagree."""
+    found = {model_fingerprint(case) for case in cases}
+    if len(found) > 1:
+        raise SystemExit(f"{cases[0].parent}: its subjects were labelled by different models")
+    return next(iter(found), None)
 
 
 def format_score(value: float | None, digits: int = 4) -> str:

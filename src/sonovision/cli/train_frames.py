@@ -68,6 +68,9 @@ def main(cfg: DictConfig) -> None:
     # Local file only (never downloaded); the record with its SHA-256 goes into every checkpoint.
     pretrained = module.load_pretrained(weights_dir)
     write_json(output / "training_data.json", data.manifest)
+    module.training_subjects = sorted(
+        str(subject) for subject, entry in data.manifest["subjects"].items() if entry.get("split") == "train"
+    )
     # Per-epoch metrics always; checkpoints/epochNNN.ckpt when a cadence is configured.
     cadence = {
         "every_n_epochs": training.get("checkpoint_every_n_epochs"),
