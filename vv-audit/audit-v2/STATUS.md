@@ -1,4 +1,4 @@
-# SonoVision repo audit, second pass: status (2026-11-30, revised after the second fetch)
+# SonoVision repo audit, second pass: status (2026-11-30, revised after the second fetch; follow-through on 2026-12-01)
 
 Arshan Ghanbari · 2026-11-30 · code at `origin/main` = `6b58714` (60 commits after the audited
 `e4eeaa7`; unchanged by the second fetch at 13:52 EST and the third at 20:13); open branches up to `d9cbd65`
@@ -6,6 +6,7 @@ Arshan Ghanbari · 2026-11-30 · code at `origin/main` = `6b58714` (60 commits a
 20:55, with the frames-route validation runs). Shareable version (wins for wording):
 [SonoVision repo audit, second pass: status and plan](https://claude.ai/artifact/VdtsZz2E49gxpZMYMccXxH)
 (Claude Doc, private until Arshan shares it). Plan: [PLAN.md](PLAN.md) (approved 2026-11-30).
+**1 Dec:** `main` = `371a4dc` after Arshan's 12:08 fetch; bucket listed at about 12:00 ("Fifth listing" below).
 Results of the second pass: [FINDINGS.md](FINDINGS.md). First pass: [../audit/FINDINGS.md](../audit/FINDINGS.md) (not edited).
 
 ## Answer
@@ -145,6 +146,167 @@ the frames route"). Downloaded (download only): records of every new run, the 11
 probabilities, one run's reconstructions and masks (950 MB in all), the 27 validation-kidney masks from the
 archive (111 MB, `E:\MIE429-data\audit-v2\trusted_val\`), and SHA-256 of the 13 checkpoints the runs name,
 hashed while streaming (`listings/checkpoint_sha256_2026-11-30.txt`; nothing saved, nothing unpickled).
+
+## Fifth listing and the 1 Dec fetch (2026-12-01)
+
+**Bucket listed at about 12:00 EST** (`listings/bucket_2026-12-01.txt`, 29,308 objects; against `g`, 30 Nov 20:55:
+3,504 new, none removed or changed). Synced between 30 Nov 21:16 and 1 Dec 11:17 EST:
+
+- **The frames route's locked test run**, `frames-compounding-nnunet2d-test` (8 test kidneys, 06:41), with a
+  DynUNet seed 0 rerun that saves probabilities (`trusted-dynunet-v1-test-prob`), a validation re-check of the
+  chosen model (`frames-compounding-nnunet2d-val-final-recheck`) and new `frame-route-comparison/` files
+  (`threshold_nnunet2d_val.json`, `paired_test_locked{,_secondary}.json`, `paired_val_ablations.json`);
+- validation-only ablations: nnU-Net 2D with hard-mask fusion, without mirroring, and two memory runs
+  (`frames-compounding-nnunet2d-val-final-{hard,nomirror,memrun,memprobe}`), ResNet34-UNet seeds 1 and 2
+  (training + `-val-last`), nnU-Net 3D without mirroring (`trusted-nnunet3d-v1-val-nomirror`);
+- **the team's own nnU-Net audit** (`audit-nnunet-{leak,placement,score,truevol,repro-dynunet,repro-nnunet,report}`,
+  30 Nov 23:04; report amended 1 Dec 11:17) and an overnight validation folder (`validation-20261130/`: the
+  definitions record and result of the locked 2D test, the seeds/fusion/mirroring report, reviews of the clustered
+  bootstrap, the sign-flip test, the merged safeguards and the source-ablation study, a claim-wording review, a
+  ledger);
+- the source-ablation study's data (`data/nnunet/raw/Dataset503…`, 135 files); its runs were launching on the
+  instance on 1 Dec (attempts at 13:54, 14:06 and 15:20 UTC), no result yet;
+- UltraBones nnU-Net and DynUNet runs and `nnunet/Dataset502_UltraBonesBone3D/` (unaudited, team decision);
+- the `git_diff.patch` of the four nnU-Net 3D test runs (30 Nov 21:39; a hand-over item, now resolved).
+
+Still absent: `trusted-dynunet-v1-val`, the 263R ImplicitVol checkpoints, any freehand run.
+
+**Downloaded** (download only, 0.3 GB + 1 MB of text, into `E:\MIE429-data\audit-v2\outputs\`): records,
+segmentations, probabilities and the test runs' reconstructions of the test, `-prob` and re-check runs; records,
+segmentations and probabilities of the validation ablations; records of the ResNet seed training, the 3D no-mirror
+run and the team's audit folders; every new root log. No `fitting.npz`, no checkpoint, no placement segmentation.
+The new runs name `f51cb1f` and `371a4dc`, so **Arshan fetched at 12:08 EST**: `main` moved `6b58714` → `371a4dc`
+(PRs #25, #26, #27 merged; `f51cb1f`'s tree is identical), plus five new branches.
+
+**Checked the same day:** A2.6 for the frames route on test (36 of 36 gates), A2.9 (the team's nnU-Net audit, 15 of
+15 gates) in [FINDINGS.md](FINDINGS.md), and the follow-through below. The hand-over list for Edwin is
+[HANDOVER.md](HANDOVER.md).
+
+## Follow-through on the 1 Dec fetch (main 371a4dc)
+
+Arshan fetched on 2026-12-01 at 12:08 EST. `origin/main` moved `6b58714` → `371a4dc` (merges PR #25
+`2344753`, #26 `a985c92`, #27 `371a4dc`); its tree equals `f51cb1f`'s (`fa868b2e`), the commit every new
+TRUSTED run records. New branches, all based on `371a4dc`: `feat/paired-bootstrap-clusters` (`c1f5eac`:
+`0f03793` clustered bootstrap, `4dc1f4f` sign-flip test, `c1f5eac` review fixes; the team's PR #31),
+`docs/frames-route-result` (`1414b93`), `docs/nnunet-claim-wording` (`2f554fe`), `feat/nnunet-source-ablation`
+(`2da3708`; no results yet) and `feat/nnunet-ultrabones` (`cdb93fa`; UltraBones nnU-Net 0.795 vs DynUNet
+0.527 on 9 records, not audited by team decision). Read with `git show/diff` only; nothing checked out.
+Number checks: `<scratch>/ft/docs_check.py` (log `docs_check.log`, `docs_check_b.log`), from
+`audit-v2/out/a26/a26_nnunet.json`, `audit-v2/out/a26f/a26f_frames.json`, the run records on E: and the
+branch's own `eval/paired.py`.
+
+### Status of the open items
+
+| Item | `main` 371a4dc | Branches | Evidence |
+|---|---|---|---|
+| **F-12** claim rule = "interval excludes zero" | **Open** | **Partly** on `c1f5eac`: a patient-clustered bootstrap (`--groups`) and an exact sign-flip test (`--sign-flip`) are added; the claim rule is unchanged | main `docs/evaluation.md:281-283` and `eval/paired.py:5-6` ("A claim that one run is better holds only when that interval excludes zero"); `c1f5eac` keeps both (`evaluation.md:283`, `paired.py:5-6`) and documents `--groups` only (`evaluation.md:284-286`). The locked test record makes the **clustered interval** the claim rule ("if the two intervals disagree … the claim follows the patient-clustered interval"; `locked-2d-test-record.md`, "Primary analysis"). A2.8 measured that interval at 13.8 % false positives with 6 patients (median 12.5 %), so A2.8's result still applies. On today's results no claim depends on it: every claim the team makes also has sign-flip p = 0.031 (2D vs 3D nnU-Net; nnU-Net vs DynUNet, all four volumes; hard-mask fusion on validation). One validation sentence leans on it: "mirroring off: slightly lower" rests on a clustered interval ending at −0.00003 with patient p = 0.22 (the doc does call the evidence weak) |
+| Kidney-unit sign-flip next to the patient one | – (new on the branch) | **Open** on `c1f5eac` | Every unclustered entry the script writes with `--sign-flip` carries `sign_flip` over the 8 kidneys as independent units (`paired.py:132-133`, `unit: "subjects"`): p = 0.0078 for 2D vs 3D nnU-Net (`paired_test_locked.json`), below the 6-patient floor of 0.031. The docs quote only the clustered p, but the kidney-level p sits in the shared file labelled "subjects", not "kidneys (not independent)". Suggest: no `sign_flip` without `--groups` on TRUSTED, or label it |
+| **F-13** nnU-Net labelled `FAITHFUL` | **Open** | **Open**; `docs/nnunet-claim-wording` adds a `research_methods.md` row `NnUNetSegmenter` = `faithful_integration` with no schedule note | main `seg/nnunet.py:37`, `seg/frame_nnunet.py:36` (notes say only "official … training and inference"); the test run's metadata still records `faithful_integration` for the 2D route; branch `research_methods.md:13`. The branch's `nnunet.md:135-` does state one fold, 250 epochs, one seed, and "the paper's 5-fold protocol has not been run" (limit 6), so the doc text is honest where the label is not |
+| **F-14** nnU-Net version null | **Resolved** | – | main `cli/nnunet.py:411,429` (`importlib.metadata.version("nnunetv2")`) |
+| **F-15** freehand "headroom" sentence | **Open** | Not touched | main `docs/realism.md:200-202` unchanged ("this is the headroom a pose-refining method can show on this data") |
+| **F-16** `first_better_subjects` ignores direction | **Open** | **Open** on `c1f5eac` | main `eval/paired.py:63`; branch `paired.py:93` (`differences > 0`). Harmless for every Dice entry; still wrong for MSSD/HD95/error volumes |
+| F-03 `DEFAULT_METRICS` whole-grid `reference/ssim` | **Open** | Not touched | main `eval/results_table.py:22-32` (lists `reference/ssim`, not `reference_common/ssim`) |
+| C1/O2 `withheld_dice` in default columns; input-plane Dice | **Open** | Not touched | same tuple has no `withheld_dice`; no input-plane Dice anywhere. The frames route records `frame_segmentation/withheld_dice` (its own route only) |
+| Human band in the tables | **Open** in `results_trusted.md` | **Partly** on `docs/nnunet-claim-wording`: limit 3 gives A1 vs A2 0.947 and nnU-Net vs each annotator 0.910 / 0.914 | main `results_trusted.md:537-543` still "Not yet in this table"; `docs/frames-route-result`'s new table has no band |
+| F-04 line 67 headlines seed 0 | **Open** | Not touched (the new nnU-Net sections do mark seed 0 "†, the best of its three seeds") | main `results_trusted.md:67` ("Dice 0.80 ± 0.07") vs `:81` ("quote … 0.77 ± 0.03") |
+| F-08 "Updated November 17" | **Open** | **Open** on `docs/nnunet-claim-wording`, which edits the file (adds nnU-Net rows) but keeps line 3 | `research_methods.md:3` on both |
+| "exactly" → "to 1e-6 dB" | **Open** | Not touched | main `results_trusted.md:20` |
+| `--split` drive-colon bug | **Open** | Not touched | main `cli/results.py:17` (`spec.partition(":")`) |
+| Stale `research_methods.md` "real references cannot become training targets" | Resolved (since `6b58714`) | – | main `research_methods.md:57` |
+| 371R slip | Resolved | – | no "371R" left in main `results_trusted.md` |
+| "Protocol v1.1" name | **Open** | Not touched | main `evaluation.md:208` still "Revision 2026-11-29 (audit fixes)" |
+| A2.7: `git_diff.patch` not uploaded (nnU-Net 3D test runs) | **Resolved** | – | 4 patches uploaded 2026-11-30 21:39 (listing `bucket_2026-12-01.txt`) |
+| A2.7: `rescored.json` lacks its commit | **Open** | – | new `rescored.json` files record `metrics_sha256`, `tau_from` + SHA-256, but no commit (`eval/thresholds.py:113-121`; `scripts/score_threshold_variants.py:126`) |
+| A2.7: threshold grid's lower edge | **Partly** | – | the 2D tuning used 0.05–0.80 (interior 0.40, `threshold_nnunet2d_val.json`), but the default stays `--grid 0.20:0.80:0.05` (`scripts/tune_foreground_threshold.py:53`), so 3D nnU-Net's 0.20 is still an edge value, now reported as one |
+| A2.7: tuning script records the folder's commit, no dirty flag | **Partly** | – | `_commit()` = `git rev-parse HEAD` of the script's own checkout (`tune_foreground_threshold.py:40-46`), still no dirty flag; the new 2D record was written from a clean `f51cb1f` |
+| A2.7: script + segmentations behind `nnunet3d_true_volume_test.json` | **Partly** | – | `outputs/audit-nnunet-report/scripts/truevol.py` and `audit-nnunet-truevol/` are in the bucket, not in Git (`git grep` finds no true-volume script on any ref) |
+| A2.7: `fp-analysis` volumes on another grid | Open (no change) | – | nothing new |
+| A2.7: `trusted-dynunet-v1-val` missing | **Open** | – | still 0 objects in `bucket_2026-12-01.txt`. Two new claims rest on it: DynUNet's tuned threshold 0.45 (`rescored.json`: `tau_model_checked: false`) and "validation 0.889 against 0.818" (`nnunet.md:177`) |
+| A2.7: scripts behind `val_gate.json`, combined `selection.json`, `val_field_of_view.json` | **Open** | Not on any branch | `git grep` on main and every new branch finds no writer (`scripts/select_frame_checkpoint.py` writes `checkpoint_selection.json`; `training/diagnostics.py`'s `selection.json` is another file) |
+| A2.7: nnU-Net 2D export diff | Open (no change) | – | the export predates this fetch |
+| New on main (PR #27 review): selection safeguards | – | – | `eval/thresholds.py`: tie-breaking distance rounded to 1e-9 (`:64-65`), `require_validation_run` refuses an incomplete validation run (`:212-217`), `model_fingerprint` / `run_model_fingerprint` (`:221-246`), atomic + locked `rescored.json` merge (`:84-136`). None changes a recorded number: the scorer, `score_labels` and `metrics.py` are byte-identical between `d9cbd65` and `371a4dc` (`git diff --stat`) |
+
+### The two docs branches: every number checked
+
+`docs/frames-route-result` adds a section to `results_trusted.md` (`:537-625`) and two lines to
+`training.md`; `docs/nnunet-claim-wording` adds "TRUSTED kidney result" to `nnunet.md` (`:135-232`), a
+subsection to `results_trusted.md` (`:374-400`), and updates the README, `research_methods.md` and
+`training.md` (official nnU-Net no longer "unimplemented"). Both read as the team's final wording for the
+slides and the report.
+
+| Claim | Doc says | Audited value | Verdict |
+|---|---|---|---|
+| Frames route, test mean (Dice / MSSD / HD95 / FP / FN / FP > 10 mm) | 0.781 / 4.22 / 18.8 / 38.2 / 35.0 / 27 % | records: 0.7806 / 4.217 / 18.80 / 38.19 / 35.03 / 26.8 % (mean of per-kidney fractions) | Right |
+| nnU-Net 3D, same row | 0.920 / 1.45 / 4.3 / 9.4 / 17.1 / 0 % | 0.9195 / 1.449 / 4.30 / 9.43 / 17.06 / 0 (A2.6) | Right |
+| DynUNet, same row | 0.795 / 4.58 / 23.7 / 42.9 / 30.8 / 36 % | 0.7952 / 4.580 / 23.66 / 42.89 / 30.83 / 36.5 % (`-prob` rerun = `-lcc` Dice exactly; A2.1) | Right. The 36 % is the mean of per-kidney fractions; volume-weighted it is 42 % (A2.1 note) — say which |
+| Times | 11.4 s model + 45.3 s fusion; 2.8 s; 1.6 s | 11.42 + 45.25 (`segmentation_inference_seconds` 56.69, the rest is overhead); 2.83; 1.49 (`-prob`) / 1.58 (`-lcc`) | Right (RTX 2070 in every run) |
+| 2D vs 3D nnU-Net | −0.139, clustered [−0.229, −0.094], kidney [−0.212, −0.093], p = 0.031, lower on 8 / 8 kidneys, patient mean −0.152 | `paired_test_locked.json`: −0.1389 [−0.2288, −0.0935] / [−0.2117, −0.0928]; patient sign-flip 0.03125; 8 / 8; −0.1516 | Right; claim supported by the exact test |
+| 443R | 0.530 vs 0.911, 120 ml missed | 0.530 / 0.911 / 120.3 ml | Right |
+| 462 distinct resamples | 462 | C(11, 6) = 462 | Right |
+| 2D vs DynUNet | −0.015 [−0.097, +0.050]; kidney [−0.087, +0.042]; p = 0.84; "no difference shown, not evidence of equivalence" | −0.0146 [−0.0968, +0.0499] / [−0.0875, +0.0421]; 0.844 | Right, well worded |
+| Secondaries (tuned 0.40; no LCC) | 0.780, −0.143 [−0.222, −0.101]; 0.768, −0.152 [−0.242, −0.104]; vs DynUNet −0.013 [−0.082, +0.051], −0.024 [−0.102, +0.044] | `paired_test_locked_secondary.json`: all equal at printed precision; sign-flip 0.031 / 0.031 / 0.875 / 0.75 | Right |
+| "all three thresholds … were fixed on validation before the test scores were read" (`:602-603`) | 2D 0.40, 3D nnU-Net 0.20, DynUNet 0.45 | 2D: written 05:00 UTC from the clean re-check, before any 2D test score (team record; the file reproduces, A2.6 test). 3D nnU-Net 0.20: tuned on validation, but after its own test run existed (13:53 UTC Nov 30; team audit item 7). DynUNet 0.45: `trusted-dynunet-v1-val/threshold.json` is not in the bucket; `tau_model_checked: false` | **Partly unverifiable.** True of the 2D test; for DynUNet's 0.45 the evidence is missing. Suggest "fixed before the 2D test scores were read" |
+| "an equal-effort 3D nnU-Net" (`:548`) | equal effort | 3D: 84 cases incl. 42 source volumes, mirroring on all three axes, uncapped plan; 2D: frames, lateral mirroring, memory-capped batch 101. Same framework, schedule (250 epochs), fold (0) | **Overclaim.** The doc names only the memory cap. The team's own `nnunet.md` limit 4 calls the 3D comparison "two training recipes". Suggest "a 3D nnU-Net with the same framework and schedule (it also trained on source volumes)" |
+| Missing caveats in the frames section | – | No mention of the healthy-only test set, one fold / one seed for either nnU-Net, or the annotator band (`git diff` greps empty) | **Add** (they are in `nnunet.md`, which the section links) |
+| Validation bullet (`:610-618`): 0.822 vs 0.889; ResNet 0.836, seeds 0.844 / 0.839, mean 0.839, SD 0.004; tie band 0.065 | as stated, labelled "validation only, descriptive" | 0.8224 / 0.8892; 0.8355 / 0.8435 / 0.8392, mean 0.8394, SD 0.0040; band 0.0646 | Right, and kept apart from test |
+| Hard-mask fusion "slightly worse, by 0.002" | clustered [−0.0026, −0.0007] | −0.0016; patient sign-flip p = 0.031 (0 of 6 patients higher) | Right (exact test supports it) |
+| Mirroring off "slightly lower, by 0.005; the evidence is weak" | clustered [−0.0091, −0.00003], kidney [−0.0129, +0.0013], p = 0.22 | −0.0048; patient p = 0.219 (2 of 6 higher) | Numbers right; "slightly lower" is an F-12 claim (only the clustered interval excludes 0). Suggest "no difference shown (p = 0.22)" |
+| "cuts 2D model inference from about 10 s to 6.4 s" | ~10 → 6.4 s | `frame_inference_seconds` on validation: 11.08 (original) / 10.82 (re-check) → 6.43 | Minor: "about 11 s" |
+| nnU-Net 3D table (`nnunet.md`, `results_trusted.md:374-`), four volumes: Dice ± SD, DynUNet ± SD, clustered difference intervals | 0.920 ± 0.030 / 0.795 ± 0.065 / +0.124 [0.094, 0.153]; 0.917 ± 0.032 / 0.735 ± 0.085 / +0.182 [0.152, 0.231]; 0.918 ± 0.030 / 0.772 ± 0.072 / +0.146 [0.114, 0.183]; 0.879 ± 0.066 / 0.473 ± 0.159 / +0.407 [0.312, 0.503] | all equal at printed precision (A2.6 per-kidney values; the branch's own `paired_bootstrap(groups=…)`, seed 0) | Right |
+| MSSD / HD95 (± SD) | 1.4 ± 0.5 / 4.3 ± 1.6; 1.5 / 4.5; 1.5 / 4.4; 2.2 ± 1.4 / 7.0 ± 4.9; DynUNet 4.6 / 23.7, 6.6 / 35.4, 5.5 / 29.0, 9.4 / 35.0 | 1.45 ± 0.47 / 4.30 ± 1.63; 1.50 / 4.54; 1.47 / 4.38; 2.18 ± 1.35 / 7.00 ± 4.92; 4.58 / 23.66, 6.61 / 35.36, 5.48 / 28.96, 9.40 / 35.03 | Right |
+| Patient-weighted differences, 95 % t-interval on 6 patient means | +0.133 [0.096, 0.170], +0.197 [0.146, 0.248], +0.157 [0.114, 0.199], +0.406 [0.242, 0.571] | equal | Right (the team's own audit report, item 9, still mixes +0.124 with the patient interval; the doc branch fixed it) |
+| 6 / 6 patients, 8 / 8 kidneys in every row; p = 0.031 | as stated | 6 / 6, 8 / 8, p = 0.031 on all four volumes | Right |
+| Seeds | 0.795 / 0.743 / 0.783, mean 0.774; vs seeds 1, 2: +0.195 / +0.145 per patient (+0.177 / +0.136 per kidney) | 0.7952 / 0.7426 / 0.7834; +0.195 / +0.145; +0.177 / +0.136 | Right |
+| Tuned 0.20 on test | 0.923 / 0.919 / 0.921 / 0.890 | 0.9227 / 0.9190 / 0.9209 / 0.8900 | Right |
+| 17 held-out kidneys | 0.907 [0.875, 0.939] per patient (12), 0.904 over kidneys | 0.9070 [0.875, 0.939]; 0.9035 | Right. Note it pools validation kidneys, which chose nothing for the 0.5 headline (final checkpoint, untuned) |
+| Lesion kidneys in validation | 0.73 and 0.81 | 314L 0.732, 314R 0.809 (pipeline scoring, A2.6 frames) | Right |
+| "Validation (9 kidneys): 0.889 against 0.818" (`nnunet.md:177`) | labelled validation, own bullet | 0.8892 audited; DynUNet's 0.818 is from the team's `val_gate.json` (its run `trusted-dynunet-v1-val` is not in the bucket) | Right as labelled; DynUNet's side unverifiable |
+| "Each row was scored once, after validation" | – | validation run 13:41 UTC, test 13:53 UTC on 30 Nov | Right |
+| Placement 0.902 / 0.909 / 0.897, prior 0.58; freehand 0.904; annotators 0.910 / 0.914 / 0.947; true volume 0.913 / 0.914 | as stated | 0.947 = B3; the rest are the team audit's | Checked in A2.9: they reproduce from its files (one range, "3–10 points where truncated", is really 0.5–10.1) |
+| "official nnU-Net v2 integration … supported" (README); `faithful_integration` row (`research_methods.md:13`) | – | one fold × 250 epochs | F-13 (label), see above; the README wording itself is fair |
+| "beats the paper" | not claimed: "must not be described as better than the paper's" | – | Right |
+
+**No wrong number in either docs branch.** Three wording points: "equal-effort" (overclaim), "all three
+thresholds … fixed on validation" (DynUNet's evidence missing; 3D's was tuned after its test run existed),
+"mirroring off: slightly lower" (F-12-style); and the frames section lacks the healthy-only, one-fold and
+annotator caveats.
+
+### Tests on `371a4dc`
+
+From a `git archive 371a4dc` copy in the scratchpad (Windows, CPU, `-m "not gpu and not external"`, no `-x`):
+**608 pass, 13 fail, 19 skipped** (10 deselected), 5 min 48 s. Log: `audit-v2/out/tests/pytest_371a4dc.txt`.
+Against `d9cbd65` (598 / 11 / 19): every old failure still fails, no old failure is fixed, and the two new
+failures are Windows-only, like the 11:
+
+- `test_nnunet_export.py::test_export_fails_instead_of_hanging_when_a_worker_is_killed`:
+  `multiprocessing.get_context("fork")` (`training/nnunet_volumes.py:189`) does not exist on Windows (the
+  same cause as the frames export's guard test, A2.2).
+- `test_threshold_tuning.py::test_concurrent_merges_keep_every_writers_metrics`: Windows has no `fcntl`, so
+  the new case lock is a no-op (`eval/thresholds.py:91-95`), and two threads' `os.replace` onto the same
+  `rescored.json` collide (`WinError 32`). On Linux the lock serialises them. Consequence for us only: never
+  run two rescoring scripts on one run folder at once on Windows.
+
+No failure is in the metric, scoring, bootstrap or selection code.
+
+### For Edwin (still open)
+
+1. **F-12:** make the exact patient sign-flip test the claim rule (`evaluation.md:283`, `paired.py:5-6`, and
+   the study records' "the claim follows the patient-clustered interval"); keep intervals descriptive. Drop or
+   relabel the kidney-unit `sign_flip` in unclustered entries (p floor 0.0078 is not a 6-patient p).
+2. **F-16:** `first_better_subjects` direction (`paired.py:63` main, `:93` branch).
+3. **F-13:** `FAITHFUL` → note "reduced schedule: 1 fold, 250 epochs" (3D), `ADAPTED` (2D) — and the new
+   `research_methods.md:13` row.
+4. **F-15:** `realism.md:200-202` headroom sentence.
+5. **Docs branches:** "equal-effort" (`results_trusted.md:548` on `docs/frames-route-result`); "fixed on
+   validation before the test scores were read" (`:602-603`); "slightly lower" → "no difference shown"
+   (`:616`); add healthy-only / one fold / annotator band to the frames section; "about 11 s" (`:618`).
+6. **Records:** upload `trusted-dynunet-v1-val` (DynUNet's 0.45 threshold and its validation 0.818 rest on
+   it); commit (+ dirty flag) in `rescored.json` and the tuning script; the writers of `val_gate.json`,
+   the combined `selection.json` and `val_field_of_view.json`; `truevol.py` and the other audit scripts into
+   Git if their numbers stay in the docs.
+7. **Carry-overs:** `DEFAULT_METRICS` (`reference_common/ssim`, `withheld_dice`), input-plane Dice or the
+   O2 deviation, the annotator band in `results_trusted.md`, line 67's seed headline, "Updated November
+   17", "exactly" → "to 1e-6 dB", the `--split` colon bug, "protocol v1.1" in `evaluation.md:208`.
 
 ## What changed in the repo
 

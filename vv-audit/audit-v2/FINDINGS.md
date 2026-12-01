@@ -1,6 +1,6 @@
 # SonoVision repo audit, second pass: findings (from 2026-11-30)
 
-Arshan Ghanbari · started 2026-11-30 · code: `origin/main` = `6b58714`, open branches up to `d9cbd65`.
+Arshan Ghanbari · started 2026-11-30 · code: `origin/main` = `6b58714`, open branches up to `d9cbd65`; from 1 Dec `main` = `371a4dc` (PRs #25–#27 merged).
 Plan: [PLAN.md](PLAN.md) (approved 2026-11-30). Status: [STATUS.md](STATUS.md). First pass:
 [../audit/FINDINGS.md](../audit/FINDINGS.md) (F-01 to F-11; not edited). Findings here continue from F-12.
 
@@ -9,22 +9,28 @@ evening); A2.6 for nnU-Net 3D (B12; session 5, night: the test run arrived at 19
 route, validation part (session 6, late night: the validation runs arrived at 20:51; F-16). **Not started:**
 A2.5 (blocked: no 263R ImplicitVol checkpoints), A2.6 for the frames route on test (no test run yet), A2.7
 (hand-over list), C2, D2 (2), (5), (6), D3.
+**Done on 2026-12-01** (after the fifth listing and Arshan's 12:08 fetch; `main` = `371a4dc`): A2.6 for the frames route
+on test (36 of 36 gates), A2.9 (the team's nnU-Net audit, new), A2.7 ([HANDOVER.md](HANDOVER.md)), C2, D2 (2), (5),
+(6). **Still open:** A2.5 (no 263R ImplicitVol checkpoints), the source-volume ablation (running on AWS), D3.
 
 ## Summary
 
 | ID | Severity | Finding | Where | Status |
 |---|---|---|---|---|
-| F-12 | Major (unmerged; no reported number uses it yet) | The new paired bootstrap's rule, "better if the 95 % interval excludes zero", declares a winner about 11 % of the time when there is no difference (median 12.5 %, nominal 5 %). On the 55 comparisons the docs quote now, it calls 10 more "better" than the exact patient-level sign-flip test supports | `eval/paired.py`, `scripts/paired_bootstrap.py`, `docs/evaluation.md` (branch `feat/frame-route-backbones`, `51de5d3`) | Open |
-| F-13 | Minor (unmerged) | Both nnU-Net routes are labelled `FAITHFUL`: the 3D model is 1 fold × 250 epochs (official: 5 × 1000), and the team's own doc says the 2D route is "not official in two respects" | `seg/nnunet.py:34`, `seg/frame_nnunet.py:36` (PR #26 / #27) | Open |
-| F-14 | Minor (unmerged) | The nnU-Net version in every training record is null: the code reads `nnunetv2.__version__`, which nnunetv2 2.8.1 does not define | `cli/nnunet.py` (`sonovision_training.json`) | Open |
-| F-15 | Major for any pose-refinement claim (merged doc; no reported number uses it yet) | With the freehand variant's slowly drifting tracking error, withheld frames scored at their tracked pose share the error with neighbouring fitting frames: compounding beats the true volume itself (31.6 vs 30.1 dB, 8 of 8 kidneys). A method that recovered the true poses would lose about 1.5 dB on withheld frames; its gain shows only in the 3D scores | `docs/realism.md` "Tier 1 results" (the headroom sentence) | Open |
-| F-16 | Minor (unmerged; validation file only) | `paired_bootstrap`'s `first_better_subjects` counts subjects where the first run is *higher*, whatever the metric's direction. For MSSD, HD95 and error volumes it reads backwards: `paired_val.json` gives ResNet34-UNet's MSSD "1" where it is better on 8 of 9 kidneys | `eval/paired.py:63` (`51de5d3`), `outputs/frame-route-comparison/paired_val.json` | Open |
+| F-12 | Major (merged with PR #27 on 30 Nov; no reported claim rests on it alone yet) | The new paired bootstrap's rule, "better if the 95 % interval excludes zero", declares a winner about 11 % of the time when there is no difference (median 12.5 %, nominal 5 %). On the 55 comparisons the docs quote now, it calls 10 more "better" than the exact patient-level sign-flip test supports | `eval/paired.py`, `scripts/paired_bootstrap.py`, `docs/evaluation.md` (branch `feat/frame-route-backbones`, `51de5d3`) | **Partly** (1 Dec: `c1f5eac` adds a patient-clustered bootstrap and an exact sign-flip test, but the claim rule is still "an interval that excludes zero", now the clustered one, which A2.8 measured at 13.8 % on noise; one recorded sentence already rests on it, A2.6 test part item 6) |
+| F-13 | Minor (merged with PRs #26, #27) | Both nnU-Net routes are labelled `FAITHFUL`: the 3D model is 1 fold × 250 epochs (official: 5 × 1000), and the team's own doc says the 2D route is "not official in two respects" | `seg/nnunet.py:34`, `seg/frame_nnunet.py:36` (PR #26 / #27) | Open (1 Dec: unchanged on `main` `371a4dc`; the 2D test run records `faithful_integration`) |
+| F-14 | Minor (fixed before merge) | The nnU-Net version in every training record is null: the code reads `nnunetv2.__version__`, which nnunetv2 2.8.1 does not define | `cli/nnunet.py` (`sonovision_training.json`) | **Resolved** on `main` (`371a4dc`, `cli/nnunet.py:429`) |
+| F-15 | Major for any pose-refinement claim (merged doc; no reported number uses it yet) | With the freehand variant's slowly drifting tracking error, withheld frames scored at their tracked pose share the error with neighbouring fitting frames: compounding beats the true volume itself (31.6 vs 30.1 dB, 8 of 8 kidneys). A method that recovered the true poses would lose about 1.5 dB on withheld frames; its gain shows only in the 3D scores | `docs/realism.md` "Tier 1 results" (the headroom sentence) | Open (1 Dec: `realism.md:200-202` unchanged on `main`) |
+| F-16 | Minor (merged with PR #27; validation file only) | `paired_bootstrap`'s `first_better_subjects` counts subjects where the first run is *higher*, whatever the metric's direction. For MSSD, HD95 and error volumes it reads backwards: `paired_val.json` gives ResNet34-UNet's MSSD "1" where it is better on 8 of 9 kidneys | `eval/paired.py:63` (`51de5d3`), `outputs/frame-route-comparison/paired_val.json` | Open (1 Dec: `paired.py:63` on `main`, `:93` on `c1f5eac`) |
 
 A2.1 found no defect: `score_labels` reproduces every recorded Dice, MSSD and HD95 exactly (below).
 A2.6 found none either: every nnU-Net test number reproduces exactly (21 of 21 gates), and nnU-Net 3D beats
 DynUNet for all 6 test patients on Dice, MSSD and HD95 (0.920 / 1.45 mm / 4.3 mm vs 0.795 / 4.58 / 23.7).
 The frames route's validation runs reproduce exactly too (A2.6 for the frames route): its best frame models
 tie the volume DynUNet on validation and trail nnU-Net 3D for all 6 validation patients; no test run yet.
+**1 Dec:** the frames route's locked test run reproduces exactly (36 of 36 gates): the 2D nnU-Net scores 0.781 on the 8 test
+kidneys, below nnU-Net 3D (0.920) on Dice, MSSD and HD95 for all 6 patients, and no different from DynUNet (0.795). The
+team's own nnU-Net audit reproduces from its files (A2.9; its placement test puts an image-blind floor at Dice 0.58).
 
 ## A2.8 (audit B13): the repo's paired bootstrap
 
@@ -687,6 +693,407 @@ the 9 paired comparisons rest on it; they are internally consistent); F-16; F-12
 behind `val_gate.json`, the combined `selection.json` and `val_field_of_view.json`; record the commit (and
 dirty flag) of the tuning script itself; record the nnU-Net 2D export's diff.
 
+## A2.6 for the frames route: the test run (added 2026-12-01)
+
+**Question.** The locked frames-route test run reached the bucket on 1 Dec at 06:41 EST (listing
+`listings/bucket_2026-12-01.txt`; 3,504 objects since 30 Nov 20:55, none removed or changed; see
+[STATUS.md](STATUS.md), "Fifth listing"). With it came a rerun of DynUNet seed 0 that saves its probabilities
+(`trusted-dynunet-v1-test-prob`), a re-check of the chosen model on validation
+(`frames-compounding-nnunet2d-val-final-recheck`), the 2D threshold record (`threshold_nnunet2d_val.json`), the
+team's paired analysis (`frame-route-comparison/paired_test_locked{,_secondary}.json`) and a written result
+(`validation-20261130/reports/locked-2d-test.md`, definitions in `locked-2d-test-record.md`). Do the numbers reproduce,
+is the model the one chosen on validation, and what do the comparisons support?
+
+**Runs:**
+
+| Run | What |
+|---|---|
+| `frames-compounding-nnunet2d-test` | The 8 test kidneys: the locked 2D nnU-Net (Dataset511, `nnUNetTrainer_250epochs_lateralMirror`, ResEnc M 5 GB plans, fold 0, `checkpoint_final.pth`) on the 215 fitting frames, probabilities compounded on the run grid, threshold 0.5 + largest component. `rescored.json`: `tuned/` (0.40 + LCC) and `nolcc/` (0.5, no step) |
+| `trusted-dynunet-v1-test-prob` | DynUNet seed 0 rerun at `f51cb1f`, saving `foreground_probability.nii.gz`; `rescored.json`: `tuned/` (0.45 + LCC, from `trusted-dynunet-v1-val/threshold.json`, which is not in the bucket) and `nolcc/` |
+| `frames-compounding-nnunet2d-val-final-recheck` | The locked model rerun on the 9 validation kidneys at `f51cb1f`; the source of the 2D threshold record |
+| `frame-route-comparison/` | `threshold_nnunet2d_val.json` (0.40, grid 0.05–0.80), `paired_test_locked.json` (primary: kidney and patient-clustered bootstrap, sign-flip), `paired_test_locked_secondary.json` (tuned and no-LCC), `paired_val_ablations.json` (hard-mask fusion, mirroring off) |
+
+**Method** (`scripts/a26_frames_test.py`; `score` 3.5–5.5 min per test kidney, `recheck` 3.5–4 min per validation
+kidney, run as 4 processes, 20 min in all; `analyse` seconds; outputs `out/a26t/`, log `out/a26t/analyse_log.txt`).
+Downloaded 0.3 GB (records, segmentations, probabilities, the test runs' reconstructions) to
+`E:\MIE429-data\audit-v2\outputs\`. `score_labels` runs from a `git archive` copy of `d9cbd65`: the scorer, metrics,
+resampling, IO and `threshold_probability` are byte-identical to `main` `371a4dc` (`git diff --stat`; only
+`thresholds.py`'s tie rounding, rescore lock and two guards changed). The team's clustered bootstrap runs from a copy
+of `4dc1f4f`, the commit its record names. The test kidneys are scored against the 0.6 mm cache, the validation
+kidneys against session 6's rebuilt references.
+
+**Gates: 36 of 36 passed** (`out/a26t/analyse_log.txt`).
+
+- **Reproduction.** 2 runs × 3 label rules × 8 kidneys reproduce every recorded Dice, MSSD, HD95 and label-error
+  value (`metrics.json`, `rescored.json`) exactly (difference 0.0); a NumPy Dice agrees; own labels =
+  `threshold_probability(p, 0.5)` + largest component, and = an independent SimpleITK component, voxel for voxel.
+- **The DynUNet rerun is the audited DynUNet.** Its labels equal `trusted-dynunet-v1-test-lcc`'s voxel for voxel on all
+  8 kidneys, and at 0.5 without the step they equal the original `trusted-dynunet-v1-test`'s; same checkpoint SHA-256
+  (`bbd1f1dd…`). So its label errors stand in for the `-lcc` run's, which records none.
+- **Same reconstruction and frames.** Both runs' reconstructions equal nnU-Net 3D's test volumes (= the locked
+  baseline, A2.6) voxel for voxel; 2,016 segmentation-independent metrics equal nnU-Net 3D's records exactly; the 215
+  fitting frame ids are the same.
+- **The model is the one chosen on validation.** Checkpoint SHA-256 `57b7892d…` on every kidney = the bucket's
+  `checkpoint_final.pth` (hashed while streaming on 30 Nov); fingerprint and plans SHA-256 = the validated
+  `frames-compounding-nnunet2d-val-final` run's and the threshold record's; test-time mirroring on the lateral axis
+  only; `training_subjects_known: true`. The config differs from the validated run only in `experiment_name`,
+  `logging.save_dir` and `split`.
+- **Provenance and split.** All three runs are clean at `f51cb1f`, whose tree equals `main` `371a4dc`'s
+  (`fa868b2e`); all record an RTX 2070; every `splits.json` = `trusted-dynunet-v1`'s; test = the 8 test kidneys.
+- **Re-check and threshold.** The re-check reproduces its own records exactly, and its labels follow the rule. Against
+  the original validation run it differs by 14–66 voxels per kidney (Dice up to 4.3e-5; mean 0.822399 vs 0.822394, as
+  the team says); the team reads it as GPU non-determinism in the 2D inference (likely, not proven; a third run gave
+  0.822390). The probabilities' file SHA-256 equals the threshold record's; its
+  whole grid (16 thresholds × 9 kidneys) recomputes exactly in Dice-only mode, and its rule gives 0.40.
+- **The team's paired files.** Every per-kidney difference and mean reproduces from our rescoring; the kidney-level
+  intervals reproduce exactly with the repo's `paired_bootstrap` (seed 0); the clustered intervals reproduce exactly
+  with `4dc1f4f`'s function and lie within 0.0021 of the exact enumeration over all 6⁶ patient resamples; the cluster
+  sign-flip p and patient means reproduce. The validation ablations (hard-mask fusion, mirroring off, 3D mirroring)
+  reproduce from the records.
+
+**Results** (8 test kidneys, 6 patients, none with a lesion; same compounded volume and largest-component step for all
+three; exact patient sign-flip test, p = 0.031 = all 6 patients agree):
+
+| On compounding | Dice | MSSD (mm) | HD95 (mm) | Extra (FP) ml | Missed (FN) ml | Extra > 10 mm out | O2 withheld Dice | Labelling time (s, RTX 2070) |
+|---|---|---|---|---|---|---|---|---|
+| nnU-Net 3D (A2.6) | **0.920** | **1.45** | **4.3** | 9.4 | 17.1 | 0 % | **0.900** | 2.8 |
+| DynUNet seed 0 + LCC | 0.795 | 4.58 | 23.7 | 42.9 | 30.8 | 36 % (42 % by volume) | 0.697 | 1.5 |
+| **Frames route, 2D nnU-Net (locked)** | **0.781** | **4.22** | **18.8** | 38.2 | 35.0 | 27 % (28 % by volume) | 0.707 | 56.7 = 11.4 model + 45.2 fusion |
+| Annotator 1 vs 2 (B3) | 0.947 | 1.03 | 2.9 | | | | | |
+
+| Kidney | Frames route | nnU-Net 3D | DynUNet | Frames: extra / missed ml | Frames HD95 mm |
+|---|---|---|---|---|---|
+| 263L | 0.813 | 0.905 | 0.794 | 32.8 / 23.3 | 14.2 |
+| 263R | 0.826 | 0.921 | 0.774 | 63.8 / 33.4 | 24.3 |
+| 443R | **0.530** | 0.911 | 0.767 | 31.5 / **120.3** | 23.4 |
+| 466L | 0.856 | 0.951 | 0.923 | 41.8 / 17.8 | 23.4 |
+| 466R | 0.839 | 0.960 | 0.854 | 43.6 / 4.3 | 19.6 |
+| 711L | 0.853 | 0.937 | 0.787 | 47.6 / 9.1 | 16.9 |
+| 721L | 0.712 | 0.868 | 0.732 | 18.4 / 34.9 | 16.8 |
+| 738R | 0.815 | 0.902 | 0.731 | 26.1 / 37.2 | 11.7 |
+
+1. **The frames route loses to nnU-Net 3D on every metric for every patient.** Dice −0.139 (per kidney; −0.152 per
+   patient), MSSD +2.8 mm, HD95 +14.5 mm: worse on 8 of 8 kidneys and 6 of 6 patients each (p = 0.031). The team's
+   claim ("segmenting frames in 2D and compounding the probabilities was worse than segmenting the reconstructed volume
+   with a 3D nnU-Net") is supported by the exact test, not only by its interval.
+2. **Against DynUNet it shows no difference.** Dice −0.015 (3 of 6 patients higher, p = 0.84), MSSD −0.36 mm (3 of 6,
+   p = 0.38), HD95 −4.9 mm (4 of 6, p = 0.13). The team words this correctly: no difference shown, not evidence of
+   equivalence, and a comparison with the existing baseline rather than a test of the route.
+3. **The secondaries change nothing.** Tuned 0.40: 0.780 (vs nnU-Net 3D at 0.20: −0.143, p = 0.031; vs DynUNet at 0.45:
+   −0.013, p = 0.88). Without the component step: 0.768 (−0.152, p = 0.031; vs DynUNet −0.024, p = 0.75). The step adds
+   +0.013 for the frames route because, unlike nnU-Net 3D (one piece on 31 of 32 volumes), its fused labels come in
+   10 to 109 pieces per kidney before the step (443R: 109); the largest component is kept on all 8.
+4. **Validation to test: 0.822 → 0.781.** Validation chose the checkpoint and the model, so some optimism is expected;
+   443R (0.530, 120 ml missed, against 31 ml for nnU-Net 3D) is the largest single loss, and the other 7 kidneys are also
+   below nnU-Net 3D by 0.084–0.157. Not explained here: why the route misses most of 443R. Its fusion, frames and grid
+   are the same as nnU-Net 3D's, so the 2D model's per-frame output is where to look.
+5. **O2 adds a twist.** Resliced at the withheld planes, the fused labels score 0.707, while the 2D model on the withheld
+   images themselves scores 0.638 (`frame_segmentation/withheld_dice`): fusing many frames beats the single-frame
+   prediction it is built from, yet stays far below nnU-Net 3D's 0.900.
+6. **Statistics (F-12).** No claim here depends on the interval rule: the primary claim has p = 0.031, and the
+   secondary (vs DynUNet) is not claimed. Two things to keep out of the slides: the unclustered entries in
+   `paired_test_locked.json` carry a sign-flip over the 8 kidneys as independent units (p = 0.0078, below the 0.031 that
+   6 patients allow; labelled `unit: "subjects"`), and the validation ablation "mirroring off: slightly lower" rests on
+   a clustered interval whose upper end is −0.00003 *exactly* (the enumeration over all 6⁶ resamples agrees, so it is not
+   Monte Carlo noise) while the exact patient test gives p = 0.22 (2 of 6 patients the other way). That is F-12's
+   mechanism in a recorded sentence. Hard-mask fusion's −0.0016 is supported by the exact test (p = 0.031); 3D
+   mirroring off (−0.0025, p = 0.53) is correctly called no difference.
+7. **The order-of-events deviation the team discloses checks out as harmless.** The test run was launched (04:02 UTC)
+   before the definitions record (04:04) and before the validation re-check; the re-check reproduces the locked
+   validation score, the threshold record was written at 05:00 UTC from the re-check, and every rescored file names it by
+   SHA-256. We cannot see when a score was first read; the files are consistent with the team's account.
+
+**No defect and no new numbered finding.** The frames route's test result reproduces exactly and the model is the one
+chosen on validation. F-12 (claim rule) and F-13 (`faithful_integration` on the 2D route) still apply.
+
+**How to quote it:**
+
+- "On the 8 healthy test kidneys (6 patients), the frames route with a 2D nnU-Net scored Dice 0.78 (HD95 18.8 mm),
+  below a 3D nnU-Net on the compounded volume (0.92, 4.3 mm) for all 6 patients, and no different from DynUNet (0.80)."
+- Beside it: the annotators (0.947), the placement floor (0.58, A2.9), one fold and one training run for both
+  nnU-Nets, the 2D plan's memory cap, and "resliced, not freehand".
+- The 3D nnU-Net is "the same framework and schedule", not "equal effort": it also trained on 42 source volumes and
+  mirrored on all three axes (C2).
+- Never quote the frames route's validation 0.822 beside its test 0.781, or the kidney-level p = 0.0078.
+
+**For Edwin (A2.7, in [HANDOVER.md](HANDOVER.md)):** relabel or drop the kidney-unit sign-flip; "slightly lower" →
+"no difference shown (p = 0.22)"; upload `trusted-dynunet-v1-val` (DynUNet's 0.45 rests on it).
+
+## A2.9: the team's nnU-Net audit (checked 2026-12-01)
+
+**Question.** On 30 Nov / 1 Dec a team session audited the 3D nnU-Net result (PR #26, head `351afef`) and pushed
+its outputs to `outputs/audit-nnunet-*` (pushed 30 Nov 23:04 EST; report `audit-nnunet-report/report.md`,
+with an erratum added 1 Dec; the copy as delivered is `validation-20261130/audit-report-as-delivered-2026-12-01.md`).
+Its verdict: no bug, six caveats. Do the report's numbers follow from its own output files, do they agree with
+A2.3, A2.6 and B3 where they overlap, and are its methods sound? Above all item 2b, which measures how much
+the mask-derived sweep placement (first-pass F-05, rated Minor) gives away.
+
+**Method** (`scripts/a29_team_audit.py`, seconds; outputs `out/a29/a29_team_audit.json`, `out/a29/a29_log.txt`).
+Records tier only (about 1 MB of JSON and logs, plus the per-kidney `audit.json` files; no segmentation or
+reconstruction of the audit was downloaded). The 14 scripts in `audit-nnunet-report/scripts/` were **read as
+text, never run**. The checker recomputes every number of the findings table from the team's files, and the
+statistics (item 9, the erratum, item 10) from our own copies of the run records. It separates **gates**
+(files reproduce from files) from **claims** (a sentence of the report checked against its own files).
+
+**Gates: 15 of 15 passed.**
+
+| Gate | Worst |
+|---|---|
+| Placement `summary.json`: all 17 fields × 5 variants recompute from the 40 per-kidney `audit.json` | 0.0 |
+| "Fully observed" is a geometric rule fixed before segmentation: `reference_fraction_observed ≥ 0.995` (0.998 also fits) reproduces its count and means in all 5 variants; the kidney-margin rule does not | – |
+| Placement `base` (cache off) reproduces the recorded test runs: nnU-Net and DynUNet-with-largest-component, 96 shared label metrics | Dice 3.6e-6, any metric 1.7e-3 ml (8 voxels on 263R, 466L: GPU noise) |
+| The DynUNet in the placement runs is the largest-component one (`-lcc`: 0.0; raw DynUNet: 1.0e-2) | – |
+| Every variant's recorded mask box = the pipeline's recorded `placement_bounds_mm` (so the patch saw the same mask) | 0.0 |
+| Offsets inside the declared ranges, and the reconstruction grid moved with them (box-centre shift in x/z, min-y face in y) | 0.000 mm |
+| Position prior built from the 42 training kidneys only (= the split's train); val and test lists = the split's; its means recompute | 0.0 |
+| Independent scorer's `pipeline_dice` = our records (nnU-Net and DynUNet, 8 kidneys) | 0.0 |
+| Their A1 vs A2 Dice at 0.3 mm = our B3's, per kidney | 0.0 |
+| Training labels: 51 kidneys × 2, 0 ignore voxels (A2.3: 0 in 102), STAPLE the best match for all 102 | – |
+| A2.6's per-kidney nnU-Net Dice = the records the team's statistics use | 0.0 |
+| `statistics.json`: means, minima, counts, sign tests, t-intervals on patient means, SD (ddof 1), 4 reconstructions | 0.0 |
+| Its cluster-bootstrap intervals = the exact enumeration of all 6⁶ patient resamples | 1e-16 |
+| Item 7: every nnU-Net test run is argmax (`foreground_threshold: null`) with `checkpoint_final.pth` | – |
+| Item 1 (leak.json): 59 kidneys / 39 patients, test patients own exactly the 8 test kidneys, 102 export cases with none of a test patient, 84 / 18 cases, no train/val patient overlap, no duplicate files or arrays; agrees with `trusted-dynunet-v1/splits.json` | – |
+
+**Claims: 11 of 17 hold as printed; the 6 others differ in the third decimal or in a range, and none changes a
+verdict.**
+
+| Report says | Files say |
+|---|---|
+| Loose, kidney fully inside: 0.917 vs 0.921 (n = 7) | 0.9165 vs 0.9208 (0.916 vs 0.921) |
+| "Where it is truncated the loss is 3–10 points on that kidney" | 0.5 to 10.1 points. Kidneys with more than 3 % outside the swept volume (7 rows) lose 2.6 to 10.1; those with 0.5–3 % outside (5 rows) lose 0.5 to 1.2 |
+| Worst: 263R 0.922 → 0.821 | 0.9215 → 0.8207 (0.921 → 0.821; the volume-centred variant) |
+| Training labels: Dice ≥ 0.988; mirrored 0.23–0.49 | Minimum 0.98769 (0.988 only rounded up). 0.23–0.49 are the means per mirrored axis; one case reaches 0.817 under a y-flip, still far below |
+| True volume: "per kidney within 0.005" of the author's 0.914 | Within 0.0056; author mean 0.9137 |
+| DynUNet seeds: SD 0.027 | 0.0276 (0.028, as `b2_seeds_v2` says) |
+
+Held as printed: the four placement means and their observed-part values, freehand (0.904, −0.016; DynUNet 0.800),
+shift inside (0.927 vs 0.934, n = 3), nnU-Net above DynUNet on 8 of 8 in every variant, true volume 0.913, 128³ 0.914,
+padding agreement 1.0000, crops 0.870 vs 0.931 (n = 32), the erratum's table, item 10 (17 kidneys / 12 patients, 0.904
+kidney-weighted, 0.907 [0.875, 0.939] patient-weighted, lesion-weighted 0.906, lesion validation kidneys 0.73 / 0.81),
+item 8 (721L identical on all 38 non-timing metrics, 263L Dice 0.905403 vs 0.905401, DynUNet 32 of 32 on both; only
+timings and the cache flag differ), item 1's leakage numbers (51 of 51 identified; speckle pairs 0.007–0.031; controls
+1.00 / 0.69), and the scorer, annotator and mirror numbers of items 4 and 5.
+
+**What the placement variants actually change** (code read: `placement.py`, `placement_fh.py`). Each variant
+monkeypatches `sonovision.data.reslice.foreground_bounds_mm`, the function that returns the expert mask's
+bounding box. `reslice_sweep` looks it up as a module global (`reslice.py:193`, `351afef`), so the patch takes effect,
+and the grid moved exactly with the box (residual 0.000 mm). The probe starts 5 mm above the box's min-y face and the
+sweeps are centred on the box in x and z, so the grid encodes the box centre (x, z) and its top face (y).
+
+| Variant | What moves | Is the mask still used? |
+|---|---|---|
+| `base` | Nothing; cache off | Yes, as in the pipeline |
+| `shift` | The box, rigidly: ±10–20 mm in x and z, probe 10–30 mm farther in y (one draw per kidney, seeded by name) | Yes, offset from it. Depth moves one way only (farther), so truncation is at the deep end |
+| `loose` | Each face grown 0–25 mm: the centre moves up to 12.5 mm and the probe up to 25 mm farther | Yes |
+| `volcentre` | x and z centre from the scan volume's corners | **Depth is still the mask's** (the code calls it "label-free"; the report correctly says "lateral centre"): every kidney's top sits 7 voxels below the grid top, as in `base` |
+| `freehand` | Hand-held trajectories with tracking error (`+experiment=trusted_freehand`) | Yes: `freehand.py:383-388` places them with the same function |
+
+Each variant reconstructs with compounding (cache off), segments with both models and scores with the pipeline's
+`score_labels` against the full 0.6 mm STAPLE (so tissue outside the swept volume counts as missed), plus a Dice on
+the observed part only (filled coverage). So **no variant is label-free in depth**, and the depth cue is tested only by
+moving the probe farther away.
+
+**The position prior** (`prior.py`). It averages the 42 training kidneys' `_rec` labels after aligning each on its box
+centre (x, z) and top face (y), thresholds at 0.5 (104 ml), and pastes it at each test kidney's own box anchor, the
+same two quantities the grid encodes. That is a fair image-blind baseline for what the placement gives away. It is
+scored at about 1 mm against the raw STAPLE (nearest), not by the pipeline's scorer, which elsewhere changes Dice by
+under 0.002. Result per test kidney 0.47–0.66, **mean 0.582**: above the threshold baseline (0.251), within 0.08 of
+MedSAM2 with its oracle box (0.661; the prior is higher on 3 of 8 kidneys), and above DynUNet on the Ultra-NeRF export
+(0.473). nnU-Net's per-kidney Dice does not track the prior's (Spearman 0.07).
+
+**What it means for F-05 and C3.**
+
+1. **The placement is a strong oracle cue:** pasting an average kidney at the box anchor scores Dice 0.58. Every
+   Dice on TRUSTED starts from that floor. **Put "placement only: 0.58" beside every Dice**, as the human band
+   (0.947) is, and state that the sweeps are placed from the expert mask.
+2. **nnU-Net barely leans on the position.** With the kidney still fully inside the swept volume, moving the box
+   costs it −1.4 to +0.2 points per kidney (12 kidney-variant rows in shift, loose and volcentre; subset means −0.7
+   and −0.4). On the truncated rows, the observed-part Dice changes by −0.6 to +1.0 points, except **263R
+   volume-centred (−7.7 points on the observed part)**, the one case where the move hurt the segmentation of
+   what was seen.
+3. **What the mask-derived placement really buys is coverage.** Perturbed, 1 to 6 of 8 kidneys end up partly outside
+   the swept volume (observed fraction 0.88–0.99), and nnU-Net's loss tracks it (2.6–10.1 points beyond 3 % outside).
+   The random-crop test points the same way: with the kidney cut by the field of view, nnU-Net segments the visible
+   region 6 points worse than with full context (0.870 vs 0.931).
+4. **DynUNet leans on it more.** Its per-kidney change ranges from −17.7 to +6.6 points (Spearman with the observed
+   fraction 0.76, against 0.49 for nnU-Net). Its mean loss is 1.4–5.6 points, and the nnU-Net − DynUNet minimum gap
+   widens from 0.028 to 0.047–0.076.
+5. **For C3 (2D images as the only input):** F-05 stays Minor for the nnU-Net headline (about 1–2 points on
+   average when the placement is perturbed), but it is not negligible as a protocol property. The whole-kidney
+   coverage that every reported number assumes comes from the expert mask. Add it to the deviation list beside known
+   poses and MedSAM2's oracle box. No experiment yet places the probe without the mask in depth.
+
+**Overlaps with our checks.** The statistics and the scorer use exactly A2.6's records (0.0). Their FP / FN by an
+independent 0.3 mm scorer (9.3 / 17.3 ml) sit beside the pipeline's 9.4 / 17.1 (A2.6). Their A1 vs A2 equals B3's per
+kidney (0.0). Their 102 training labels with 0 ignore voxels and the 84 / 18 split equal A2.3's. Seeds: nnU-Net leads
+seeds 1 and 2 by +0.177 and +0.136, 6 of 6 patients each (A2.6 said the same). One new corroboration: A2.6 could not
+check `fp-analysis/nnunet3d_true_volume_test.json` (0.914). The team's auditor reran it with their own preprocessing
+and nnU-Net's predictor called directly: 0.913, within 0.0056 per kidney. That is their rerun, not ours (no
+segmentations downloaded). Item 9 claims "6 of 6 patients, p = 0.031" with the exact sign-flip test and gives the
+intervals as description, as F-12's fix asks. Their identity check of the `_ref` images is weak on its own (self
+correlation ≥ 0.987 against a runner-up of up to 0.983, on cone-dominated 32³ thumbnails). A2.3's voxel-identical
+rebuild of 200R and 399R is the stronger evidence there.
+
+**Not checked:** item 2a (that the stored `fitting.npz` hold only images and poses; not downloaded; the code path was
+read in A2.2), the nnU-Net preprocessed folder (only on the instance), the DynUNet step count in item 6a (the nnU-Net
+plan does match: patch 128 × 112 × 160, batch 2, 6 stages of 32–320 features), and the segmentations behind the
+placement and true-volume JSONs (`audit-nnunet-placement/<variant>/<kidney>/segmentation_*.nii.gz`,
+`reconstruction.nii.gz`, 197 MB; not needed for any number above).
+
+**No defect; no new numbered finding.** The report is right on every verdict. Its numbers reproduce from its files, and
+the six wording slips are in the third decimal or in one range. One of them should be fixed before the sentence
+travels into the docs or slides: "3–10 points where truncated" should read "2.6–10 points when more than 3 % of the
+kidney is outside the swept volume; about 1 point below that".
+
+**For Edwin (A2.7):** the five numeric slips above, especially the truncation range; the volume-centred variant's
+code comment says "label-free" although depth stays mask-derived (the report's wording is right); the
+`reference_fraction_observed ≥ 0.995` cut-off behind "fully inside" is not written in the report or the files; and
+the placement test is one draw per kidney and moves the probe only farther in depth, so name both limits wherever
+the "does not depend on the kidney being centred" sentence is used.
+
+**Rerun** (seconds; needs only the records tier on E:):
+
+```bash
+"$PY" -I -B -u audit-v2/scripts/a29_team_audit.py E:/MIE429-data/audit-v2/outputs E:/MIE429-data/audit/outputs . audit-v2/out/a29
+```
+
+## C2: validation update (protocol v1.1)
+
+**Question.** The first pass's C1 (`../audit/FINDINGS.md`, "Phase C results") mapped every proposal item to
+what the repo measured on 2026-11-29 and listed 10 deviations for the report. Since then the team fixed the
+audit findings (PR #22), added nnU-Net 3D, the frames route and the freehand variant, and on 30 Nov – 1 Dec
+ran a locked frames-route test, its own nnU-Net audit and a source-volume ablation. What does each proposal
+item map to now, which deviations changed, and what must the report say?
+
+**Sources.** The proposal (`proposal/Deaf_AI_&_SonoVision_Proposal.txt:37-54`, Methods `:68-71`, references
+`:139-176`); `docs/evaluation.md` at `6b58714` (read with `git show`); this file's A2.2, A2.3, A2.4, A2.6 (both
+parts); the run records on E: (`metrics.json` of the 8 test kidneys, recomputed for this section); and the
+team's files in `outputs/validation-20261130/` and `outputs/audit-nnunet-report/` (pulled 2026-12-01).
+**Status of the numbers:** the frames-route test row is reproduced exactly (A2.6, test part); the team's
+placement, freehand and true-volume numbers are checked against their own files (A2.9: they reproduce; one range
+corrected below); values still marked *team* are not reproduced by us. `main` moved to `371a4dc` (merging PRs
+#25–#27); its scorer is byte-identical to the code these numbers were checked with (STATUS, "Follow-through on the
+1 Dec fetch"). All test numbers are means over the 8 test kidneys (6 patients, none with a lesion).
+
+### Protocol v1.1
+
+`docs/evaluation.md` says that changing any locked setting "creates a new protocol version", but it records
+the 2026-11-29 change as "Revision 2026-11-29 (audit fixes)" without a number (`evaluation.md:208-213` at
+`6b58714`). We call it **v1.1** so the report can cite one name. `git diff e4eeaa7 6b58714 -- docs/evaluation.md`
+changes exactly three rows of the locked table:
+
+| Item | v1 (locked 2026-11-26) | v1.1 (2026-11-29, PR #22) | Finding |
+|---|---|---|---|
+| Segmentation metrics | Dice, MSSD, HD95 on the reference grid | The same, **after keeping the largest 26-connected component for every segmenter** | F-02 |
+| Reconstruction metrics | Withheld PSNR/SSIM; 3D SSIM/PSNR to the source "over its support" (every voxel) | Withheld PSNR/SSIM; 3D scores **on the common support** (`reference_common/*`, 78.1 % of the grid on every test kidney), the rest reported apart (`reference_unobserved/*`) | F-03 |
+| Reporting | mean ± std (population) | mean ± **sample** std (`ddof=1`) | F-07 |
+| Data, inputs, frames, withheld planes, split, grid, MedSAM2 prompt | – | Unchanged | |
+
+Added by the same PR outside the locked table (`evaluation.md:72-101`): `withheld_inside_*` / `withheld_beyond_*`
+(≥ 95 % of a frame's field of view in the footprint; F-11) and `withheld_organ_psnr`. On the locked protocol the
+split barely matters: 24 of 25 withheld frames per kidney are inside (`trusted-nnunet3d-v1-test-lcc`, 263L, 443R,
+738R); it matters for the cross-sweep protocol (58 inside / 38 beyond). Added on 2026-11-30, also outside the
+table: the frames route as a second `segmentation_route` (fusion fixed to the locked compounder, threshold 0.5
+in the headline; `evaluation.md:220-256`) and `score_labels` with label-error metrics (A2.1). Every reported
+TRUSTED test row is now v1.1 (the `*-lcc` reruns and `rescored.json`); whole-grid 3D scores and raw-argmax
+DynUNet rows are v1 and stay in the records. **For A2.7:** ask the team to name it v1.1 in `evaluation.md`.
+
+### C1 revised: what each proposal item maps to now
+
+| Proposal item | Measured now (8 test kidneys) | Changed since C1 | For the report |
+|---|---|---|---|
+| F1: labelled 3D reconstruction | A volume plus a label volume per kidney, by two routes: the **volume route** (DynUNet, nnU-Net 3D, MedSAM2 segment the reconstruction) and the **frames route** (a 2D model segments every fitting frame; the probabilities are compounded on the reconstruction grid; `segmentation_route: "frames"` in `metadata.json`) | Frames route and nnU-Net are new | Name the route in every row; the frames route gives one label volume whatever the intensity method (`evaluation.md:244-246`) |
+| F2: overlays of organ parts | Whole-kidney label only (TRUSTED has one class); the web viewer (PR #18) shows it with the citation | None | Deviation 3, unchanged |
+| O1: Dice and mean surface distance against an independent 3D reference | Against the STAPLE mask of the source volume, v1.1 scoring. **nnU-Net 3D 0.920 / 1.45 mm / 4.3 mm** (A2.6, reproduced exactly); DynUNet 0.795 / 4.58 / 23.7; frames route, 2D nnU-Net 0.781 / 4.22 / 18.8 (A2.6 test part, reproduced exactly); placement alone (image-blind prior) 0.58 (A2.9); MedSAM2 (oracle box) 0.661 / 6.37 / 25.9; threshold 0.251 / 23.1 / 51.5. Human band A1 vs A2 0.947 / 1.03 / 2.9 mm (B3, 0.6 mm). Perfect mask through the 1 mm grid 0.985 (nearest) to 0.987 (linear > 0.5) (B3). nnU-Net vs each annotator: 0.910 / 0.914 (*team*, audit item 5) | Largest component for every segmenter (v1.1); two new methods. The reference is still not independent, and its placement role is now quantified (deviation 6) | Annotator band and the ceiling beside every Dice. Say the reference is the STAPLE mask of the volume the inputs came from. MSSD = mean of the two directed means, HD95 = the larger directed 95th percentile (C3). Quote 0.985 or 0.987 with its method: this file's A2.6 table uses 0.985, the first-pass C1 0.987 |
+| O2: Dice of input outlines vs reconstruction slices, at input and withheld planes | `withheld_dice` (label volume sliced at each withheld plane vs that frame's mask; defined on the 18–20 of 25 frames that show kidney): **nnU-Net 3D 0.900**, frames route 0.707 (A2.6 test part), DynUNet + LCC 0.697 (raw, as in C1: 0.663), MedSAM2 0.641, threshold 0.343. The frames route also records `frame_segmentation/withheld_dice`, its 2D model on the withheld images before fusion: 0.638. Withheld PSNR/SSIM unchanged (locked compounding 34.06 dB, A2.4) | Values for the new methods; LCC raised DynUNet's | Still no input-plane Dice, and as of `6b58714` `withheld_dice` is in no headline table or default column (STATUS, follow-through). Not checked on `371a4dc`. Report `withheld_dice` beside withheld PSNR, or keep deviation 8 |
+| O3: per-class Dice | `dice_class_1` = `whole_organ_dice` | None | Deviation 3 |
+| O4: minutes per subject | Labelling time per kidney on one RTX 2070 (`segmentation_inference_seconds`): **nnU-Net 3D 2.8 s, DynUNet 1.6 s, frames route 56.7 s** (*team* split: 11.4 s model on 215 frames + 45.3 s fusion on CPU). Compounding reconstruction 42 s (`trusted-dynunet-v1-test`) to 53 s (`trusted-baseline-compounding-threshold`) on fresh fits; the team measured 73.8 s on validation. Neural reconstruction times are budgets (C1). So the volume route is about 1 min per kidney, the frames route about 2 min | Two new methods. New pitfall: runs that load a cached reconstruction (`reconstruction_cache_hit: 1`, e.g. the three newest test runs) all carry the same `reconstruction_fit_seconds` (mean 118.8 s, 45–233 s), apparently the cache entry's original fit, not a time of that run (not verified) | Quote each time with its hardware and stage. Never take a fit time from a cache-hit, `postseg-*` or snapshot run. Mirroring off cuts nnU-Net 3D to 0.38 s model time (*team*, validation, Dice −0.0025, no difference shown) |
+| C1: no intrinsic motion | Resliced from static 3D scans; the freehand variant (tier 1) adds simulated hand motion and tracking drift, not breathing | Freehand variant | Deviations 1, 2 and 14 |
+| C2: healthy subjects only | Test: 0 of 6 lesion kidneys. Training (every model shares DynUNet's split, A2.3, A2.6): 250R, 283L, 371R, 915L; validation: 314L/R (nnU-Net 3D 0.739 / 0.812 in its own validation; 314L is the frames route's special case, A2.6 frames item 6) | The same split now serves nnU-Net 3D and the frame models | "Healthy test kidneys"; the team's estimate for unseen TRUSTED kidneys is about 0.90, lower with lesions (all 17 held-out kidneys 0.907 per patient [0.875, 0.939], 0.904 per kidney; *team*, as corrected by their reviewer's C-3) |
+| C3: 2D images the only input; 3D for evaluation only | Five uses of 3D data beyond evaluation (four in C1): (a) known poses as input; (b) the expert mask places every sweep, **now quantified** (deviation 6); (c) MedSAM2's box from the reference; (d) models train on other patients' expert masks (ordinary supervision); **(e) new: nnU-Net 3D also trains on 42 source 3D volumes as inputs** (A2.3). The frames route is C3-clean by construction: it refuses sweeps that carry masks (A2.2) | (b) measured, (e) new | (e): the team's `Dataset503` ablation (reconstructions only vs mixed, same 42 kidneys, seed 1729, both validated on the 9 reconstructions) was launching on AWS on 1 Dec (`capstone-de/source-ablation-*.md`); no result yet. Until it lands, the nnU-Net row is "trained on reconstructions *and* source volumes" |
+| C4: data licensed for non-commercial academic use | TRUSTED DUA as in C1. New assets: ImageNet ResNet-34 weights (torchvision, BSD-3), SAM 2.1 (Apache-2.0), MedSAM2 weights "research and education use only" (`configs/seg/frames_*.yaml`, `configs/experiment/trusted_frames_sam2unet_medsam2.yaml` at `d9cbd65`; also the MedSAM2 oracle rows). The bucket now also holds TRUSTED-derived nnU-Net exports (501, 503) and TRUSTED-trained weights | New weights and derived data | List each pretrained asset with its licence. Every bucket user needs a signed DUA (still unconfirmed) |
+| C5: educational use only | Slides, report, viewer | MedSAM2's weights restrict use to research and education | Fits C5. A commercial follow-on by the client could not reuse the MedSAM2 rows or weights; say so if the client asks |
+
+### Deviations, updated
+
+The 10 from C1 keep their numbers. "Changed" means the evidence or the wording changed, not that the deviation went away.
+
+| # | Deviation | Since C1 | Evidence |
+|---|---|---|---|
+| 1 | Organ: liver → kidney | Unchanged | |
+| 2 | Freehand 2D scans → planes resliced from 3D volumes | Unchanged; see 14 | The team's own caveat after every frames-route claim says the same (`locked-2d-test-record.md`, "Caveat after every outcome") |
+| 3 | One class: F2 and O3 reduce to the whole organ | Unchanged | |
+| 4 | Poses are inputs | Unchanged | Still the open question for the client |
+| 5 | Lesion kidneys in training and validation; healthy test split | Unchanged; now covers nnU-Net 3D and the frame models | Same split (A2.3, A2.6) |
+| 6 | The O1 reference is not independent of the inputs, and it places them (F-05) | **Changed: quantified** | The team's audit (`audit-nnunet-report/report.md` item 2b), checked against its own files in A2.9: an image-blind predictor that pastes the mean training mask (42 training kidneys) at the placement anchor scores **Dice 0.58** on test. nnU-Net 3D under moved placement: box shifted 10–30 mm 0.902, loosened 0–25 mm 0.909, lateral centre from the scan instead of the mask 0.897 (depth still from the mask: no variant is label-free in depth), grid randomly cropped 0.870 (vs 0.931 for the uncropped prediction in the same region). While the kidney stays fully inside the swept volume, −1.4 to +0.2 points per kidney; where it is cut off, 2.6–10.1 points when more than 3 % lies outside and 0.5–1.2 below that (the report's "3–10" is the one range to correct; worst 263R 0.921 → 0.821); nnU-Net stays above DynUNet on 8 of 8 in every variant, and DynUNet leans on the placement more (−17.7 to +6.6 points). **This upgrades F-05's meaning for C3:** the first pass rated it Minor ("a fair stand-in for a sonographer") and measured only that every input set covers the whole kidney. The placement alone carries most of a Dice of 0.58; the headline 0.920 depends on the kidney lying fully inside the sweeps, which the mask guarantees. It is the most consequential use of 3D data in the pipeline |
+| 7 | MedSAM2 prompted with a box from the reference | Unchanged | |
+| 8 | O2 reported as image similarity; outline Dice only at withheld planes, not in headline tables | **Partly changed** | `withheld_dice` exists for every method (nnU-Net 3D 0.900); the frames route adds a 2D withheld Dice. Input-plane Dice still absent; headline columns not checked on `371a4dc` |
+| 9 | Methods: 3D nnU-Net → DynUNet; UltraGauss from the paper; ImplicitVol with known poses; Ultra-NeRF via the Studio port | **Changed** | nnU-Net 3D now runs with the official nnunetv2 2.8.1 code but a reduced schedule: 1 fold × 250 epochs (official: 5 folds × 1000), one training run, no seed spread, labelled `FAITHFUL` / `faithful_integration` (F-13; also on the frames route's 2D nnU-Net, whose own doc says "not official in two respects"). DynUNet stays as the adapted baseline. The other three unchanged |
+| 10 | Neither proposal dataset carries the main track | Unchanged | |
+| 11 | **New: segmentation of the frames, fused into 3D** (the frames route) | New | Revives the proposal's Methods line "recent work suggests segmentation during reconstruction is possible [6]" (Heyer et al., MIDL 2026; `docs/evaluation.md:226` cites it as the motivation). Not a label head inside a reconstructor: 2D probabilities compounded with the locked compounder (A2.2: identical fusion, 0.0 on TRUSTED). Model chosen on the 9 validation kidneys, scored once on test: **0.781 vs nnU-Net 3D 0.920** (difference −0.139 per kidney, −0.152 per patient, lower for all 6 patients, sign-flip p = 0.031), **vs DynUNet 0.795** (−0.015, p = 0.84: no difference shown) (reproduced exactly, A2.6 test part). The 2D plan was memory-capped (batch 101, 8 GB GPU). The test launched before the definitions record and the validation re-check, a deviation the team discloses; no score was read before either (`locked-2d-test.md`, "Order of events") |
+| 12 | **New: source 3D volumes as nnU-Net training input** (C3) | New | 84 training cases = 42 reconstructions + 42 source volumes of the same kidneys (A2.3). Test inputs stay reconstructions. Effect unknown until the `Dataset503` ablation finishes |
+| 13 | **New: pretrained encoders and weights** (C4, C5) | New | ResNet-34 ImageNet (BSD-3; frame model, validation only), SAM 2.1 (Apache-2.0; not trained: the selection rule stopped before it), MedSAM2 ("research and education use only"; the oracle rows) |
+| 14 | **New: simulated freehand acquisition** (tier 1, `data=trusted_freehand`) | New | Hand-held trajectories with slowly drifting tracking error on resliced texture. Compounding 31.6 dB withheld vs 34.1 legacy (A2.4, reproduced). nnU-Net 3D 0.904 on it (DynUNet 0.800; the team's audit item 3, reproduced from its files in A2.9). F-15: withheld frames reward sharing the drift, so pose refinement can only be judged by 3D scores. No real freehand data exists in the project |
+| 15 | **New: test kidneys inspected during development** (extends F-04) | New | *Team* (audit item 7): the 8 test kidneys were looked at during the DynUNet false-positive diagnosis of 2026-11-29, which motivated the largest-component step and the nnU-Net retrain. "The test set is not untouched." Add it to F-04's ledger: the v1.1 largest-component rule was chosen after test results were seen (it applies to every segmenter alike) |
+| 16 | **New: the TRUSTED paper's Dice (0.807) is not comparable** | New | *Team* (audit item 10): the paper used 5-fold cross-validation over all 59 kidneys, 128³ inputs and its own pipeline; none of that was run. Test-set composition explains 1–2 points, not 11. Do not write that the pipeline beats the paper |
+
+### What the report must say
+
+- **Test set:** 8 kidneys from 6 patients, none with a lesion. Every model trained with 4 lesion kidneys and
+  validated with 2 (314L/R).
+- **Beside every Dice:** the two annotators (A1 vs A2 0.947, HD95 2.9 mm) and the 1 mm ceiling (0.985 nearest /
+  0.987 linear, B3). nnU-Net 3D is below the annotators on average and at or above them on 3 of 8 kidneys
+  (466L, 466R, 711L) (A2.6).
+- **nnU-Net 3D:** "official nnunetv2 code, one fold of a reduced 250-epoch schedule, trained on the
+  reconstructions *and source volumes* of 42 kidneys, one training run".
+- **The 2D vs 3D comparison is not "equal effort" in data:** the 3D model trained on 84 cases including 42
+  source volumes with mirroring on all axes and an uncapped plan; the 2D model on frames with lateral mirroring
+  and a memory-capped plan. The team's wording ("an equal-effort 3D nnU-Net") holds for the framework and the
+  schedule (250 epochs, one fold) only.
+- **Resliced, not freehand:** frames are exact reslices of the volume the experts labelled; sweeps are placed on
+  the expert mask's bounding box. Give the placement numbers (deviation 6) beside the headline.
+- **Never validation beside test:** nnU-Net 3D 0.889 validation / 0.920 test; frames route 0.822 / 0.781.
+- **Ultra-NeRF's 3D and post-segmentation rows measure its striped display export** (47–52 % empty), not the
+  method.
+- **Claim rule:** "better" only when the exact patient-level sign-flip test gives p ≤ 0.05, i.e. all 6 patients
+  agree; report "k of 6 patients" beside the mean difference. Bootstrap intervals, kidney-level or
+  patient-clustered, are descriptive: both fire 11–14 % of the time on noise with 6 patients (F-12, A2.8).
+- **Protocol:** every reported TRUSTED number is protocol v1.1; v1 values appear only as before/after.
+- **Conventions:** MSSD = mean of the two directed means (never beside a MONAI/medpy ASSD, which runs 16–45 %
+  higher); HD95 = the larger directed 95th percentile; SSIM with a uniform 7-sample window (3D SSIM gaps ≤ 0.01
+  are ties); PSNR with peak 1.0 (C3).
+- **O4:** per stage and per GPU (inference on an RTX 2070); neural reconstruction times are budgets.
+- **Not "beats the TRUSTED paper"** (deviation 16). Pose refinement only through 3D scores (F-15).
+- **Cite TRUSTED** (Ndzimbong et al., *Sci Data* 12:615, 2025) on every slide, figure and the viewer (DUA Art. 5a).
+
+## D2: new figures (2), (5) and (6) (added 2026-12-01)
+
+Three more slide figures in `presentation-figures/v2/` (PNG 2666 × 1500 + SVG + JSON), in the `*_v2` style (helpers
+imported from `d1_charts.py`), each citing TRUSTED in the footer. Numbers only, no patient image: slides and the
+report. `d2_models` comes from `scripts/d2_models.py`; the other two from `scripts/d2_summary.py`. Every number is read
+from a record or an audited JSON, overlaps between sources are gated, every claim in a title or subtitle is asserted,
+and every text is checked to stay inside the canvas (and its cell) without overlapping another.
+
+| Figure | Plan item | Shows | Gates and asserted claims |
+|---|---|---|---|
+| `d2_models` | D2 (6) | Per test kidney (g1's order), Dice and HD95 of nnU-Net 3D (aqua ●), DynUNet seed 0 (blue ●) and the frames route with the locked 2D nnU-Net (yellow ▲; shape = route), all on the same compounded volume with the largest component kept, beside Annotator 1 vs 2 (grey ◆, B3). Title "nnU-Net 3D wins on every test kidney; the frames route shows no gain" | nnU-Net 3D and DynUNet equal A2.6's `per_kidney` (0.0); frames-route Dice and the three runs' means equal the team's `locked-2d-test.md` at printed precision; `paired_test_locked.json`'s means, differences and clustered sign-flip p reproduce (0.0); one reconstruction per kidney (1,960 metrics, 0.0); checkpoint `57b7892d…` on every kidney; annotator band = A2.6's. Asserted: nnU-Net 3D better on Dice, MSSD and HD95 on 8 of 8 kidneys and 6 of 6 patients against both (p = 0.031); frames route vs DynUNet: Dice higher for 3 of 6 patients (p = 0.84), HD95 lower for 4 of 6 (p = 0.125); 443R is the frames route's worst kidney (120 ml missed) |
+| `d2_audit_changes` | D2 (2) | One comparison per finding whose number moved, as reported until 29 Nov (grey) and after the fixes (blue), each on its own axis: F-01 UltraGauss-300k − compounding, DynUNet Dice (−0.064, 6 of 6, p = 0.031 → −0.015, 4 of 6, p = 0.16); F-02 DynUNet HD95 on compounding (25.0 → 23.7 mm) and on UltraGauss-300k (58.1 → 27.7 mm); F-03 ImplicitVol − compounding 3D PSNR (+7.2 dB, ImplicitVol 6 of 6 → −2.2 dB, compounding 6 of 6); F-11 cross-sweep PSNR (+3.0 dB, 6 of 6 → −0.4 dB inside the fitted sweeps, 3 vs 3, p = 0.91); footnote F-06 (5 → 6 patients) and F-07 (± 0.060 → ± 0.065). Title "What the audit changed: four headline results, before and after" | Before = first-pass records, gated equal to B2, B4, B6, B7 (1e-9 / 1e-6); after = the `*-lcc` records and the cross-sweep `rescored.json`, gated equal to B4, B6 and the follow-through (1e-9 / 1e-6). Asserted: F-01 win → tie, F-03 flips, F-11 → tie, F-02 moves < 2 mm on compounding and halves on UltraGauss-300k. **Slide note:** the F-02 caption "its far errors are leaks joined to the kidney" is true of compounding (A2.1); on UltraGauss-300k the step removed islands |
+| `d2_method_protocol` | D2 (5) | Reconstructors × protocol v1.1 scores (test means): in-sweep withheld PSNR, cross-sweep inside the fitted sweeps, 3D common-support PSNR, DynUNet Dice (largest component), nnU-Net 3D Dice. Each cell: mean, Δ vs compounding, patients higher, tinted by the exact patient sign-flip verdict (blue: compounding higher for all 6; grey: no clear difference; red: this volume higher for all 6). Ultra-NeRF greyed ("display surrogate"); "not run" where no run exists (UltraGauss-300k: no cross-sweep, no nnU-Net run); beyond-footprint frames left out (F-11); UltraGauss-100k's cross-sweep cell is its 20-minute stage. Title "Only one protocol score favours a neural volume: in-sweep PSNR" | Means gated to the follow-through (withheld 1e-6, inside 1e-9), B4 (1e-6), B6 per kidney (1e-9), A2.6 per kidney (1e-12); p values equal B6 and A2.6. Asserted: the only neural win is UltraGauss-300k in-sweep (+1.38 dB, 6 of 6; 100k +1.08 dB, 5 of 6, p = 0.063); compounding wins 5 cells, all 3D or segmentation; with nnU-Net, ImplicitVol and UltraGauss-100k trail by ≤ 0.003 Dice (DynUNet: up to 0.061) |
+
+- **`d2_models` in one line:** with the same volume and post-processing, nnU-Net 3D (0.920) beats DynUNet (0.795) and
+  the frames route (0.781) for every patient; the frames route and DynUNet show no difference, which is not evidence that
+  they are equivalent. Only nnU-Net 3D comes near the annotators (0.947), and it reaches or beats them on 466L, 466R
+  and 711L.
+- **`d2_method_protocol` in one line:** no neural reconstruction beats compounding on a 3D or segmentation score; the
+  one exception on the table is in-sweep withheld PSNR (UltraGauss-300k); with nnU-Net the reconstructor nearly stops
+  mattering.
+- Colours: `d2_models` gives the new segmenters the palette's next slots (nnU-Net 3D aqua, slot 3; the frames route
+  yellow, slot 4, because orange stays MedSAM2's); the validator passes blue + aqua + yellow on all pairs, and since
+  aqua and yellow sit below 3:1 on white the legend, the shapes and the means under each panel carry them.
+  `d2_method_protocol`'s cell tints are derived from g4's validated poles (blue step 150 `#b6d5f8`, a red `#f6c3be` at
+  the same OKLCH lightness and chroma, grey `#efefef`; ink contrast ≥ 11:1); every cell also states its verdict in text.
+
 ## Rerun
 
 From `MIE429/`, Git Bash, `PY=.venv-sonovision/Scripts/python.exe`. Scratch copies of the repo:
@@ -738,6 +1145,21 @@ From `MIE429/`, Git Bash, `PY=.venv-sonovision/Scripts/python.exe`. Scratch copi
   <scratch>/src_d9cbd65/src audit-v2/out/a26f --repo sonovision \
   --baseline E:/MIE429-data/audit/outputs/trusted-baseline-compounding-threshold \
   --ckpt-sha E:/MIE429-data/audit-v2/listings/checkpoint_sha256_2026-11-30.txt
+```
+
+Added 2026-12-01 (needs `src_d9cbd65` and `src_4dc1f4f`; the scorer is byte-identical to `main` `371a4dc`):
+
+```bash
+# A2.6 frames route, test (score: 3.5-5.5 min per test kidney; recheck: 3.5-4 min per validation kidney; run 4 processes)
+A=(E:/MIE429-data/audit-v2/outputs E:/MIE429-data/audit/cache/trusted E:/MIE429-data/audit-v2/derived/val_refs <scratch>/src_d9cbd65/src audit-v2/out/a26t)
+"$PY" -I -B -u audit-v2/scripts/a26_frames_test.py score "${A[@]}" --kidneys 263L,263R --audit-outputs E:/MIE429-data/audit/outputs
+"$PY" -I -B -u audit-v2/scripts/a26_frames_test.py recheck "${A[@]}" --kidneys 314L,314R
+"$PY" -I -B -u audit-v2/scripts/a26_frames_test.py analyse "${A[@]}" --audit-outputs E:/MIE429-data/audit/outputs --repo sonovision   --ckpt-sha E:/MIE429-data/audit-v2/listings/checkpoint_sha256_2026-11-30.txt --paired-src <scratch>/src_4dc1f4f/src
+# A2.9 the team's nnU-Net audit (seconds; records tier only)
+"$PY" -I -B -u audit-v2/scripts/a29_team_audit.py E:/MIE429-data/audit-v2/outputs E:/MIE429-data/audit/outputs . audit-v2/out/a29
+# D2 (6), (2), (5) (seconds; --only changes|protocol for one of the two summary figures)
+"$PY" -I -B audit-v2/scripts/d2_models.py E:/MIE429-data/audit-v2/outputs audit-v2/out/a26/a26_nnunet.json audit/out/b3/b3_ceilings.json presentation-figures/v2
+"$PY" -I -B audit-v2/scripts/d2_summary.py E:/MIE429-data/audit-v2/outputs audit/out audit-v2/out presentation-figures/v2
 ```
 
 With `core.autocrlf=true`, `git archive` writes text files with CRLF; the launcher's blob check compares

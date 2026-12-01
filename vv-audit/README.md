@@ -1,6 +1,6 @@
 # V&V audit of the TRUSTED results
 
-Arshan Ghanbari, 29–30 Nov 2026, with Claude Code. The group asked for an audit of the repo's metrics,
+Arshan Ghanbari, 29 Nov – 1 Dec 2026, with Claude Code. The group asked for an audit of the repo's metrics,
 protocols and results. It checks two things: that each reported number is computed the way the docs say
 (verification), and that the numbers measure what the proposal's objectives O1–O4 need (validation). It
 does not judge why the methods work; that is the methodology write-up.
@@ -12,8 +12,11 @@ does not judge why the methods work; that is the methodology write-up.
 - **Second pass (30 Nov, `audit-v2/`):** the PR #22 fixes checked against the regenerated records (369
   checks, all reproduce), then the code and runs added since: `score_labels`, the frames route, nnU-Net 3D
   and 2D, the freehand variant and the paired bootstrap. Findings F-12 to F-16.
+- **1 Dec (`audit-v2/`, against `main` = `371a4dc`):** the frames route's locked test run (36 of 36 gates), the
+  team's own nnU-Net audit (`outputs/audit-nnunet-*`, 15 of 15 gates), a follow-through on `371a4dc` and the new
+  branches, the validation update for the report (C2) and the hand-over list (`audit-v2/HANDOVER.md`).
 
-## Findings (status on 30 Nov)
+## Findings (status on 1 Dec, `main` = `371a4dc`)
 
 | ID | Severity | Finding | Status |
 |---|---|---|---|
@@ -28,11 +31,11 @@ does not judge why the methods work; that is the methodology write-up.
 | F-09 | Minor | Figures predated three fixes | Resolved |
 | F-10 | Minor | Most runs ran from a dirty tree and saved no diff | Resolved going forward (`git_diff.patch`) |
 | F-11 | Major | The cross-sweep score mixed interpolation with guessing beyond every fitted frame | Resolved (`withheld_inside_*` / `withheld_beyond_*`) |
-| F-12 | Major (branch) | `eval/paired.py`'s rule "better if the 95 % bootstrap interval excludes zero" fires about 11 % of the time on noise with 6 patients | Open |
-| F-13 | Minor (branch) | Both nnU-Net routes are labelled `FAITHFUL` (1 fold × 250 epochs; the 2D route is "not official in two respects") | Open |
-| F-14 | Minor (branch) | The nnU-Net version in every training record is null | Fixed on `feat/nnunet-3d` (`351afef`) |
-| F-15 | Major for pose-refinement claims | With the freehand variant's drifting tracking error, withheld frames share the error with their fitting neighbours; compounding beats the true volume (31.6 vs 30.1 dB) | Open |
-| F-16 | Minor (branch) | `paired_bootstrap`'s `first_better_subjects` counts "first higher" whatever the metric's direction (wrong for MSSD, HD95 and error volumes) | Open |
+| F-12 | Major | `eval/paired.py`'s rule "better if the 95 % bootstrap interval excludes zero" fires about 11 % of the time on noise with 6 patients | Partly: `feat/paired-bootstrap-clusters` adds a patient-clustered bootstrap and the exact sign-flip test, but the claim rule is still "an interval excludes zero" (the clustered one fires about 14 % on noise) |
+| F-13 | Minor | Both nnU-Net routes are labelled `FAITHFUL` (1 fold × 250 epochs; the 2D route is "not official in two respects") | Open (unchanged on `main`) |
+| F-14 | Minor | The nnU-Net version in every training record is null | Resolved on `main` (`cli/nnunet.py:429`) |
+| F-15 | Major for pose-refinement claims | With the freehand variant's drifting tracking error, withheld frames share the error with their fitting neighbours; compounding beats the true volume (31.6 vs 30.1 dB) | Open (`realism.md:200-202` unchanged) |
+| F-16 | Minor | `paired_bootstrap`'s `first_better_subjects` counts "first higher" whatever the metric's direction (wrong for MSSD, HD95 and error volumes) | Open (`paired.py:63`) |
 
 Also open from the first pass: O2's outline Dice (`withheld_dice`) and the annotator band are in no headline
 table. Details, evidence and suggested fixes for each finding are in the two `FINDINGS.md` files.
@@ -41,12 +44,21 @@ table. Details, evidence and suggested fixes for each finding are in the two `FI
 
 - nnU-Net 3D on the 8 test kidneys: Dice 0.920, MSSD 1.45 mm, HD95 4.3 mm, against DynUNet 0.795 / 4.58 /
   23.7; better for all 6 patients on all three (exact sign-flip p = 0.031, the floor with 6 patients).
-- Frames route, **validation only** (9 kidneys, 6 patients; no test run yet): ResNet34-UNet 0.836 and
-  nnU-Net 2D 0.822 tie the volume route's DynUNet (0.818) and trail nnU-Net 3D (0.889) for all 6 patients.
+- Frames route, **test** (the locked 2D nnU-Net, same volume and largest-component step): Dice 0.781, MSSD
+  4.22 mm, HD95 18.8 mm. Below nnU-Net 3D on all three for all 6 patients (p = 0.031); no difference from
+  DynUNet (Dice p = 0.84, HD95 p = 0.13). On validation it had scored 0.822.
+- Placement alone (the team's image-blind prior: an average training kidney pasted where the expert mask
+  places the sweeps) scores Dice 0.58 on test. Quote it beside every Dice, as the annotator band.
 - The two annotators agree at Dice 0.947 / HD95 2.9 mm on the test kidneys and 0.930 / 4.9 mm on the
   validation kidneys. Quote this band beside every Dice.
 
 ## Requests for the team
+
+The full list, with file and line on `371a4dc` and the 1 Dec branches, is **`audit-v2/HANDOVER.md`** (18 items).
+Its group 1 matters before more results reach slides: the F-12 claim rule (and the kidney-unit sign-flip p,
+0.0078, in `paired_test_locked.json`), "an equal-effort 3D nnU-Net", "all three thresholds fixed on validation",
+the missing caveats in the frames-route section, the placement floor and one range in the nnU-Net audit report.
+The list below is the 30 Nov version, kept for reference.
 
 1. F-12: claim "better" only where the exact patient-level sign-flip test supports it (with 6 test patients,
    all 6 must agree), and report k of 6 patients.
@@ -69,10 +81,10 @@ table. Details, evidence and suggested fixes for each finding are in the two `FI
 |---|---|
 | `RESULTS.md` | What each script's raw output checked and found, with its gate counts |
 | `audit/` | First pass: `PLAN.md`, `FINDINGS.md` (F-01 to F-11, Phases A–C), `scripts/` |
-| `audit-v2/` | Second pass: `STATUS.md` (follow-through on PR #22), `PLAN.md`, `FINDINGS.md` (F-12 onwards), `scripts/` |
+| `audit-v2/` | Second pass: `STATUS.md` (follow-through on PR #22 and on `371a4dc`), `PLAN.md`, `FINDINGS.md` (F-12 onwards), `HANDOVER.md` (what is still open, for Edwin), `scripts/` |
 
 The files are copied unchanged from Arshan's workspace, so the paths inside them (`E:/MIE429-data/...`,
-"from `MIE429/`") are that machine's, and the docs cite commits and bucket listings as of 30 Nov.
+"from `MIE429/`") are that machine's, and the docs cite commits and bucket listings as of 30 Nov and 1 Dec.
 
 **Not included, on purpose:** figures, any image of patient data, derived masks or meshes, and the run
 records themselves. The TRUSTED data use agreement forbids redistribution; images may appear only in
@@ -92,20 +104,21 @@ scripts' raw outputs (the `out/` folders the docs refer to) aren't included eith
   `audit-v2/scripts/a24_launch.py`, which checks the copy against the commit and refuses unless
   `sync.after_run=null` and `cache.reconstructions=off` are passed.
 
-## What's left (as of 30 Nov)
+## What's left (as of 1 Dec)
 
-Two checks are blocked on inputs from the team; the rest is Arshan's to do and needs nothing new. The IDs
-match the work packages in `audit-v2/PLAN.md`.
+The IDs match the work packages in `audit-v2/PLAN.md`.
 
 | Item | What it is | State | Waiting on |
 |---|---|---|---|
-| Frames route on test (A2.6) | Rerun the validation checks on the 8 test kidneys, against DynUNet and nnU-Net 3D | Blocked | Edwin: the frames route's test runs with the chosen model (nnU-Net 2D, `final`) |
+| Frames route on test (A2.6) | The validation checks on the 8 test kidneys, against DynUNet and nnU-Net 3D | Done 1 Dec (36 of 36 gates) | – |
 | ImplicitVol on 263R (A2.5) | Apply one refit rule to every ImplicitVol fit; the cross-sweep fit was never checked | Blocked | Edwin: the 263R ImplicitVol checkpoints, or renders of them |
-| Hand-over list (A2.7) | The formal list of requests for Edwin | Ready; "Requests for the team" above covers most of it | Nothing (Arshan) |
-| Validation update (C2) | Proposal objectives against what is measured; the deviation list for the report | Ready | Nothing (Arshan); the frames route's test result would add one row |
-| Figures (D2) | Before and after the audit fixes; method × protocol summary; nnU-Net and the frames route against DynUNet per kidney | Ready, except the frames route's part of the last one | That part: the frames route's test runs |
-| Storyboard (D3) | Every figure in PechaKucha order | After D2 | The presentation date |
+| Hand-over list (A2.7) | The formal list of requests for Edwin | Done 1 Dec: `audit-v2/HANDOVER.md` | Edwin's responses |
+| The team's nnU-Net audit (A2.9) | Its numbers against its own files and our records | Done 1 Dec (15 of 15 gates; no defect) | – |
+| Source-volume ablation | nnU-Net 3D trained on reconstructions only vs with the source volumes (`Dataset503`) | Waiting | The team's AWS runs |
+| Validation update (C2) | Proposal objectives against what is measured; the deviation list for the report | Done 1 Dec (`audit-v2/FINDINGS.md`, "C2"; 16 deviations) | The ablation will update one row |
+| Figures (D2) | Before and after the audit fixes; method × protocol summary; nnU-Net and the frames route against DynUNet per kidney | Done 1 Dec (figures not in the repo, per the DUA) | – |
+| Storyboard (D3) | Every figure in PechaKucha order | Next: the presentation is on 3 Dec | – |
 | UltraBones twin and bone segmenter | Merged in #16 and #19; never audited | Not planned | A team decision on whether the report uses them |
 
-Not blocking the audit, but asked for above: `outputs/trusted-dynunet-v1-val` in the bucket, so the frame-route
-comparison's volume-route row can be recomputed (its numbers are internally consistent).
+Not blocking the audit, but asked for in `HANDOVER.md`: `outputs/trusted-dynunet-v1-val` in the bucket. The
+frame-route comparison's volume-route row and DynUNet's tuned threshold (0.45) rest on it.

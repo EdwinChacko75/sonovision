@@ -1,7 +1,6 @@
 # What the audit's raw outputs showed
 
-The audit scripts write their raw outputs to an `out/` folder next to `scripts/`: 106 files (5.9 MB) of
-per-kidney and per-frame JSON, CSV and logs. They aren't in the repo, for three reasons: they're large, they
+The audit scripts write their raw outputs to an `out/` folder next to `scripts/`: per-kidney and per-frame JSON, CSV and logs (132 files, 6.3 MB as of 1 Dec). They aren't in the repo, for three reasons: they're large, they
 contain paths on Arshan's machine, and the numbers that matter are already in the two `FINDINGS.md` files.
 This page lists what each output checked and what it found. To regenerate one, use the command in its
 script's docstring or in the "Rerun" sections of `FINDINGS.md`. Arshan can also send a copy.
@@ -28,7 +27,7 @@ number exactly. If a gate fails, the script stops.
 | `extra_missed/` | Extra and missed tissue per kidney, DynUNet and MedSAM2 on compounding | The error is mostly extra tissue on 6 of 8 kidneys for DynUNet and 5 of 8 for MedSAM2 | Not in FINDINGS; it backs the gallery figure |
 | `surfaces/` | Run logs of the 3D surface-distance figure | Gates passed (logs only) | |
 
-## Second pass: `audit-v2/out/` (against `6b58714`, and branches up to `d9cbd65`)
+## Second pass: `audit-v2/out/` (against `6b58714` and branches up to `d9cbd65`; from 1 Dec `371a4dc`)
 
 | Output | What it checked | Result | Where |
 |---|---|---|---|
@@ -40,7 +39,9 @@ number exactly. If a gate fails, the script stops.
 | `a24/` | The freehand tier-1 reruns (4 runs, 8 kidneys each) | Every per-frame PSNR recomputes exactly (0.0). The legacy run equals the reported baseline (7e-15 dB). The `realism.md` table reproduces | A2.4, F-15 |
 | `a26/` | The nnU-Net 3D test runs | 21 of 21 gates | A2.6 |
 | `a26f/` | The frames-route validation runs (13 runs plus nnU-Net 3D, 9 kidneys) | 29 of 29 gates. All 126 segmentations reproduce exactly | A2.6, frames route; F-16 |
-| `tests/` | pytest on Windows, CPU only | `6b58714`: 526 pass, 7 fail, 13 skipped. `d9cbd65`: 598 pass, 11 fail, 19 skipped. Every failure is Windows-specific (file locking, bash stubs, no `fork`, symlink rights, the drive colon in `--split`) | `STATUS.md` |
+| `a26t/` | The frames route's locked test run, the DynUNet `-prob` rerun (3 label rules each, 8 kidneys), the validation re-check, the 2D threshold record and the team's paired files | 36 of 36 gates. Every recorded value reproduces (0.0); the `-prob` labels equal the audited `-lcc` labels voxel for voxel; the team's clustered intervals reproduce exactly with the branch's function | A2.6, frames route on test |
+| `a29/` | The team's nnU-Net audit (`outputs/audit-nnunet-*`), from its own files and our records | 15 of 15 gates. 11 of 17 report sentences hold as printed; the others differ in the third decimal, except one range ("3–10 points" is 0.5–10.1) | A2.9 |
+| `tests/` | pytest on Windows, CPU only | `6b58714`: 526 pass, 7 fail, 13 skipped. `d9cbd65`: 598 pass, 11 fail, 19 skipped. `371a4dc`: 608 pass, 13 fail, 19 skipped. Every failure is Windows-specific (file locking, bash stubs, no `fork`, symlink rights, the drive colon in `--split`) | `STATUS.md` |
 | `d1_images_log*.txt` | Run logs of the redrawn image figures | Gates passed (logs only) | D1 |
 
 The "Where" column refers to `audit-v2/FINDINGS.md` unless it names another file.
