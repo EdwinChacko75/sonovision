@@ -67,15 +67,18 @@ table. Details, evidence and suggested fixes for each finding are in the two `FI
 
 | Folder | Contents |
 |---|---|
-| `audit/` | First pass: `PLAN.md`, `FINDINGS.md` (F-01 to F-11, Phases A–C), `scripts/`, `out/` (JSON, CSV and logs) |
-| `audit-v2/` | Second pass: `STATUS.md` (follow-through on PR #22), `PLAN.md`, `FINDINGS.md` (F-12 onwards), `scripts/`, `out/` |
+| `RESULTS.md` | What each script's raw output checked and found, with its gate counts |
+| `audit/` | First pass: `PLAN.md`, `FINDINGS.md` (F-01 to F-11, Phases A–C), `scripts/` |
+| `audit-v2/` | Second pass: `STATUS.md` (follow-through on PR #22), `PLAN.md`, `FINDINGS.md` (F-12 onwards), `scripts/` |
 
 The files are copied unchanged from Arshan's workspace, so the paths inside them (`E:/MIE429-data/...`,
 "from `MIE429/`") are that machine's, and the docs cite commits and bucket listings as of 30 Nov.
 
 **Not included, on purpose:** figures, any image of patient data, derived masks or meshes, and the run
 records themselves. The TRUSTED data use agreement forbids redistribution; images may appear only in
-presentations and publications, with the citation (Ndzimbong et al., *Sci Data* 12:615, 2025).
+presentations and publications, with the citation (Ndzimbong et al., *Sci Data* 12:615, 2025). The
+scripts' raw outputs (the `out/` folders the docs refer to) aren't included either: they're summarized in
+`RESULTS.md`, and `.gitignore` keeps them out.
 
 ## Rerunning
 
