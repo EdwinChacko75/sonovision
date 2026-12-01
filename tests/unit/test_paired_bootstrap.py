@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sonovision.eval.paired import format_difference, paired_bootstrap
+from sonovision.eval.paired import format_difference, paired_bootstrap, sign_flip_test
 from sonovision.eval.types import MetricReport, MetricValue
 
 REPO = Path(__file__).resolve().parents[2]
@@ -79,6 +79,11 @@ def test_script_compares_runs_and_collects_results(tmp_path, capsys):
     assert len(collected) == 3 and collected["2D vs 3D: whole_organ_dice"] == record
     assert grouped["clusters"] == 4 and grouped["resampling"] == "clusters" and grouped["groups_file"] == str(splits)
     assert grouped["mean_difference"] == pytest.approx(record["mean_difference"])
+    assert "sign_flip" not in grouped
+    script.main(
+        [str(tmp_path / "a"), str(tmp_path / "b"), "--labels", "2D", "3D", "--groups", str(splits), "--sign-flip"]
+    )
+    assert "exact sign-flip p = 0.125 over 4 clusters" in capsys.readouterr().out
     splits.write_text(json.dumps({"groups": {"k0": "p0"}}))
     with pytest.raises(SystemExit, match="no group for subjects"):
         script.main([str(tmp_path / "a"), str(tmp_path / "b"), "--groups", str(splits)])
@@ -119,3 +124,30 @@ def test_clustered_resampling_keeps_a_patients_kidneys_together():
         paired_bootstrap(a, b, groups=dict.fromkeys(a, "p0"))
     with pytest.raises(ValueError, match="no group for subjects"):
         paired_bootstrap(a, b, groups={k: v for k, v in pairs.items() if k != "k3"})
+
+
+def test_sign_flip_test_is_exact_over_subjects_or_clusters():
+    b = {f"k{i}": 0.8 for i in range(6)}
+    # Every difference positive: only the observed pattern and its mirror are as extreme, p = 2 / 64.
+    a = {k: v + 0.01 * (i + 1) for i, (k, v) in enumerate(b.items())}
+    result = sign_flip_test(a, b)
+    assert result["patterns"] == 64 and result["p_value"] == pytest.approx(2 / 64) == result["smallest_attainable_p"]
+    assert result["unit"] == "subjects" and result["mean_unit_difference"] == pytest.approx(0.035)
+    assert sign_flip_test(b, a)["p_value"] == result["p_value"]  # two-sided
+    # Differences that cancel: every pattern is at least as extreme as a mean of zero.
+    assert sign_flip_test({"k0": 0.9, "k1": 0.7}, {"k0": 0.8, "k1": 0.8})["p_value"] == 1.0
+    # Differences 1, 2, 3 (x 0.01): the sum 6 is reached only by +++ and ---.
+    small = sign_flip_test({"x": 0.81, "y": 0.82, "z": 0.83}, {"x": 0.8, "y": 0.8, "z": 0.8})
+    assert small["patterns"] == 8 and small["p_value"] == pytest.approx(2 / 8)
+    # Clusters: a patient's two kidneys become one unit, its mean difference.
+    groups = {"k0": "p0", "k1": "p0", "k2": "p1", "k3": "p1", "k4": "p2", "k5": "p3"}
+    clustered = sign_flip_test(a, b, groups=groups)
+    assert clustered["units"] == 4 and clustered["unit"] == "clusters" and clustered["patterns"] == 16
+    assert clustered["unit_mean_differences"] == pytest.approx({"p0": 0.015, "p1": 0.035, "p2": 0.05, "p3": 0.06})
+    assert clustered["p_value"] == pytest.approx(2 / 16)
+    with pytest.raises(ValueError, match="at least two units"):
+        sign_flip_test(a, b, groups=dict.fromkeys(a, "p0"))
+    with pytest.raises(ValueError, match="no group"):
+        sign_flip_test(a, b, groups={"k0": "p0"})
+    with pytest.raises(ValueError, match="too many"):
+        sign_flip_test(a, b, max_units=5)

@@ -99,6 +99,61 @@ def paired_bootstrap(
     }
 
 
+def sign_flip_test(
+    a: Mapping[str, float | None],
+    b: Mapping[str, float | None],
+    *,
+    groups: Mapping[str, str] | None = None,
+    max_units: int = 20,
+) -> dict[str, Any]:
+    """Exact two-sided sign-flip (paired permutation) test of the mean difference ``a - b``.
+
+    The units are the subjects, or with ``groups`` the clusters, each reduced to the mean difference of
+    its subjects (a patient's kidneys count once). Under the null hypothesis each unit's difference is
+    as likely to have either sign, so every one of the ``2**units`` sign patterns is enumerated; the
+    p-value is the share whose absolute mean is at least the observed one. With ``n`` units the
+    smallest attainable p-value is ``2 / 2**n`` (0.031 for 6 patients), which is reported with it.
+    """
+    if set(a) != set(b):
+        raise ValueError("the runs score different subjects")
+    subjects = sorted(a)
+    undefined = [s for s in subjects if a[s] is None or b[s] is None]
+    if undefined:
+        raise ValueError(f"undefined scores for subjects {undefined}")
+    differences = {s: float(a[s]) - float(b[s]) for s in subjects}  # type: ignore[arg-type]
+    if not all(np.isfinite(d) for d in differences.values()):
+        raise ValueError("scores must be finite")
+    if groups is None:
+        units = {s: [d] for s, d in differences.items()}
+    else:
+        ungrouped = [s for s in subjects if groups.get(s) is None]
+        if ungrouped:
+            raise ValueError(f"no group for subjects {ungrouped}")
+        units = {}
+        for subject, difference in differences.items():
+            units.setdefault(str(groups[subject]), []).append(difference)
+    if len(units) < 2:
+        raise ValueError("a sign-flip test needs at least two units")
+    if len(units) > max_units:
+        raise ValueError(f"{len(units)} units are too many to enumerate exactly (limit {max_units})")
+    names = sorted(units)
+    values = np.array([float(np.mean(units[name])) for name in names])
+    patterns = 1 - 2 * ((np.arange(2 ** len(names))[:, None] >> np.arange(len(names))) & 1)
+    means = np.abs((patterns * values).mean(axis=1))
+    observed = float(abs(values.mean()))
+    extreme = int(np.count_nonzero(means >= observed - 1e-12))
+    return {
+        "units": len(names),
+        "unit": "subjects" if groups is None else "clusters",
+        "unit_mean_differences": {name: float(v) for name, v in zip(names, values, strict=True)},
+        "mean_unit_difference": float(values.mean()),
+        "patterns": len(patterns),
+        "p_value": extreme / len(patterns),
+        "smallest_attainable_p": 2 / len(patterns),
+        "sided": "two",
+    }
+
+
 def format_difference(result: Mapping[str, Any], digits: int = 3) -> str:
     """``+0.012 [-0.020, +0.041]``: the mean difference and its interval, for a table cell."""
     return f"{result['mean_difference']:+.{digits}f} [{result['ci_low']:+.{digits}f}, {result['ci_high']:+.{digits}f}]"
