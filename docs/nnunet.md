@@ -50,14 +50,30 @@ Protocols (`nnunet.protocol`):
 because nnU-Net would otherwise draw a random case-level split that mixes a kidney's cases, or a
 kidney's frames, across folds.
 
-Three more safeguards:
+More safeguards:
 
-- **Stale preprocessing.** `prepare` stamps the preprocessed folder with a digest of the export. `train`
-  refuses preprocessed data from an older export.
+- **Stale preprocessing.** `prepare` stamps the preprocessed dataset folder with a digest of the
+  export, and each data folder it finishes (one per configuration, in a `sonovision/` subfolder). If the folder was prepared from
+  another export, or has no stamp, `prepare` removes it and starts clean: fingerprint, plans, splits
+  and arrays then all come from the current export. It always passes `--clean`, so nnU-Net never plans
+  from an old fingerprint. `train` refuses a configuration whose data folder has no current stamp, so
+  preparing `2d` does not make older `3d_fullres` arrays trainable.
 - **Re-export.** A re-export validates its inputs first, writes into a staging folder, and replaces the
   old export only once it has finished.
-- **Training kidneys.** Each fold records its train and val subjects in `sonovision_training.json`.
-  `sonovision-evaluate` refuses to score a subject a loaded model was trained on.
+- **One spacing.** With both image sources, the export raises if the reconstruction grid spacing
+  differs from `nnunet.reference_spacing_mm`.
+- **Training kidneys.** `train` writes each fold's train and val subjects to `sonovision_training.json`
+  before the first epoch (`status: running`) and again at the end (`status: finished`), so a
+  checkpoint from a crashed or still-running training is covered too. `sonovision-evaluate` checks
+  every selected subject before the first case runs and refuses a subject a loaded model was trained
+  on.
+  - The subjects are `null` when the raw dataset has no `sonovision_export.json`, since case names
+    are not subject ids. A loaded fold without recorded subjects logs a warning, and every result's
+    provenance carries `training_subjects_known: false`: the check does not cover that fold.
+- **Resuming.** `train --continue` refuses a checkpoint whose record names another export or split,
+  and a checkpoint without a record. Train without `--continue` to start over: that replaces the
+  fold's checkpoints and record and removes its earlier validation predictions, which nnU-Net would
+  otherwise score again.
 
 ## Commands
 
@@ -80,6 +96,7 @@ sonovision-evaluate data=trusted recon=compounding seg=nnunet split=test \
 
 - `prepare` and `train` take `--root` (default `$SONOVISION_DATA_ROOT/nnunet`) and `--results`
   (default `$SONOVISION_OUTPUT_ROOT/nnunet`).
+- `prepare --processes N` limits both fingerprint extraction and preprocessing to N processes.
 - `prepare --gpu-memory-target GB --plans-name NAME` plans for a smaller GPU. The name is required,
   so the planner's default plans are never overwritten; pass the same name to `train --plans`. The
   stock ResEnc M 3D plan measured 8.8 GB on the L4, so it does not fit an 8 GB card.

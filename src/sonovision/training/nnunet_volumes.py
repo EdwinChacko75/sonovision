@@ -6,8 +6,9 @@ Two image sources per subject, both labelled with the same expert mask:
   and target the DynUNet module trains on (:func:`~sonovision.training.seg_data.reconstructed_training_subject`).
 - ``reference``: the source 3D ultrasound volume, low-pass filtered and resampled onto a
   world-axis-aligned lattice (identity direction, like every reconstruction grid) of
-  ``reference_spacing_mm``: 1 mm, the reconstruction spacing, so nnU-Net plans one target spacing and
-  resamples nothing. Training on source volumes was decided by Edwin on 2026-11-29 for the nnU-Net
+  ``reference_spacing_mm`` (1 mm by default). When both sources are exported that spacing must equal
+  the reconstruction grid spacing (the export raises otherwise), so nnU-Net plans one target spacing
+  and resamples nothing. Training on source volumes was decided by Edwin on 2026-11-29 for the nnU-Net
   model only; the DynUNet data module keeps its sweep-only rule.
 
 Only the subjects passed in are read, so test subjects never reach an export that excludes them.
@@ -86,6 +87,12 @@ def _export_subject(
     if "reconstruction" in sources:
         volume, labels, info = reconstructed_training_subject(dataset, reconstructor, subject, cache=cache)
         require_axis_aligned(volume, f"{subject} reconstruction")
+        if "reference" in sources and not np.allclose(volume.grid.spacing_xyz, reference_spacing_mm, atol=1e-6):
+            raise ValueError(
+                f"{subject}: the reconstruction grid spacing {tuple(volume.grid.spacing_xyz)} mm differs from "
+                f"nnunet.reference_spacing_mm={reference_spacing_mm:g}; one dataset must have one spacing "
+                "(set nnunet.reference_spacing_mm to the reconstruction grid spacing)"
+            )
         case = f"{subject}_{CASE_SUFFIX['reconstruction']}"
         entry = write_case(
             dataset_dir,
@@ -147,7 +154,8 @@ def export_volume_cases(
     ``sources`` picks the image sources (see the module docstring). The reference source reads
     ``dataset.reference_volumes`` (TRUSTED skips reslicing a sweep there). ``workers > 1`` exports
     subjects in forked processes; every subject writes its own files and the cache stores atomically,
-    so the result is the same as a serial export.
+    so the result is the same as a serial export. A worker that dies (for example killed for memory)
+    fails the export with a ``RuntimeError``.
     """
     unknown = set(sources) - set(SOURCES)
     if unknown or not sources:
@@ -170,12 +178,21 @@ def export_volume_cases(
         per_subject = [_export_subject(subject=subject, **state) for subject in subjects]  # type: ignore[arg-type]
     else:
         import multiprocessing
+        from concurrent.futures import ProcessPoolExecutor
+        from concurrent.futures.process import BrokenProcessPool
 
         _POOL_STATE.clear()
         _POOL_STATE.update(state)
         try:
-            with multiprocessing.get_context("fork").Pool(min(workers, len(subjects))) as pool:
-                per_subject = pool.map(_pool_export, list(subjects), chunksize=1)
+            # Not multiprocessing.Pool: its map() waits forever for the result of a worker that was killed.
+            with ProcessPoolExecutor(
+                max_workers=min(workers, len(subjects)), mp_context=multiprocessing.get_context("fork")
+            ) as pool:
+                per_subject = list(pool.map(_pool_export, list(subjects), chunksize=1))
+        except BrokenProcessPool as error:
+            raise RuntimeError(
+                "an export worker process died (killed for memory?); lower nnunet.workers and export again"
+            ) from error
         finally:
             _POOL_STATE.clear()
     cases = {case: entry for result in per_subject for case, entry in result.items()}

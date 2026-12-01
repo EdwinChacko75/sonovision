@@ -9,6 +9,7 @@ dataset_name: TrustedKidney3D
 protocol: fixed     # fixed: train/val subjects of splits_file, test never exported | trusted_cv: the paper's 5 US folds
 splits_file: null   # fixed: a sonovision.split file, e.g. outputs/trusted-dynunet-v1/splits.json (42/9/8)
 sources: [reconstruction, reference]   # per kidney: sweep reconstruction of all frames, and the source volume
-reference_spacing_mm: 1.0               # source volumes are resampled to the reconstruction spacing
+reference_spacing_mm: 1.0               # spacing the source volumes are resampled to; with both sources it
+                                        # must equal the reconstruction grid spacing (the export checks)
 overwrite: false                        # refuse to write into a non-empty dataset folder unless true
 workers: 1                              # subjects exported in parallel (forked processes)

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,8 @@ from sonovision.recon.base import IntegrationStatus, MethodInfo
 from sonovision.seg.base import BoxPrompt, SegmentationResult, Segmenter
 from sonovision.seg.postprocess import keep_largest_foreground
 from sonovision.training.nnunet_export import frame_spacing_xyz, require_axis_aligned
+
+LOGGER = logging.getLogger(__name__)
 
 NNUNET_INFO = MethodInfo(
     name="nnunet",
@@ -75,8 +78,11 @@ class NnUNetModel:
 
     ``folds`` ensembles several folds (nnU-Net 2.8 averages their logits, then applies the softmax).
     ``mirror`` turns test-time mirroring on, along exactly the checkpoint's
-    ``inference_allowed_mirroring_axes``. ``training_subjects`` are the subjects any loaded fold trained
-    on (from ``sonovision_training.json``; ``None`` for a folder trained outside ``sonovision-nnunet``).
+    ``inference_allowed_mirroring_axes``. ``training_subjects`` are the subjects any loaded fold is
+    known to have trained on (from ``sonovision_training.json``; ``None`` when no fold has a record).
+    ``training_subjects_known`` is ``False`` when a loaded fold has no record or a record without
+    subjects (trained outside ``sonovision-nnunet``, or on a dataset without the export's case-to-subject
+    mapping): the list is then incomplete, and a held-out check against it does not cover that fold.
     """
 
     def __init__(
@@ -110,6 +116,7 @@ class NnUNetModel:
         trainer_name = configuration = None
         mirror_axes: tuple[int, ...] | None = None
         training_subjects: set[str] | None = None
+        unrecorded: list[str] = []
         for fold in folds:
             path = self.model_dir / f"fold_{fold}" / checkpoint
             if not path.is_file():
@@ -127,10 +134,20 @@ class NnUNetModel:
             parameters.append(state["network_weights"])
             self.checkpoints[str(path.resolve())] = _sha256(path)
             record = path.parent / "sonovision_training.json"
+            trained = None
             if record.is_file():
                 trained = json.loads(record.read_text(encoding="utf-8")).get("train_subjects")
-                if trained is not None:
-                    training_subjects = (training_subjects or set()) | {str(s) for s in trained}
+            if trained is None:
+                unrecorded.append(str(fold))
+            else:
+                training_subjects = (training_subjects or set()) | {str(s) for s in trained}
+        if unrecorded:
+            LOGGER.warning(
+                "%s: the training subjects of fold(s) %s are not recorded, so the check against scoring "
+                "training subjects does not cover them",
+                self.model_dir,
+                ", ".join(unrecorded),
+            )
         assert trainer_name is not None and configuration is not None
         configuration_manager = plans_manager.get_configuration(configuration)
         label_manager = plans_manager.get_label_manager(self.dataset_json)
@@ -169,6 +186,7 @@ class NnUNetModel:
         self.num_classes = int(label_manager.num_segmentation_heads)
         self.is_2d = len(configuration_manager.patch_size) == 2
         self.training_subjects = None if training_subjects is None else frozenset(training_subjects)
+        self.training_subjects_known = not unrecorded
 
     def describe(self) -> dict[str, Any]:
         return {
@@ -181,6 +199,7 @@ class NnUNetModel:
             "test_time_mirroring": self.mirror,
             "mirror_axes": None if self.mirror_axes is None else list(self.mirror_axes),
             "tile_step_size": self.tile_step_size,
+            "training_subjects_known": self.training_subjects_known,
         }
 
     def _predict(self, data: np.ndarray, spacing_zyx: Sequence[float]) -> np.ndarray:
@@ -276,7 +295,10 @@ class NnUNetSegmenter(Segmenter):
 
     @property
     def training_subjects(self) -> frozenset[str] | None:
-        """Subjects the model trained on; the evaluation CLI refuses to score them."""
+        """Subjects the model is known to have trained on; the evaluation CLI refuses to score them.
+
+        Complete only when ``model.training_subjects_known`` (also written to every result's provenance).
+        """
         return self.model.training_subjects
 
     def _segment(self, volume: Volume, prompts: list[BoxPrompt]) -> SegmentationResult:

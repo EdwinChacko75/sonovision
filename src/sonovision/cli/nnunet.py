@@ -53,6 +53,17 @@ def protocol_folds(
         if not splits_file:
             raise ValueError("protocol=fixed needs nnunet.splits_file (a sonovision.split file)")
         split = load_split(splits_file, list(dataset.subject_ids))
+        # A file written by save_split is grouped; a hand-made one may put one patient's kidneys on two sides.
+        groups = getattr(dataset, "groups", None)
+        if groups is not None:
+            owners: dict[str, str] = {}
+            for part, ids in split.items():
+                for subject in ids:
+                    if subject not in groups:
+                        raise ValueError(f"the dataset's groups do not cover subject {subject}")
+                    group = str(groups[subject])
+                    if owners.setdefault(group, part) != part:
+                        raise ValueError(f"{splits_file}: group {group!r} is in both {owners[group]} and {part}")
         subjects = sorted([*split["train"], *split["val"]])
         return subjects, [(list(split["train"]), list(split["val"]))]
     if protocol == "trusted_cv":
@@ -183,8 +194,16 @@ def _sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-#: Written by ``prepare`` next to the preprocessed data: the digest of the export it was made from.
+#: Digest of the export that preprocessed data was made from. ``prepare`` writes it twice: in the
+#: preprocessed dataset folder (everything in it derives from that export) and for each data folder it
+#: finished preprocessing (see :func:`_data_stamp`).
 EXPORT_STAMP = "sonovision_export.sha256"
+#: Written by ``train`` into the fold folder before the first epoch and again at the end.
+TRAINING_RECORD = "sonovision_training.json"
+#: What ``train --continue`` resumes from, in nnU-Net's order of preference.
+CHECKPOINTS = ("checkpoint_final.pth", "checkpoint_latest.pth", "checkpoint_best.pth")
+#: JSON files in a preprocessed dataset folder that are not plans.
+_NOT_PLANS = ("dataset.json", "dataset_fingerprint.json", "splits_final.json")
 
 
 def _export_digest(raw_dataset: Path) -> str:
@@ -196,11 +215,49 @@ def _export_digest(raw_dataset: Path) -> str:
     return digest.hexdigest()
 
 
+def _read_stamp(path: Path) -> str | None:
+    return path.read_text(encoding="utf-8").strip() if path.is_file() else None
+
+
+def _data_stamp(data_folder: Path) -> Path:
+    """Where a preprocessed data folder's stamp lives: in a subfolder of the data folder.
+
+    Inside the data folder, because nnU-Net deletes that folder before it rebuilds it, and the stamp of
+    an interrupted rebuild goes with it. In a subfolder, because nnU-Net infers the array format from
+    the file endings directly in the data folder and refuses a folder with any other file.
+    """
+    return data_folder / "sonovision" / EXPORT_STAMP
+
+
+def _plans_mtimes(preprocessed: Path) -> dict[Path, int]:
+    return {p: p.stat().st_mtime_ns for p in preprocessed.glob("*.json") if p.name not in _NOT_PLANS}
+
+
+def _data_folder(preprocessed: Path, plans: dict[str, Any], configuration: str) -> Path | None:
+    """The preprocessed data folder of ``configuration`` (its ``data_identifier``, possibly inherited)."""
+    configurations = plans.get("configurations", {})
+    seen: set[str] = set()
+    current: Any = configuration
+    while isinstance(current, str) and current in configurations and current not in seen:
+        seen.add(current)
+        entry = configurations[current]
+        if "data_identifier" in entry:
+            return preprocessed / str(entry["data_identifier"])
+        current = entry.get("inherits_from")
+    return None
+
+
 def prepare(args: argparse.Namespace) -> None:
-    """nnU-Net fingerprint, plans and preprocessing, then the export's subject-grouped splits."""
+    """nnU-Net fingerprint, plans and preprocessing, then the export's subject-grouped splits.
+
+    Preprocessed data of another export (or of unknown origin) is removed first, so the fingerprint, the
+    plans, the splits and every configuration's arrays always derive from the current export.
+    """
     paths = _paths(args)
     name = _dataset_name(paths, args.dataset)
-    raw_splits = read_splits(paths.raw / name)
+    raw, preprocessed = paths.raw / name, paths.preprocessed / name
+    raw_splits = read_splits(raw)
+    digest = _export_digest(raw)
     command = [
         _nnunet_script("nnUNetv2_plan_and_preprocess"),
         "-d",
@@ -211,7 +268,11 @@ def prepare(args: argparse.Namespace) -> None:
         *args.configurations,
         "-np",
         *[str(args.processes)] * len(args.configurations),
+        "-npfp",
+        str(args.processes),
         "--verify_dataset_integrity",
+        # Always re-extract the fingerprint: nnU-Net otherwise plans from an existing one.
+        "--clean",
     ]
     memory_target = getattr(args, "gpu_memory_target", None)
     plans_name = getattr(args, "plans_name", None)
@@ -224,32 +285,94 @@ def prepare(args: argparse.Namespace) -> None:
         command += ["-gpu_memory_target", f"{memory_target:g}"]
     if plans_name:
         command += ["-overwrite_plans_name", plans_name]
+    if preprocessed.exists() and _read_stamp(preprocessed / EXPORT_STAMP) != digest:
+        # nnU-Net would reuse the old fingerprint and plans, and its planner asserts that the old splits
+        # equal the new ones. Nothing in the folder is valid for this export, so start clean.
+        print(f"Removing {preprocessed}: it was not prepared from the current export of {name}.", flush=True)
+        shutil.rmtree(preprocessed)
+    preprocessed.mkdir(parents=True, exist_ok=True)
+    (preprocessed / EXPORT_STAMP).write_text(digest + "\n", encoding="utf-8")
+    before = _plans_mtimes(preprocessed)
     print(" ".join(command), flush=True)
     subprocess.run(command, check=True, env={**os.environ, **paths.environ()})
-    written = write_splits(paths.preprocessed / name, raw_splits)
-    # Train refuses preprocessed data that does not come from the current export.
-    (paths.preprocessed / name / EXPORT_STAMP).write_text(_export_digest(paths.raw / name) + "\n", encoding="utf-8")
+    if _export_digest(raw) != digest:
+        raise SystemExit(f"the export of {name} changed while prepare ran; rerun prepare")
+    written = write_splits(preprocessed, raw_splits)
     print(f"splits: {written} ({len(raw_splits)} fold(s), grouped by subject)")
+    # Stamp the data folders this run finished; train refuses a configuration without a current stamp.
+    planned = [path for path, mtime in _plans_mtimes(preprocessed).items() if before.get(path) != mtime]
+    if not planned:
+        raise SystemExit(f"nnUNetv2_plan_and_preprocess wrote no plans file into {preprocessed}")
+    for plans_file in planned:
+        plans = json.loads(plans_file.read_text(encoding="utf-8"))
+        for configuration in args.configurations:
+            folder = _data_folder(preprocessed, plans, configuration)
+            if folder is None or not folder.is_dir():
+                print(f"{plans_file.stem}: configuration {configuration} was not preprocessed (not in the plans)")
+                continue
+            _data_stamp(folder).parent.mkdir(exist_ok=True)
+            _data_stamp(folder).write_text(digest + "\n", encoding="utf-8")
+            print(f"prepared: {plans_file.stem} / {configuration} ({folder.name})")
+
+
+def _require_prepared(paths: NnUNetPaths, name: str, plans_name: str, configuration: str) -> tuple[str, dict[str, Any]]:
+    """The current export's digest and the plans, or ``SystemExit`` if their data is not from that export."""
+    preprocessed = paths.preprocessed / name
+    digest = _export_digest(paths.raw / name)
+    if _read_stamp(preprocessed / EXPORT_STAMP) != digest:
+        raise SystemExit(f"{preprocessed} was not prepared from the current export of {name}; rerun prepare")
+    plans_file = preprocessed / f"{plans_name}.json"
+    if not plans_file.is_file():
+        raise SystemExit(f"no plans {plans_name} in {preprocessed}; run prepare (with --plans-name for custom plans)")
+    plans = json.loads(plans_file.read_text(encoding="utf-8"))
+    # prepare rebuilds only the configurations it is given, so each data folder carries its own stamp.
+    data_folder = _data_folder(preprocessed, plans, configuration)
+    if data_folder is None or _read_stamp(_data_stamp(data_folder)) != digest:
+        raise SystemExit(
+            f"{plans_name}/{configuration} of {name} was not prepared from the current export; "
+            f"rerun prepare --configurations {configuration}"
+        )
+    return digest, plans
+
+
+def _require_resumable(fold_folder: Path, record: dict[str, Any]) -> None:
+    """``SystemExit`` unless the checkpoint in ``fold_folder`` (if any) was trained on ``record``'s export and split.
+
+    The results folder is keyed by dataset, trainer, plans and configuration only, so a checkpoint from
+    another export or split would otherwise be resumed and recorded with the current split's subjects.
+    """
+    if not any((fold_folder / checkpoint).is_file() for checkpoint in CHECKPOINTS):
+        return  # nothing to resume: nnU-Net starts a new training
+    if not (fold_folder / TRAINING_RECORD).is_file():
+        raise SystemExit(
+            f"{fold_folder} holds a checkpoint but no {TRAINING_RECORD}, so nothing ties it to this export; "
+            "train without --continue or move the folder away"
+        )
+    previous = json.loads((fold_folder / TRAINING_RECORD).read_text(encoding="utf-8"))
+    changed = [key for key in ("export_sha256", "splits_sha256") if previous.get(key) != record[key]]
+    if changed:
+        raise SystemExit(
+            f"the checkpoint in {fold_folder} was trained on another export or split ({', '.join(changed)} differ); "
+            "train without --continue to start over on the current export"
+        )
 
 
 def train(args: argparse.Namespace) -> None:
     """Train one fold with the trainer class instantiated directly; validation predictions at the end."""
+    paths = _paths(args)
+    paths.apply()
+    name = _dataset_name(paths, args.dataset)
+    preprocessed = paths.preprocessed / name
+    digest, plans = _require_prepared(paths, name, args.plans, args.configuration)
+    splits = read_splits(preprocessed)
+    if not 0 <= args.fold < len(splits):
+        raise SystemExit(f"fold {args.fold} is not defined: the splits have {len(splits)} fold(s)")
+
     import torch
     from nnunetv2.run.run_training import maybe_load_checkpoint
 
     from sonovision.training.nnunet_trainers import resolve_trainer_class
 
-    paths = _paths(args)
-    paths.apply()
-    name = _dataset_name(paths, args.dataset)
-    preprocessed = paths.preprocessed / name
-    splits = read_splits(preprocessed)
-    stamp = preprocessed / EXPORT_STAMP
-    if not stamp.is_file() or stamp.read_text(encoding="utf-8").strip() != _export_digest(paths.raw / name):
-        raise SystemExit(f"{preprocessed} was not prepared from the current export of {name}; rerun prepare")
-    if not 0 <= args.fold < len(splits):
-        raise SystemExit(f"fold {args.fold} is not defined: the splits have {len(splits)} fold(s)")
-    plans = json.loads((preprocessed / f"{args.plans}.json").read_text(encoding="utf-8"))
     dataset_json = json.loads((preprocessed / "dataset.json").read_text(encoding="utf-8"))
     plans["continue_training"] = bool(args.continue_training)
     trainer_class = resolve_trainer_class(args.trainer)
@@ -260,19 +383,44 @@ def train(args: argparse.Namespace) -> None:
         dataset_json=dataset_json,
         device=torch.device(args.device),
     )
+    record = _training_record(args, name, paths.raw / name, preprocessed, splits[args.fold], digest)
+    out = Path(trainer.output_folder)
+    if args.continue_training:
+        _require_resumable(out, record)
+    elif (out / "validation").is_dir():
+        # A new training replaces the fold's checkpoints. nnU-Net scores every prediction in the fold's
+        # validation folder at the end, so an earlier run's predictions must not stay there.
+        print(f"Removing {out / 'validation'}: validation predictions of the training this one replaces.")
+        shutil.rmtree(out / "validation")
     maybe_load_checkpoint(trainer, bool(args.continue_training), False, None)
     if torch.cuda.is_available():
         torch.backends.cudnn.deterministic = False
         torch.backends.cudnn.benchmark = True
+    # Written before the first epoch: every checkpoint of this run, also checkpoint_best mid-run or after
+    # a crash, then has its training subjects on record, and a record of an earlier run is replaced.
+    _write_training_record(out, {**record, "status": "running"})
     trainer.run_training()
     trainer.perform_actual_validation(False)
+    _write_training_record(out, {**record, "status": "finished"})
+    print(f"{DISCLAIMER}\nModel folder: {trainer.output_folder_base}")
+
+
+def _training_record(
+    args: argparse.Namespace, name: str, raw: Path, preprocessed: Path, fold: dict[str, list[str]], digest: str
+) -> dict[str, Any]:
     import importlib.metadata
 
-    export_path = paths.raw / name / "sonovision_export.json"
+    export_path = raw / "sonovision_export.json"
     export = json.loads(export_path.read_text(encoding="utf-8")) if export_path.is_file() else {}
-    case_to_subject = export.get("case_to_subject", {})
-    fold = splits[args.fold]
-    record = {
+    case_to_subject = export.get("case_to_subject") or {}
+
+    def subjects(cases: list[str]) -> list[str] | None:
+        # Without the export's mapping the subjects are unknown: null, never the case names.
+        if not all(case in case_to_subject for case in cases):
+            return None
+        return sorted({str(case_to_subject[case]) for case in cases})
+
+    return {
         "trainer": args.trainer,
         "plans": args.plans,
         "configuration": args.configuration,
@@ -280,18 +428,22 @@ def train(args: argparse.Namespace) -> None:
         "dataset": name,
         "nnunetv2": importlib.metadata.version("nnunetv2"),
         "splits_sha256": _sha256(preprocessed / "splits_final.json"),
-        "export_sha256": _export_digest(paths.raw / name),
+        "export_sha256": digest,
         "train_cases": len(fold["train"]),
         "val_cases": len(fold["val"]),
         # Subjects behind the cases (frames or volumes); evaluation refuses to score train subjects.
-        "train_subjects": sorted({case_to_subject.get(c, c) for c in fold["train"]}),
-        "val_subjects": sorted({case_to_subject.get(c, c) for c in fold["val"]}),
+        "train_subjects": subjects(fold["train"]),
+        "val_subjects": subjects(fold["val"]),
         "export": export.get("provenance"),
         "disclaimer": DISCLAIMER,
     }
-    out = Path(trainer.output_folder) / "sonovision_training.json"
-    out.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-    print(f"{DISCLAIMER}\nModel folder: {trainer.output_folder_base}")
+
+
+def _write_training_record(folder: Path, record: dict[str, Any]) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    temporary = folder / f"{TRAINING_RECORD}.{os.getpid()}.tmp"
+    temporary.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(folder / TRAINING_RECORD)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -322,7 +474,10 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--plans", default="nnUNetResEncUNetMPlans")
     t.add_argument("--device", default="cuda")
     t.add_argument(
-        "--continue", dest="continue_training", action="store_true", help="resume from the latest checkpoint"
+        "--continue",
+        dest="continue_training",
+        action="store_true",
+        help="resume from the latest checkpoint (refused if it was trained on another export or split)",
     )
     t.set_defaults(func=train)
     return parser

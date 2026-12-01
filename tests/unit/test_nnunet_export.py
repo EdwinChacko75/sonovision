@@ -1,6 +1,7 @@
 """nnU-Net raw-dataset export: layout, axis/spacing conventions, labels, grouped splits (CPU, no nnunetv2)."""
 
 import json
+import shutil
 
 import numpy as np
 import pytest
@@ -195,28 +196,64 @@ def test_rotated_source_is_resampled_world_aligned():
         require_axis_aligned(intensity, "source")
 
 
+def _fake_planner(preprocessed, calls):
+    """Stand-in for nnUNetv2_plan_and_preprocess 2.8.1: the parts of its file handling that prepare relies on."""
+
+    def run(command, **_):
+        calls.append(list(command))
+        raw = preprocessed.parents[1] / "raw" / preprocessed.name
+        preprocessed.mkdir(parents=True, exist_ok=True)
+        if (preprocessed / "splits_final.json").is_file():  # nnU-Net's _maybe_copy_splits_file
+            assert read_splits(preprocessed) == read_splits(raw)
+        fingerprint = preprocessed / "dataset_fingerprint.json"
+        if "--clean" in command or not fingerprint.is_file():
+            fingerprint.write_text((raw / "splits_final.json").read_text())  # stands for the data's fingerprint
+        plans_name = (
+            command[command.index("-overwrite_plans_name") + 1] if "-overwrite_plans_name" in command else "Plans"
+        )
+        configurations = {
+            "2d": {"data_identifier": "nnUNetPlans_2d"},
+            "3d_fullres": {"data_identifier": "nnUNetPlans_3d_fullres"},
+            "3d_bs4": {"inherits_from": "3d_fullres", "batch_size": 4},
+        }
+        (preprocessed / f"{plans_name}.json").write_text(json.dumps({"configurations": configurations}))
+        requested = command[command.index("-c") + 1 : command.index("-np")]
+        for configuration in requested:
+            folder = preprocessed / configurations[configuration]["data_identifier"]
+            if folder.is_dir():  # nnU-Net deletes a data folder before it rebuilds it
+                shutil.rmtree(folder)
+            folder.mkdir()
+            (folder / "case.b2nd").write_text((raw / "splits_final.json").read_text())
+
+    return run
+
+
 def test_prepare_passes_a_custom_memory_target_only_with_a_plans_name(tmp_path, monkeypatch):
     from sonovision.cli import nnunet as cli
 
     raw = tmp_path / "nnunet" / "raw" / "Dataset511_Frames"
     write_dataset_json(raw, num_training=2, has_ignore=False)
     write_splits(raw, [{"train": ["a_0"], "val": ["b_0"]}])
+    preprocessed = tmp_path / "nnunet" / "preprocessed" / "Dataset511_Frames"
     commands: list[list[str]] = []
     monkeypatch.setattr(cli, "_nnunet_script", lambda name: name)
-    monkeypatch.setattr(cli.subprocess, "run", lambda command, **_: commands.append(command))
+    monkeypatch.setattr(cli.subprocess, "run", _fake_planner(preprocessed, commands))
     base = ["--root", str(tmp_path / "nnunet"), "--results", str(tmp_path / "results"), "--dataset", "511"]
     parser = cli.build_parser()
 
-    cli.prepare(parser.parse_args(["prepare", *base, "--configurations", "2d"]))
+    cli.prepare(parser.parse_args(["prepare", *base, "--configurations", "2d", "--processes", "3"]))
     assert "-gpu_memory_target" not in commands[-1] and "-overwrite_plans_name" not in commands[-1]
+    # --processes limits fingerprint extraction too, and the fingerprint is always extracted again.
+    assert commands[-1][commands[-1].index("-np") + 1] == "3"
+    assert commands[-1][commands[-1].index("-npfp") + 1] == "3"
+    assert "--clean" in commands[-1]
 
     args = parser.parse_args(
         ["prepare", *base, "--configurations", "2d", "--gpu-memory-target", "6", "--plans-name", "ResEncM_6G"]
     )
     cli.prepare(args)
-    tail = commands[-1][commands[-1].index("--verify_dataset_integrity") + 1 :]
+    tail = commands[-1][commands[-1].index("--clean") + 1 :]
     assert tail == ["-gpu_memory_target", "6", "-overwrite_plans_name", "ResEncM_6G"]
-    preprocessed = tmp_path / "nnunet" / "preprocessed" / "Dataset511_Frames"
     assert read_splits(preprocessed) == [{"train": ["a_0"], "val": ["b_0"]}]
     assert (preprocessed / cli.EXPORT_STAMP).is_file()
 
@@ -226,3 +263,136 @@ def test_prepare_passes_a_custom_memory_target_only_with_a_plans_name(tmp_path, 
     with pytest.raises(SystemExit, match="positive"):
         cli.prepare(parser.parse_args(["prepare", *base, "--gpu-memory-target", "0", "--plans-name", "x"]))
     assert len(commands) == 2
+    # A planner run that writes no plans file is an error, not a stamped success.
+    monkeypatch.setattr(cli.subprocess, "run", lambda command, **_: None)
+    with pytest.raises(SystemExit, match="no plans file"):
+        cli.prepare(parser.parse_args(["prepare", *base, "--configurations", "2d"]))
+
+
+def test_prepare_after_a_reexport_starts_clean_and_train_checks_each_configuration(tmp_path, monkeypatch):
+    """Preprocessed data never outlives its export: not the splits, the fingerprint, or another configuration."""
+    from sonovision.cli import nnunet as cli
+
+    name = "Dataset501_Volumes"
+    raw = tmp_path / "nnunet" / "raw" / name
+    preprocessed = tmp_path / "nnunet" / "preprocessed" / name
+    paths = NnUNetPaths.under(tmp_path / "nnunet", tmp_path / "results")
+    write_dataset_json(raw, num_training=2)
+    write_splits(raw, [{"train": ["a_rec", "a_ref"], "val": ["b_rec", "b_ref"]}])
+    commands: list[list[str]] = []
+    monkeypatch.setattr(cli, "_nnunet_script", lambda name: name)
+    monkeypatch.setattr(cli.subprocess, "run", _fake_planner(preprocessed, commands))
+    base = ["--root", str(tmp_path / "nnunet"), "--results", str(tmp_path / "results"), "--dataset", "501"]
+    parser = cli.build_parser()
+
+    cli.prepare(parser.parse_args(["prepare", *base, "--configurations", "2d", "3d_fullres"]))
+    digest, plans = cli._require_prepared(paths, name, "Plans", "3d_fullres")
+    # nnU-Net infers the array format from the files directly in a data folder: only its own may be there.
+    assert [p.name for p in (preprocessed / "nnUNetPlans_2d").iterdir() if p.is_file()] == ["case.b2nd"]
+    assert cli._require_prepared(paths, name, "Plans", "2d")[0] == digest
+    assert cli._require_prepared(paths, name, "Plans", "3d_bs4")[0] == digest  # inherits the 3d_fullres data
+    assert cli._data_folder(preprocessed, plans, "3d_lowres") is None
+    with pytest.raises(SystemExit, match="no plans Other"):
+        cli._require_prepared(paths, name, "Other", "2d")
+
+    # Re-export with other cases and splits (nnU-Net's planner asserts the old splits equal the new ones).
+    write_splits(raw, [{"train": ["a_rec"], "val": ["b_rec"]}])
+    with pytest.raises(SystemExit, match="rerun prepare"):
+        cli._require_prepared(paths, name, "Plans", "2d")
+    cli.prepare(parser.parse_args(["prepare", *base, "--configurations", "2d"]))
+    assert read_splits(preprocessed) == read_splits(raw)
+    assert (preprocessed / "dataset_fingerprint.json").read_text() == (raw / "splits_final.json").read_text()
+    assert cli._require_prepared(paths, name, "Plans", "2d")[0] != digest
+    # Only 2d was rebuilt: the 3d_fullres arrays of the old export are gone, and train refuses that configuration.
+    assert not (preprocessed / "nnUNetPlans_3d_fullres").exists()
+    with pytest.raises(SystemExit, match="rerun prepare --configurations 3d_fullres"):
+        cli._require_prepared(paths, name, "Plans", "3d_fullres")
+
+    # Same export, another configuration: nothing is removed, and both are then current.
+    cli.prepare(parser.parse_args(["prepare", *base, "--configurations", "3d_fullres"]))
+    assert (preprocessed / "nnUNetPlans_2d" / "case.b2nd").is_file()
+    cli._require_prepared(paths, name, "Plans", "2d")
+    cli._require_prepared(paths, name, "Plans", "3d_fullres")
+
+    # A data folder that a crashed rebuild left behind has lost its stamp (nnU-Net empties the folder first).
+    def crash(command, **_):
+        _fake_planner(preprocessed, commands)(command)
+        raise RuntimeError("preprocessing died")
+
+    monkeypatch.setattr(cli.subprocess, "run", crash)
+    with pytest.raises(RuntimeError):
+        cli.prepare(parser.parse_args(["prepare", *base, "--configurations", "3d_fullres"]))
+    cli._require_prepared(paths, name, "Plans", "2d")
+    with pytest.raises(SystemExit, match="rerun prepare --configurations 3d_fullres"):
+        cli._require_prepared(paths, name, "Plans", "3d_fullres")
+
+    # Preprocessed data without a dataset stamp (made by hand or by an interrupted prepare) is not trusted either.
+    (preprocessed / cli.EXPORT_STAMP).unlink()
+    monkeypatch.setattr(cli.subprocess, "run", _fake_planner(preprocessed, commands))
+    cli.prepare(parser.parse_args(["prepare", *base, "--configurations", "3d_fullres"]))
+    assert not (preprocessed / "nnUNetPlans_2d").exists()
+
+
+def test_continue_needs_a_record_of_the_same_export_and_split(tmp_path):
+    from sonovision.cli import nnunet as cli
+
+    record = {"export_sha256": "e1", "splits_sha256": "s1"}
+    cli._require_resumable(tmp_path, record)  # no checkpoint: a new training
+    (tmp_path / "checkpoint_best.pth").write_bytes(b"")
+    with pytest.raises(SystemExit, match="nothing ties it to this export"):
+        cli._require_resumable(tmp_path, record)
+    cli._write_training_record(tmp_path, {**record, "status": "running"})
+    assert json.loads((tmp_path / cli.TRAINING_RECORD).read_text())["status"] == "running"
+    assert [p.name for p in tmp_path.iterdir() if p.suffix == ".tmp"] == []
+    cli._require_resumable(tmp_path, record)
+    with pytest.raises(SystemExit, match="export_sha256 differ"):
+        cli._require_resumable(tmp_path, {**record, "export_sha256": "e2"})
+    with pytest.raises(SystemExit, match="splits_sha256 differ"):
+        cli._require_resumable(tmp_path, {**record, "splits_sha256": "s2"})
+
+
+def test_export_fails_instead_of_hanging_when_a_worker_is_killed(tmp_path, monkeypatch):
+    import os
+    import signal
+    from types import SimpleNamespace
+
+    from sonovision.training import nnunet_volumes
+
+    def export_subject(subject, **_):
+        if subject == "b":
+            os.kill(os.getpid(), signal.SIGKILL)  # what the kernel's out-of-memory killer does
+        return {f"{subject}_rec": {"subject": subject}}
+
+    monkeypatch.setattr(nnunet_volumes, "_export_subject", export_subject)
+    dataset = SimpleNamespace(is_synthetic=True, reference_labels_trainable=False, subject_ids=["a", "b", "c"])
+    reconstructor = SimpleNamespace(info=SimpleNamespace(to_dict=dict))
+    with pytest.raises(RuntimeError, match="worker process died"):
+        nnunet_volumes.export_volume_cases(dataset, reconstructor, ["a", "b", "c"], tmp_path, workers=2)
+    assert not nnunet_volumes._POOL_STATE
+    manifest = nnunet_volumes.export_volume_cases(dataset, reconstructor, ["a", "c"], tmp_path, workers=2)
+    assert manifest["case_to_subject"] == {"a_rec": "a", "c_rec": "c"}
+
+
+def test_fixed_protocol_refuses_a_split_that_separates_one_patients_kidneys(tmp_path):
+    from types import SimpleNamespace
+
+    from sonovision.cli.nnunet import protocol_folds
+    from sonovision.data.datasets.manifest import save_split
+
+    subjects = ["1L", "1R", "2L", "2R", "3L", "3R"]
+    groups = {s: s[:-1] for s in subjects}
+    dataset = SimpleNamespace(subject_ids=subjects, groups=groups)
+    path = tmp_path / "splits.json"
+    split = save_split(path, subjects, (0.34, 0.33, 0.33), 0, groups)
+    exported, folds = protocol_folds(dataset, "fixed", str(path))
+    assert exported == sorted([*split["train"], *split["val"]]) and folds == [(split["train"], split["val"])]
+
+    # A hand-edited file: one kidney of a training patient moved to test. Coverage and disjointness still hold.
+    record = json.loads(path.read_text())
+    moved = record["splits"]["train"].pop()
+    record["splits"]["test"].append(moved)
+    path.write_text(json.dumps(record))
+    with pytest.raises(ValueError, match=f"group '{groups[moved]}' is in both"):
+        protocol_folds(dataset, "fixed", str(path))
+    # Without groups (a dataset with independent subjects) the same file is accepted.
+    protocol_folds(SimpleNamespace(subject_ids=subjects, groups=None), "fixed", str(path))
