@@ -75,6 +75,29 @@ More safeguards:
   fold's checkpoints and record and removes its earlier validation predictions, which nnU-Net would
   otherwise score again.
 
+## UltraBones100k bone model (Dataset502_UltraBonesBone3D)
+
+`+experiment=ultrabones_nnunet` trains the same nnU-Net recipe on the data of `ultrabones_train`, the
+DynUNet bone experiment: the same 11 specimens, fibula and tibia records, 1 mm compounding and
+specimen-grouped split (55 train, 11 val and 9 test records; the test records are specimen 02).
+
+- Each train or val record contributes one case, `{record}_rec`: the compounding reconstruction of all
+  its frames, labelled with the voxelised CT bone model. UltraBones100k has no source ultrasound
+  volume, so there is no `_ref` case (`nnunet.sources=[reconstruction]`).
+- Label 1 is named `bone` (`nnunet.organ_name`). `seg=nnunet_bone` names the class the same way and
+  switches the largest-component step off, like `seg=dynunet_bone`: the reference holds several bones.
+- UltraBones100k is CC BY 4.0, not DUA-bound. Its exports and models still live only under `data/`,
+  `outputs/` and the private bucket.
+
+```bash
+sonovision-nnunet-export +experiment=ultrabones_nnunet \
+    nnunet.splits_file=outputs/ultrabones-dynunet-v1/splits.json hydra.run.dir=outputs/nnunet-export-ultrabones
+sonovision-nnunet prepare --dataset 502
+sonovision-nnunet train --dataset 502
+sonovision-evaluate +experiment=ultrabones_nnunet split=test \
+    seg.model_dir=outputs/nnunet/Dataset502_UltraBonesBone3D/nnUNetTrainer_250epochs__nnUNetResEncUNetMPlans__3d_fullres
+```
+
 ## Commands
 
 ```bash
