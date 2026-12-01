@@ -83,13 +83,20 @@ def test_script_compares_runs_and_collects_results(tmp_path, capsys):
     script.main(
         [str(tmp_path / "a"), str(tmp_path / "b"), "--labels", "2D", "3D", "--groups", str(splits), "--sign-flip"]
     )
-    assert "exact sign-flip p = 0.125 over 4 clusters" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "exact sign-flip p = 0.125 for a mean difference of +0.050 over 4 clusters, each weighted once" in printed
     splits.write_text(json.dumps({"groups": {"k0": "p0"}}))
     with pytest.raises(SystemExit, match="no group for subjects"):
         script.main([str(tmp_path / "a"), str(tmp_path / "b"), "--groups", str(splits)])
     splits.write_text(json.dumps({"splits": {}}))
     with pytest.raises(SystemExit, match="no 'groups' map"):
         script.main([str(tmp_path / "a"), str(tmp_path / "b"), "--groups", str(splits)])
+    for content in ("[]", "not json"):
+        splits.write_text(content)
+        with pytest.raises(SystemExit, match=r"no 'groups' map|cannot read the groups file"):
+            script.main([str(tmp_path / "a"), str(tmp_path / "b"), "--groups", str(splits)])
+    with pytest.raises(SystemExit, match="cannot read the groups file"):
+        script.main([str(tmp_path / "a"), str(tmp_path / "b"), "--groups", str(tmp_path / "missing.json")])
     (tmp_path / "b" / "k0" / "metrics.json").unlink()
     with pytest.raises(SystemExit, match="different subjects"):
         script.main([str(tmp_path / "a"), str(tmp_path / "b")])
@@ -151,3 +158,45 @@ def test_sign_flip_test_is_exact_over_subjects_or_clusters():
         sign_flip_test(a, b, groups={"k0": "p0"})
     with pytest.raises(ValueError, match="too many"):
         sign_flip_test(a, b, max_units=5)
+
+
+def test_sign_flip_statistic_ties_and_floor():
+    # Unequal clusters: the patient-weighted mean the test uses can have the other sign than the
+    # kidney-weighted mean of the bootstrap, so the test reports its own statistic.
+    diffs = {"1L": 0.10, "1R": 0.10, "2L": 0.10, "2R": 0.10, "3L": -0.10, "4L": -0.10, "5L": -0.10, "6L": -0.02}
+    a, b = {k: 0.8 + v for k, v in diffs.items()}, dict.fromkeys(diffs, 0.8)
+    groups = {k: k[0] for k in diffs}
+    assert paired_bootstrap(a, b, groups=groups)["mean_difference"] == pytest.approx(0.01)
+    flip = sign_flip_test(a, b, groups=groups)
+    assert flip["mean_unit_difference"] == pytest.approx(-0.02) and flip["p_value"] == pytest.approx(0.6875)
+    # Large values: sign patterns that tie the observed mean are still counted (relative tolerance).
+    big = {f"k{i}": 1e5 * v for i, v in enumerate([3.1, 0.7, 2.3, 1.9, 0.3, 1.1])}
+    zero = dict.fromkeys(big, 0.0)
+    scaled = sign_flip_test(big, zero)
+    small = sign_flip_test({k: v / 1e5 for k, v in big.items()}, zero)
+    assert scaled["p_value"] == small["p_value"] == pytest.approx(2 / 64)
+    tied = sign_flip_test({"a": 3e5, "b": 1e5 + 2e5, "c": 1e5}, {"a": 0.0, "b": 0.0, "c": 0.0})
+    assert tied["p_value"] == pytest.approx(2 / 8)
+    # A unit with no difference cannot change the mean: the floor counts the other units only.
+    flat = sign_flip_test({"w": 0.3, "x": 0.1, "y": 0.2, "z": 0.0}, dict.fromkeys("wxyz", 0.0))
+    assert (
+        flat["p_value"] == pytest.approx(0.25) == flat["smallest_attainable_p"] and flat["zero_difference_units"] == 1
+    )
+    assert sign_flip_test({"x": 0.5, "y": 0.5}, {"x": 0.5, "y": 0.5})["smallest_attainable_p"] == 1.0
+
+
+def test_script_keeps_the_bootstrap_when_the_exact_test_has_too_many_units(tmp_path, capsys):
+    spec = importlib.util.spec_from_file_location("scripts_paired_bootstrap", REPO / "scripts" / "paired_bootstrap.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    base, better = _scores(0.05, n=21)
+    for name, values in (("a", better), ("b", base)):
+        for subject, value in values.items():
+            MetricReport(subject, "m", [MetricValue("whole_organ_dice", value)]).save(
+                tmp_path / name / subject / "metrics.json"
+            )
+    out = tmp_path / "paired.json"
+    script.main([str(tmp_path / "a"), str(tmp_path / "b"), "--sign-flip", "--out", str(out)])
+    record = next(iter(json.loads(out.read_text()).values()))
+    assert record["n"] == 21 and "too many" in record["sign_flip"]["skipped"]
+    assert "exact sign-flip test skipped" in capsys.readouterr().out

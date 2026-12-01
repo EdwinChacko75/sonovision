@@ -111,8 +111,14 @@ def sign_flip_test(
     The units are the subjects, or with ``groups`` the clusters, each reduced to the mean difference of
     its subjects (a patient's kidneys count once). Under the null hypothesis each unit's difference is
     as likely to have either sign, so every one of the ``2**units`` sign patterns is enumerated; the
-    p-value is the share whose absolute mean is at least the observed one. With ``n`` units the
-    smallest attainable p-value is ``2 / 2**n`` (0.031 for 6 patients), which is reported with it.
+    p-value is the share whose absolute mean is at least the observed one. With ``n`` units whose
+    difference is not exactly zero the smallest attainable p-value is ``2 / 2**n`` (0.031 for 6
+    patients), which is reported with it.
+
+    The tested statistic is the mean of the unit differences (``mean_unit_difference``). With ``groups``
+    that weights every cluster once, while :func:`paired_bootstrap` weights every subject once, so the
+    two means differ when clusters have different sizes, and can even differ in sign. Report the
+    p-value with ``mean_unit_difference``, not with the bootstrap's ``mean_difference``.
     """
     if set(a) != set(b):
         raise ValueError("the runs score different subjects")
@@ -141,7 +147,12 @@ def sign_flip_test(
     patterns = 1 - 2 * ((np.arange(2 ** len(names))[:, None] >> np.arange(len(names))) & 1)
     means = np.abs((patterns * values).mean(axis=1))
     observed = float(abs(values.mean()))
-    extreme = int(np.count_nonzero(means >= observed - 1e-12))
+    # Patterns that tie the observed mean differ from it only by rounding, which grows with the values:
+    # the tolerance is 1e-12 for scores up to 1 (Dice) and scales with larger ones (mm, ml, voxels).
+    tolerance = 1e-12 * max(1.0, float(np.abs(values).max()))
+    extreme = int(np.count_nonzero(means >= observed - tolerance))
+    # Flipping a unit whose difference is exactly zero changes nothing, so only the others set the floor.
+    nonzero = int(np.count_nonzero(values))
     return {
         "units": len(names),
         "unit": "subjects" if groups is None else "clusters",
@@ -149,7 +160,8 @@ def sign_flip_test(
         "mean_unit_difference": float(values.mean()),
         "patterns": len(patterns),
         "p_value": extreme / len(patterns),
-        "smallest_attainable_p": 2 / len(patterns),
+        "smallest_attainable_p": min(1.0, 2 / 2**nonzero),
+        "zero_difference_units": len(names) - nonzero,
         "sided": "two",
     }
 

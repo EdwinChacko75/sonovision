@@ -9,7 +9,8 @@ comparison of a study under its ``first vs second: metric`` name.
 written by the training commands has one) names each subject's patient, and both kidneys of a drawn
 patient stay together. Such a comparison is kept under ``first vs second: metric (clustered)``, beside
 the ungrouped one. ``--sign-flip`` adds the exact two-sided sign-flip test over the same units
-(kidneys, or patients with ``--groups``).
+(kidneys, or patients with ``--groups``). With ``--groups`` it tests the mean over patients, each
+weighted once, which is printed with the p-value; the table row's difference weights each kidney once.
 
     python scripts/paired_bootstrap.py outputs/frames-compounding-nnunet2d outputs/trusted-nnunet3d-test \\
         --metric whole_organ_dice --out outputs/frame-route-comparison/paired.json
@@ -62,7 +63,11 @@ def main(argv: list[str] | None = None) -> None:
     collected = json.loads(args.out.read_text()) if args.out is not None and args.out.is_file() else {}
     groups = None
     if args.groups is not None:
-        groups = json.loads(args.groups.read_text()).get("groups")
+        try:
+            loaded = json.loads(args.groups.read_text())
+        except (OSError, json.JSONDecodeError) as error:
+            raise SystemExit(f"{args.groups}: cannot read the groups file ({error})") from error
+        groups = loaded.get("groups") if isinstance(loaded, dict) else None
         if not isinstance(groups, dict) or not groups:
             raise SystemExit(f"{args.groups}: no 'groups' map of subject to cluster")
     suffix = "" if groups is None else " (clustered)"
@@ -76,7 +81,10 @@ def main(argv: list[str] | None = None) -> None:
             first, second = scores(args.first, metric, subjects), scores(args.second, metric, subjects)
             result = paired_bootstrap(first, second, resamples=args.resamples, seed=args.seed, groups=groups)
             if args.sign_flip:
-                result["sign_flip"] = sign_flip_test(first, second, groups=groups)
+                try:
+                    result["sign_flip"] = sign_flip_test(first, second, groups=groups)
+                except ValueError as error:  # too many units to enumerate: the bootstrap row is still kept
+                    result["sign_flip"] = {"skipped": str(error)}
         except ValueError as error:
             raise SystemExit(f"{first_label} vs {second_label}, {metric}: {error}") from error
         result = {"first": str(args.first), "second": str(args.second), "metric": metric, **result}
@@ -91,10 +99,15 @@ def main(argv: list[str] | None = None) -> None:
         )
         if args.sign_flip:
             flip = result["sign_flip"]
-            notes.append(
-                f"{metric}: exact sign-flip p = {flip['p_value']:.3f} over {flip['units']} {flip['unit']} "
-                f"(smallest attainable {flip['smallest_attainable_p']:.3f})"
-            )
+            if "skipped" in flip:
+                notes.append(f"{metric}: exact sign-flip test skipped: {flip['skipped']}")
+            else:
+                # The test's own statistic is printed with it: over clusters it is not the row's difference.
+                notes.append(
+                    f"{metric}: exact sign-flip p = {flip['p_value']:.3f} for a mean difference of "
+                    f"{flip['mean_unit_difference']:+.3f} over {flip['units']} {flip['unit']}, each weighted once "
+                    f"(smallest attainable {flip['smallest_attainable_p']:.3f})"
+                )
     for note in notes:
         print(note)
     if args.out is not None:
