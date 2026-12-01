@@ -135,7 +135,9 @@ standard nnU-Net. For 2D frames, `nnUNetTrainer_250epochs_lateralMirror`:
 ## TRUSTED kidney result (fixed split, 2026-11-30)
 
 Status: measured once (one model, one seed) and audited on 2026-12-01. The audit found no error in
-the numbers and six limits on what they mean; both are below.
+the numbers and six limits on what they mean; both are below. These are development results in the
+sense of `docs/results_trusted.md` (rows marked † there): the test kidneys had been looked at before
+this model was trained (limit 5).
 
 What was run:
 
@@ -157,18 +159,18 @@ an uncertainty of the mean):
 
 | Volume | nnU-Net | DynUNet † | Difference [95 % interval] ‡ | nnU-Net MSSD / HD95 mm | DynUNet MSSD / HD95 mm |
 |---|---|---|---|---|---|
-| compounding | 0.920 ± 0.030 | 0.795 ± 0.065 | +0.124 [0.094, 0.153] | 1.4 / 4.3 | 4.6 / 23.7 |
+| compounding | 0.920 ± 0.030 | 0.795 ± 0.065 | +0.124 [0.095, 0.154] | 1.4 / 4.3 | 4.6 / 23.7 |
 | ImplicitVol | 0.917 ± 0.032 | 0.735 ± 0.085 | +0.182 [0.152, 0.231] | 1.5 / 4.5 | 6.6 / 35.4 |
-| UltraGauss-100k, 1 h | 0.918 ± 0.030 | 0.772 ± 0.072 | +0.146 [0.114, 0.183] | 1.5 / 4.4 | 5.5 / 29.0 |
-| Ultra-NeRF | 0.879 ± 0.066 | 0.473 ± 0.159 | +0.407 [0.312, 0.503] | 2.2 / 7.0 | 9.4 / 35.0 |
+| UltraGauss-100k, 1 h | 0.918 ± 0.030 | 0.772 ± 0.072 | +0.146 [0.114, 0.182] | 1.5 / 4.4 | 5.5 / 29.0 |
+| Ultra-NeRF | 0.879 ± 0.066 | 0.473 ± 0.159 | +0.407 [0.312, 0.505] | 2.2 / 7.0 | 9.4 / 35.0 |
 
 - † The DynUNet row is seed 0, the best of its three seeds on these kidneys (0.795, 0.743, 0.783 on
   compounding; mean 0.774). Against seeds 1 and 2 the difference on compounding is +0.195 and
   +0.145 per patient (+0.177 and +0.136 per kidney), 6 of 6 patients.
-- ‡ The difference is the mean over the 8 kidneys. Its interval is the project's paired bootstrap
-  with patients as clusters (`sonovision.eval.paired.paired_bootstrap` with `groups`; the paired
-  comparison is described in [evaluation.md](evaluation.md)): 10,000 resamples of the 6 patients,
-  seed 0, percentile interval.
+- ‡ The difference is the mean over the 8 kidneys. Its interval is a paired bootstrap that
+  resamples the 6 patients, as given in the erratum of the audit report. The project's own function
+  (`sonovision.eval.paired.paired_bootstrap` with `groups`, see [evaluation.md](evaluation.md);
+  10,000 resamples, seed 0) gives the same bounds within 0.002.
 - Weighted by patient instead (the kidneys of one patient averaged first), the audit gives +0.133
   [0.096, 0.170], +0.197 [0.146, 0.248], +0.157 [0.114, 0.199] and +0.406 [0.242, 0.571] in the
   table's order: the 95 % t-interval on the 6 patient means.

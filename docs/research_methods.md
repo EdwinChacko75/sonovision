@@ -1,6 +1,6 @@
 # Method provenance and research integrations
 
-Updated November 17, 2026. This document distinguishes executable baselines from proposed research
+Updated December 1, 2026. This document distinguishes executable baselines from proposed research
 integrations. No published-method benchmark or clinical validation is claimed.
 
 ## Executable methods
@@ -10,7 +10,7 @@ integrations. No published-method benchmark or clinical validation is claimed.
 | `CompoundingReconstructor` | `simplified_baseline` | Known-pose pixel-centre forward splatting; nearest, bounded inverse-distance or truncated Gaussian kernels; explicit original/filled support |
 | `ThresholdSegmenter` | `simplified_baseline` | Gaussian smoothing, Otsu/fixed threshold, optional hole filling and component filtering; one foreground label |
 | `DynUNetSegmenter` | `adapted_reimplementation` | MONAI three-level DynUNet, Lightning training on reconstructed synthetic subjects, checkpoints and sliding windows; not official nnU-Net |
-| `NnUNetSegmenter` | `faithful_integration` | Official nnU-Net v2 (`nnunetv2` 2.8.1) planning, preprocessing, training and inference; SonoVision writes the raw dataset and subject-grouped splits and loads the trained folder. Measured once on TRUSTED with a fixed split, see [nnunet.md](nnunet.md) |
+| `NnUNetSegmenter` | `faithful_integration` | Official nnU-Net v2 (`nnunetv2` 2.8.1) planning, preprocessing, training and inference; SonoVision writes the raw dataset and subject-grouped splits and loads the trained folder. Deviations from a full nnU-Net protocol: one fold on SonoVision's fixed patient-grouped split (no cross-validation, no ensemble), and SonoVision's threshold and largest-component step instead of nnU-Net's own post-processing. Measured once on TRUSTED, see [nnunet.md](nnunet.md) |
 | `StudioReconstructor` | `adapted_reimplementation` | Pinned UltraNeRF-Studio encoder/MLP/render_method_3; per-case Lightning MSE optimization, fixed-seed native rendering and explicitly labelled compounded display volume. Original Ultra-NeRF parity is not claimed. |
 | `UltraGaussReconstructor` | `adapted_reimplementation` | UltraGauss (ICLR 2026) written from the paper, no official code: probe-plane-intersection Gaussian rendering (Eq 6-9), triangular precision (Eq 10-11), chi-square box rasterisation (Eq 13-14), Beer-Lambert shadow (Eq 15), paper init and learning rates, 3DGS-style density control; pure PyTorch pair rasteriser, fp32 only. |
 | `ImplicitVolReconstructor` | `adapted_reimplementation` | Pinned ImplicitVol SIREN field, positional encoding, SSIM-5 loss and learning-rate schedule; per-case Lightning optimisation on **known** poses with optional per-frame delta refinement; native plane rendering; volume = field sampled on the grid. Not the sensorless pipeline (no PlaneInVol). |
