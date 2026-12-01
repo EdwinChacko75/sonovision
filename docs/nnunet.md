@@ -197,8 +197,9 @@ Limits:
    on the kidney being centred: with the box shifted, loosened, or centred from the scan volume
    instead of the mask, the audit measures 0.902, 0.909 and 0.897. The position alone carries
    information: a predictor that ignores the image and pastes the mean training mask at that anchor
-   scores 0.58. The result does depend on the kidney being complete: where a kidney is cut off, that
-   kidney loses 3 to 10 points.
+   scores 0.58. The result does depend on the kidney being complete: a kidney with more than 3 % of
+   its volume outside the swept volume loses 2.6 to 10.1 points (7 cases), and one with 0.5 to 3 %
+   outside loses 0.5 to 1.2 (5 cases).
 2. **Resliced sweeps, not freehand ultrasound.** Every frame is cut from the volume the experts
    labelled, with exact poses. With simulated hand trajectories and tracking error the audit
    measures 0.904 (that is still resliced texture). No number here was measured on real freehand

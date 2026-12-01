@@ -398,8 +398,10 @@ resamples the 6 patients (values from the audit's erratum):
 - The figure to expect on unseen TRUSTED kidneys is about 0.90: 0.907 [0.875, 0.939] per patient
   over all 17 held-out kidneys (12 patients; 0.904 as the mean over the kidneys). The test set has
   no kidney with a lesion.
-- The sweeps are resliced from the labelled volumes and placed around the expert mask. Nothing here
-  was measured on freehand ultrasound.
+- The sweeps are resliced from the labelled volumes and placed around the expert mask. A predictor
+  that ignores the image and pastes the mean training mask at that position scores 0.58 on these
+  kidneys, so the Dice values in this table start from that floor, not from 0. Nothing here was
+  measured on freehand ultrasound.
 - It is not comparable with the TRUSTED paper's 0.807 (5-fold cross-validation, its own pipeline);
   the gap is not explained and the 5-fold protocol has not been run.
 - The run description and all limits are in [nnunet.md](nnunet.md#trusted-kidney-result-fixed-split-2026-11-30).
