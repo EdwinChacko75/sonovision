@@ -582,8 +582,12 @@ Mean over the 8 test kidneys, threshold 0.5, largest component kept, compounded 
   kidney-level -0.087 to +0.042). The test set does not show a difference between the two routes.
   With 6 patients the interval is wide, and this result is not evidence that the routes are
   equivalent. The two models differ in training effort as well as route, so this is a comparison
-  with the existing baseline, not a test of the route. Sign-flip p = 0.84 over 6 patients. The
-  caveat above applies to this comparison too.
+  with the existing baseline, not a test of the route. Sign-flip p = 0.84 over 6 patients.
+
+  TRUSTED frames are exact reslices of each 3D volume, and the sweeps are placed on the expert
+  mask's bounding box, so these results may not transfer to real freehand sweeps. The 2D nnU-Net
+  used a memory-capped plan (batch 101) on an 8 GB GPU; the 3D nnU-Net did not. The model was
+  selected on the 9 validation kidneys and evaluated once on the test kidneys.
 - **Labelling time** is the segmenter's time on an already reconstructed case: 11.4 s of 2D nnU-Net
   inference on the 215 fitting frames plus 45.3 s to compound the probabilities, against model
   inference on the volume for the 3D models.
