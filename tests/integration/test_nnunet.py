@@ -84,6 +84,42 @@ def test_export_writes_grouped_fixed_split_without_test_subjects(tmp_path):
     assert not [p for p in dataset_dir.parent.iterdir() if p.name.startswith(".")]  # no staging leftovers
 
 
+def test_export_refuses_two_spacings_in_one_dataset(tmp_path):
+    """The source volumes must be resampled to the reconstruction grid spacing (1.6 mm in the tiny config)."""
+    with pytest.raises(subprocess.CalledProcessError) as failure:
+        _export(tmp_path, "nnunet.reference_spacing_mm=1.0")
+    assert "differs from nnunet.reference_spacing_mm=1" in failure.value.stderr
+    assert not (tmp_path / "nnunet" / "raw" / "Dataset501_TrustedKidney3D").exists()
+    _export(tmp_path, "nnunet.reference_spacing_mm=1.0", "nnunet.sources=[reference]")  # one source, one spacing
+
+
+def test_evaluate_refuses_training_subjects_before_any_case_runs(tmp_path, monkeypatch):
+    from hydra.utils import get_class
+
+    from sonovision.cli import common
+
+    with initialize_config_dir(version_base="1.3", config_dir=str(ROOT / "configs")):
+        cfg = compose(
+            config_name="config",
+            overrides=[
+                "+experiment=synthetic_train_smoke",
+                "seg=threshold",
+                "split=all",
+                f"paths.cache_dir={tmp_path}/cache",
+            ],
+        )
+        subjects = list(instantiate(cfg.data).subject_ids)
+    assert len(subjects) > 2
+    cases: list[str] = []
+    monkeypatch.setattr(common, "prepare_run", lambda cfg: tmp_path)
+    monkeypatch.setattr(common, "run_case", lambda sweep, *args, **kwargs: cases.append(sweep.subject_id))
+    # The last selected subject is a training subject of the model: nothing may run before the refusal.
+    monkeypatch.setattr(get_class(cfg.seg._target_), "training_subjects", frozenset(subjects[-1:]), raising=False)
+    with pytest.raises(ValueError, match=f"{subjects[-1]}: training subject"):
+        common.run(cfg, sync=False)
+    assert cases == [] and not (tmp_path / "summary.json").exists()
+
+
 @pytest.mark.slow
 def test_tiny_nnunet_plan_train_predict_round_trip(tmp_path, monkeypatch):
     """Export, plan, preprocess, train 1 short epoch on CPU, then segment through NnUNetSegmenter."""
@@ -113,26 +149,34 @@ def test_tiny_nnunet_plan_train_predict_round_trip(tmp_path, monkeypatch):
     assert json.loads((preprocessed / "splits_final.json").read_text()) == json.loads(
         (tmp_path / "nnunet" / "raw" / "Dataset501_TrustedKidney3D" / "splits_final.json").read_text()
     )
-    cli.train(
-        argparse.Namespace(
-            **common,
-            configuration="3d_fullres",
-            fold=0,
-            trainer="nnUNetTrainer_tinyTest",
-            plans="nnUNetResEncUNetMPlans",
-            device="cpu",
-            continue_training=False,
-        )
-    )
+    train_args = {
+        **common,
+        "configuration": "3d_fullres",
+        "fold": 0,
+        "trainer": "nnUNetTrainer_tinyTest",
+        "plans": "nnUNetResEncUNetMPlans",
+        "device": "cpu",
+        "continue_training": False,
+    }
     model_dir = (
         tmp_path
         / "results"
         / "Dataset501_TrustedKidney3D"
         / "nnUNetTrainer_tinyTest__nnUNetResEncUNetMPlans__3d_fullres"
     )
-    record = json.loads((model_dir / "fold_0" / "sonovision_training.json").read_text())
-    assert record["train_cases"] == 2 and record["val_cases"] == 2
     _, split = _split_file(tmp_path)
+    # The record is on disk before the first epoch: a training that dies still names its training subjects.
+    with monkeypatch.context() as patch:
+        patch.setattr(nnUNetTrainer_tinyTest, "run_training", lambda self: (_ for _ in ()).throw(KeyboardInterrupt()))
+        with pytest.raises(KeyboardInterrupt):
+            cli.train(argparse.Namespace(**train_args))
+    record = json.loads((model_dir / "fold_0" / "sonovision_training.json").read_text())
+    assert record["status"] == "running" and record["train_subjects"] == sorted(split["train"])
+    cli.train(argparse.Namespace(**train_args))
+    record = json.loads((model_dir / "fold_0" / "sonovision_training.json").read_text())
+    assert record["status"] == "finished"
+    assert record["train_cases"] == 2 and record["val_cases"] == 2
+    assert record["nnunetv2"] == "2.8.1"  # the pinned version, read from the installed package
     assert record["train_subjects"] == sorted(split["train"]) and record["val_subjects"] == sorted(split["val"])
 
     segmenter = NnUNetSegmenter(model_dir=model_dir, device="cpu", save_probability=True, foreground_threshold=0.5)
@@ -149,25 +193,35 @@ def test_tiny_nnunet_plan_train_predict_round_trip(tmp_path, monkeypatch):
     assert probability.shape == array.shape and probability.min() >= 0.0 and probability.max() <= 1.0
     assert result.extras["trainer"] == "nnUNetTrainer_tinyTest" and result.extras["mirror_axes"] == [0, 1, 2]
     assert segmenter.training_subjects == frozenset(split["train"])
+    assert segmenter.model.training_subjects_known and result.extras["training_subjects_known"] is True
+    cli.train(argparse.Namespace(**{**train_args, "continue_training": True}))  # same export: resumes (0 epochs left)
 
     # A re-export invalidates the preprocessed data: train refuses until prepare runs again.
     _export(tmp_path, "nnunet.overwrite=true", "nnunet.sources=[reconstruction]")
     with pytest.raises(SystemExit, match="rerun prepare"):
-        cli.train(
-            argparse.Namespace(
-                **common,
-                configuration="3d_fullres",
-                fold=0,
-                trainer="nnUNetTrainer_tinyTest",
-                plans="nnUNetResEncUNetMPlans",
-                device="cpu",
-                continue_training=False,
-            )
-        )
+        cli.train(argparse.Namespace(**train_args))
+    # prepare then works on the changed cases and splits (nnU-Net's planner would assert on the old splits),
+    # and plans from the new export's fingerprint.
+    old_fingerprint = json.loads((preprocessed / "dataset_fingerprint.json").read_text())
+    cli.prepare(
+        argparse.Namespace(**common, planner="nnUNetPlannerResEncM", configurations=["3d_fullres"], processes=1)
+    )
+    new_fingerprint = json.loads((preprocessed / "dataset_fingerprint.json").read_text())
+    assert len(new_fingerprint["spacings"]) == len(old_fingerprint["spacings"]) // 2
+    assert len(json.loads((preprocessed / "splits_final.json").read_text())[0]["train"]) == 1
+    # The old checkpoint was trained on the previous export: --continue refuses it, a fresh training replaces it.
+    with pytest.raises(SystemExit, match="another export or split"):
+        cli.train(argparse.Namespace(**{**train_args, "continue_training": True}))
+    cli.train(argparse.Namespace(**train_args))
+    record = json.loads((model_dir / "fold_0" / "sonovision_training.json").read_text())
+    assert record["train_cases"] == 1 and record["status"] == "finished"
+    # The replaced training's validation predictions (the *_ref cases) are gone, so nnU-Net scored only the new ones.
+    scored = json.loads((model_dir / "fold_0" / "validation" / "summary.json").read_text())["metric_per_case"]
+    assert len(scored) == 1 and not list((model_dir / "fold_0" / "validation").glob("*_ref.nii.gz"))
 
 
 @pytest.mark.slow
-def test_tiny_2d_frames_lateral_mirror_and_frame_stack(tmp_path, monkeypatch):
+def test_tiny_2d_frames_lateral_mirror_and_frame_stack(tmp_path, monkeypatch, caplog):
     """2D frames: grouped export, the lateral-only trainer, and frame-stack prediction (one case per frame)."""
     pytest.importorskip("nnunetv2")
     import torch
@@ -221,7 +275,14 @@ def test_tiny_2d_frames_lateral_mirror_and_frame_stack(tmp_path, monkeypatch):
 
     monkeypatch.setattr(torch.nn.Module, "load_state_dict", counting_load)
     model_dir = tmp_path / "results" / "Dataset511_TinyFrames" / "nnUNetTrainer_tinyLateral__nnUNetResEncUNetMPlans__2d"
-    model = NnUNetModel(model_dir, device="cpu")
+    # A hand-written dataset has no sonovision_export.json: the subjects are unknown, never the case names.
+    record = json.loads((model_dir / "fold_0" / "sonovision_training.json").read_text())
+    assert record["train_subjects"] is None and record["val_subjects"] is None and record["train_cases"] == 8
+    with caplog.at_level("WARNING", logger="sonovision.seg.nnunet"):
+        model = NnUNetModel(model_dir, device="cpu")
+    assert model.training_subjects is None and not model.training_subjects_known
+    assert "training subjects of fold(s) 0 are not recorded" in caplog.text
+    assert model.describe()["training_subjects_known"] is False
     assert model.is_2d and model.mirror_axes == (1,)  # never a depth flip, in training or at inference
     frames = rng.random((5, 40, 32)).astype(np.float32)
     probabilities = model.predict_frame_stack(frames, (0.6, 0.6))
