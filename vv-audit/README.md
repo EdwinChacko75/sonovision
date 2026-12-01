@@ -88,3 +88,21 @@ presentations and publications, with the citation (Ndzimbong et al., *Sci Data* 
 - Repo runs push their records to the team bucket by default. Run repo code only through
   `audit-v2/scripts/a24_launch.py`, which checks the copy against the commit and refuses unless
   `sync.after_run=null` and `cache.reconstructions=off` are passed.
+
+## What's left (as of 30 Nov)
+
+Two checks are blocked on inputs from the team; the rest is Arshan's to do and needs nothing new. The IDs
+match the work packages in `audit-v2/PLAN.md`.
+
+| Item | What it is | State | Waiting on |
+|---|---|---|---|
+| Frames route on test (A2.6) | Rerun the validation checks on the 8 test kidneys, against DynUNet and nnU-Net 3D | Blocked | Edwin: the frames route's test runs with the chosen model (nnU-Net 2D, `final`) |
+| ImplicitVol on 263R (A2.5) | Apply one refit rule to every ImplicitVol fit; the cross-sweep fit was never checked | Blocked | Edwin: the 263R ImplicitVol checkpoints, or renders of them |
+| Hand-over list (A2.7) | The formal list of requests for Edwin | Ready; "Requests for the team" above covers most of it | Nothing (Arshan) |
+| Validation update (C2) | Proposal objectives against what is measured; the deviation list for the report | Ready | Nothing (Arshan); the frames route's test result would add one row |
+| Figures (D2) | Before and after the audit fixes; method × protocol summary; nnU-Net and the frames route against DynUNet per kidney | Ready, except the frames route's part of the last one | That part: the frames route's test runs |
+| Storyboard (D3) | Every figure in PechaKucha order | After D2 | The presentation date |
+| UltraBones twin and bone segmenter | Merged in #16 and #19; never audited | Not planned | A team decision on whether the report uses them |
+
+Not blocking the audit, but asked for above: `outputs/trusted-dynunet-v1-val` in the bucket, so the frame-route
+comparison's volume-route row can be recomputed (its numbers are internally consistent).
