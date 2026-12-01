@@ -30,6 +30,7 @@ from sonovision.pipeline import DISCLAIMER
 from sonovision.training.nnunet_export import (
     NnUNetPaths,
     dataset_dir_name,
+    foreground_label_name,
     grouped_splits,
     read_splits,
     write_dataset_json,
@@ -79,6 +80,21 @@ def protocol_folds(
     raise ValueError(f"nnunet.protocol must be one of {PROTOCOLS}")
 
 
+def export_label_name(settings: DictConfig) -> str:
+    """``nnunet.organ_name`` checked: the name of label 1 in ``dataset.json`` (``kidney`` when the key is absent)."""
+    return foreground_label_name(settings.get("organ_name", "kidney"))
+
+
+def export_description(settings: DictConfig, sources: list[str]) -> str:
+    """``dataset.json``'s description: protocol and sources, then ``nnunet.data_terms`` when it is set.
+
+    nnU-Net copies ``dataset.json`` into every model folder, so the data-terms note travels with the model.
+    """
+    description = f"SonoVision export ({settings.protocol}; sources {', '.join(sources)})"
+    terms = settings.get("data_terms", "DUA-bound data")
+    return description if terms is None or not str(terms).strip() else f"{description}; {terms}"
+
+
 @hydra.main(version_base="1.3", config_path=config_directory(), config_name="config")
 def export_main(cfg: DictConfig) -> None:
     from sonovision.training.nnunet_volumes import export_volume_cases
@@ -86,6 +102,7 @@ def export_main(cfg: DictConfig) -> None:
     if cfg.subjects is not None:
         raise ValueError("the export takes its subjects from nnunet.protocol; configure the dataset via data.*")
     settings = cfg.nnunet
+    export_label_name(settings)  # a bad label name fails here, before any case is written
     output = prepare_run(cfg)
     paths = NnUNetPaths.under(settings.root, settings.results)
     dataset_dir = paths.raw_dataset(int(settings.dataset_id), str(settings.dataset_name))
@@ -153,10 +170,10 @@ def finish_export(
         staging,
         num_training=len(manifest["cases"]),
         has_ignore=has_ignore,
-        organ_name=str(settings.get("organ_name", "kidney")),
+        organ_name=export_label_name(settings),
         extra={
             "name": dataset_dir_name(int(settings.dataset_id), str(settings.dataset_name)),
-            "description": f"SonoVision export ({settings.protocol}; sources {', '.join(sources)}); DUA-bound data",
+            "description": export_description(settings, sources),
         },
     )
     write_splits(staging, splits)

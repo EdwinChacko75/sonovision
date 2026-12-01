@@ -81,22 +81,47 @@ More safeguards:
 DynUNet bone experiment: the same 11 specimens, fibula and tibia records, 1 mm compounding and
 specimen-grouped split (55 train, 11 val and 9 test records; the test records are specimen 02).
 
-- Each train or val record contributes one case, `{record}_rec`: the compounding reconstruction of all
-  its frames, labelled with the voxelised CT bone model. UltraBones100k has no source ultrasound
-  volume, so there is no `_ref` case (`nnunet.sources=[reconstruction]`).
-- Label 1 is named `bone` (`nnunet.organ_name`). `seg=nnunet_bone` names the class the same way and
-  switches the largest-component step off, like `seg=dynunet_bone`: the reference holds several bones.
+- Each train or val record contributes one case, `{record}_rec`: the compounding reconstruction of
+  every 4th frame of the record (`data.frame_stride: 4`), with none withheld, labelled with the
+  voxelised CT bone model. UltraBones100k has no source ultrasound volume, so there is no `_ref` case
+  (`nnunet.sources=[reconstruction]`).
+- Label 1 is named `bone` (`nnunet.organ_name`). The export refuses an empty or null name and the
+  reserved names `background` and `ignore` before it writes any case. `seg=nnunet_bone` names the
+  class the same way and switches the largest-component step off, like `seg=dynunet_bone`: the
+  reference holds several bones.
 - UltraBones100k is CC BY 4.0, not DUA-bound. Its exports and models still live only under `data/`,
-  `outputs/` and the private bucket.
+  `outputs/` and the private bucket. `nnunet.data_terms` ends the description in `dataset.json`, which
+  nnU-Net copies into every model folder: `DUA-bound data` by default, `CC BY 4.0 data (UltraBones100k)`
+  in this experiment.
 
 ```bash
 sonovision-nnunet-export +experiment=ultrabones_nnunet \
     nnunet.splits_file=outputs/ultrabones-dynunet-v1/splits.json hydra.run.dir=outputs/nnunet-export-ultrabones
 sonovision-nnunet prepare --dataset 502
 sonovision-nnunet train --dataset 502
-sonovision-evaluate +experiment=ultrabones_nnunet split=test \
-    seg.model_dir=outputs/nnunet/Dataset502_UltraBonesBone3D/nnUNetTrainer_250epochs__nnUNetResEncUNetMPlans__3d_fullres
+
+# Evaluation at threshold 0.5. seg.save_probability=true keeps foreground_probability.nii.gz, which
+# the threshold tools read. Run split=val first; score split=test once.
+MODEL=outputs/nnunet/Dataset502_UltraBonesBone3D/nnUNetTrainer_250epochs__nnUNetResEncUNetMPlans__3d_fullres
+for SPLIT in val test; do
+    sonovision-evaluate +experiment=ultrabones_nnunet split=$SPLIT seg.model_dir=$MODEL \
+        seg.save_probability=true hydra.run.dir=outputs/ultrabones-nnunet3d-v1-$SPLIT
+done
+
+# Threshold tuned on the validation run only; writes <run>/threshold.json. An nnU-Net model folder has
+# no splits.json beside its checkpoint, so the model's split file is named with --model-splits.
+python scripts/tune_foreground_threshold.py outputs/ultrabones-nnunet3d-v1-val --lcc off \
+    --model-splits outputs/ultrabones-dynunet-v1/splits.json
+
+# Test scores at the tuned threshold: adds tuned/* rows to each record's rescored.json.
+python scripts/score_threshold_variants.py outputs/ultrabones-nnunet3d-v1-test \
+    --tau-from outputs/ultrabones-nnunet3d-v1-val/threshold.json
 ```
+
+The DynUNet rows of the result come from the same three steps with
+`+experiment=ultrabones_train seg.checkpoint_path=outputs/ultrabones-dynunet-v1/last.ckpt`, the run
+folders `outputs/ultrabones-dynunet-v1-{val,test}-prob`, and no `--model-splits` (its `splits.json`
+sits beside the checkpoint). Rescore each model's test run with its own `threshold.json`.
 
 ### Result (one run, 2026-12-01)
 
@@ -150,8 +175,29 @@ Limits of this result:
 Runs: `outputs/ultrabones-nnunet3d-v1-val`, `outputs/ultrabones-nnunet3d-v1-test`,
 `outputs/ultrabones-dynunet-v1-val-prob` and `outputs/ultrabones-dynunet-v1-test-prob`, each also under
 `outputs/` in the private bucket, with the model at `outputs/nnunet/Dataset502_UltraBonesBone3D`
-(`checkpoint_final.pth` sha256 `33ff800d…41d6ec`). Each validation run holds a `threshold_record.json`
-with the model's checkpoint hash and the hash of every probability volume the threshold was tuned on.
+(`checkpoint_final.pth` sha256 `33ff800d…41d6ec`).
+
+Provenance of this result:
+
+- **Training export.** Dataset502 was exported from commit 351afef with uncommitted changes
+  (`git_dirty: true` in the model's `fold_0/sonovision_training.json`). 351afef has no
+  `nnunet.organ_name`. The uncommitted change is saved beside the export run as
+  `outputs/nnunet-export-ultrabones/git_diff.patch` (sha256 `3540aede…5e9e`); its changed lines equal
+  those of commit d1812f5 of this branch in the four files it touches (the `organ_name` line and the
+  two new configs). The export was not repeated from a clean commit.
+- **Evaluations.** The four runs record the clean commit 8f9c821, this branch before it was rebased
+  onto main. The rebase changed none of the branch's files.
+- **Model folder's `dataset.json`.** It still ends "DUA-bound data": the export predates
+  `nnunet.data_terms`, and the trained model's file was left as it is. UltraBones100k is CC BY 4.0. A
+  new export of Dataset502 writes the CC BY note, changes the export digest and needs `prepare` again.
+- **Threshold files.** The tuner's output is `<run>/threshold.json`. The two used here were written by
+  the tuner at eb5560f, which did not yet record the model's hash, so
+  `scripts/score_threshold_variants.py` warns that it cannot check the model for them. Each validation
+  run therefore also holds a `threshold_record.json`: the checkpoint hash, the hash of every
+  probability volume the threshold was tuned on and the hash of `threshold.json`. It was written once
+  by a script that is not in the repository
+  (`outputs/validation-20261130/nnunet-ultrabones/threshold_record.py`), so rerunning the tuner does
+  not recreate it. The tuner at this branch's head writes the model's hash into `threshold.json` itself.
 
 ## Commands
 

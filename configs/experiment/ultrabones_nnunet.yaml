@@ -15,4 +15,5 @@ nnunet:
   dataset_id: 502
   dataset_name: UltraBonesBone3D
   organ_name: bone
+  data_terms: CC BY 4.0 data (UltraBones100k)
   sources: [reconstruction]

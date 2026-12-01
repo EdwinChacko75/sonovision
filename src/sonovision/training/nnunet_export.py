@@ -225,6 +225,24 @@ def write_frame_case(
     return write_case(dataset_dir, case_id, frame, (col_mm, row_mm), labels, split=split)
 
 
+#: Label names nnU-Net's ``dataset.json`` reserves here: label 0 and the ignore label.
+RESERVED_LABEL_NAMES = ("background", "ignore")
+
+
+def foreground_label_name(name: Any) -> str:
+    """``name`` as the name of label 1 in ``dataset.json``, or ``ValueError``.
+
+    It must be a non-empty string other than the reserved names. Named ``background``, label 1 would take
+    over that key and leave label 0 undeclared; named ``ignore``, its key would go to the ignore label and
+    leave label 1 undeclared. nnU-Net would only notice during ``prepare``.
+    """
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError(f"nnunet.organ_name must be a non-empty string (the name of label 1), got {name!r}")
+    if name in RESERVED_LABEL_NAMES:
+        raise ValueError(f"nnunet.organ_name cannot be {name!r}: dataset.json reserves {RESERVED_LABEL_NAMES}")
+    return name
+
+
 def write_dataset_json(
     dataset_dir: str | Path,
     *,
@@ -237,7 +255,7 @@ def write_dataset_json(
     """nnU-Net's ``dataset.json``. A non-CT channel name gives per-image z-score normalisation."""
     if num_training < 1:
         raise ValueError("num_training must be positive")
-    labels: dict[str, int] = {"background": BACKGROUND, organ_name: ORGAN}
+    labels: dict[str, int] = {"background": BACKGROUND, foreground_label_name(organ_name): ORGAN}
     if has_ignore:
         labels["ignore"] = IGNORE
     content: dict[str, Any] = {
