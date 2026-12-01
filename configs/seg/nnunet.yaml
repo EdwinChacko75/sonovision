@@ -4,6 +4,8 @@ _target_: sonovision.seg.nnunet.NnUNetSegmenter
 model_dir: null   # e.g. ${nnunet.results}/Dataset501_TrustedKidney3D/nnUNetTrainer_250epochs__nnUNetResEncUNetMPlans__3d_fullres
 folds: [0]         # a study dataset trains each arm into its own fold
 arm: null          # study arm the loaded folds must have been trained as (refused otherwise); null = no check
+require_verified: false  # true: refuse a fold unless its record says finished, matches the checkpoint's
+                         # hash and lists its training subjects (older model folders have no hash)
 checkpoint: checkpoint_final.pth
 device: ${device}
 mirror: true

@@ -390,7 +390,9 @@ def test_arm_selects_its_fold_and_refuses_a_mismatch():
     export = {"arms": [{"name": "rec_only", "fold": 0}, {"name": "mixed", "fold": 1}]}
     assert _resolve_fold(None, "mixed", export, 2) == (1, "mixed")
     assert _resolve_fold(1, None, export, 2) == (1, "mixed")  # the arm is recorded also when only a fold is given
-    assert _resolve_fold(None, None, export, 2) == (0, "rec_only")
+    with pytest.raises(SystemExit, match="study dataset: pass --arm"):  # no default arm
+        _resolve_fold(None, None, export, 2)
+    assert _resolve_fold(0, None, export, 2) == (0, "rec_only")
     assert _resolve_fold(1, "mixed", export, 2) == (1, "mixed")
     assert _resolve_fold(None, None, {}, 1) == (0, None)  # a dataset without arms: fold 0, as before
     with pytest.raises(SystemExit, match="arm mixed is fold 1, not fold 0"):

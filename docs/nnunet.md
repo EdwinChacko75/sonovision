@@ -80,6 +80,9 @@ More safeguards:
   `checkpoint_final.pth`, and `NnUNetModel` refuses a final checkpoint with another hash. A record
   without the hash (written before this check, as for Datasets 501, 502 and 511) still loads: it logs a
   warning, and the results carry `checkpoint_verified: false`.
+  - `seg.require_verified=true` turns the tolerance off: a fold is refused unless its record says
+    `finished`, holds the hash of the loaded checkpoint, and lists its training subjects. Use it for
+    study evaluations.
 
 ## Study datasets: training arms over one case pool
 
@@ -94,7 +97,8 @@ sonovision-nnunet derive --dataset 501 --to 503 --name TrustedKidneySourceAblati
 sonovision-nnunet prepare --dataset 503
 sonovision-nnunet train --dataset 503 --arm rec_only --seed 1729
 sonovision-nnunet train --dataset 503 --arm mixed --seed 1729
-sonovision-evaluate ... seg=nnunet seg.model_dir=<model folder> seg.folds=[1] seg.arm=mixed
+sonovision-evaluate ... seg=nnunet seg.model_dir=<model folder> seg.folds=[1] seg.arm=mixed \
+    seg.require_verified=true
 ```
 
 - **One pool.** The study dataset holds every case of the base export, so nnU-Net extracts the same
@@ -107,7 +111,8 @@ sonovision-evaluate ... seg=nnunet seg.model_dir=<model folder> seg.folds=[1] se
   only, as in the base dataset. The manifest lists them as `unused_cases`.
 - **Folds.** Arm *i* is fold *i* and trains into `fold_<i>` of one model folder. The mapping is in the
   dataset's `sonovision_export.json` and in every training record. `seg.arm` makes inference refuse
-  a fold whose record names another arm.
+  a fold whose record names another arm. `train` on a study dataset needs `--arm` or `--fold`: there
+  is no default arm.
 - **`--seed`.** The seed is set immediately before the network is built, so both arms start from the
   same weights. The record holds `initial_weights_sha256` to show it.
   - It does not make a run reproducible bit for bit. nnU-Net starts its data-loading workers with

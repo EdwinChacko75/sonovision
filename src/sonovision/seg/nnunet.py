@@ -88,7 +88,9 @@ class NnUNetModel:
     --arm``); a fold whose record names another arm, or none, is refused. A record that holds the hash of
     the loaded checkpoint must match the file; ``training`` lists per fold the arm, seed and status on
     record and whether the checkpoint was verified that way (records written before the hash existed, and
-    checkpoints other than the final one, are loaded unverified with a warning).
+    checkpoints other than the final one, are loaded unverified with a warning). ``require_verified``
+    turns that tolerance off: every loaded fold must then have a finished training on record, a
+    checkpoint that matches the recorded hash, and recorded training subjects.
     """
 
     def __init__(
@@ -100,6 +102,7 @@ class NnUNetModel:
         mirror: bool = True,
         tile_step_size: float = 0.5,
         arm: str | None = None,
+        require_verified: bool = False,
     ) -> None:
         import torch
         from nnunetv2.inference.predict_from_raw_data import nnUNetPredictor
@@ -218,6 +221,19 @@ class NnUNetModel:
         self.is_2d = len(configuration_manager.patch_size) == 2
         self.training_subjects = None if training_subjects is None else frozenset(training_subjects)
         self.training_subjects_known = not unrecorded
+        if require_verified:
+            problems = [
+                f"fold {fold}: {what}"
+                for fold, entry in self.training.items()
+                for what, bad in (
+                    (f"training status is {entry['status']!r}, not 'finished'", entry["status"] != "finished"),
+                    ("the checkpoint is not verified against its training record", not entry["checkpoint_verified"]),
+                    ("the training subjects are not recorded", fold in unrecorded),
+                )
+                if bad
+            ]
+            if problems:
+                raise ValueError(f"require_verified: {self.model_dir} is refused ({'; '.join(problems)})")
 
     def describe(self) -> dict[str, Any]:
         return {
@@ -297,6 +313,7 @@ class NnUNetSegmenter(Segmenter):
         save_probability: bool = False,
         class_names: Mapping[int, str] | None = None,
         arm: str | None = None,
+        require_verified: bool = False,
     ) -> None:
         if model_dir is None:
             raise ValueError("nnU-Net inference needs seg.model_dir: a trained nnUNet_results model folder")
@@ -312,6 +329,7 @@ class NnUNetSegmenter(Segmenter):
             mirror=mirror,
             tile_step_size=tile_step_size,
             arm=arm,
+            require_verified=require_verified,
         )
         if self.model.is_2d:
             raise ValueError("seg=nnunet segments volumes with a 3D model; 2D models belong to the frames route")

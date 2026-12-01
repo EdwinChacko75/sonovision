@@ -362,7 +362,9 @@ def test_tiny_two_arm_study_shares_initial_weights_and_validation_cases(tmp_path
     volume = Volume(array, VolumeGrid(shape_zyx=array.shape, spacing_xyz=image.GetSpacing()), "intensity")
     probabilities = {}
     for fold, arm in ((0, "rec_only"), (1, "mixed")):
-        segmenter = NnUNetSegmenter(model_dir=model_dir, folds=[fold], arm=arm, device="cpu", save_probability=True)
+        segmenter = NnUNetSegmenter(
+            model_dir=model_dir, folds=[fold], arm=arm, require_verified=True, device="cpu", save_probability=True
+        )
         result = segmenter.segment(volume)
         assert result.extras["training"] == {
             str(fold): {"arm": arm, "seed": 1729, "status": "finished", "checkpoint_verified": True}
@@ -385,6 +387,14 @@ def test_tiny_two_arm_study_shares_initial_weights_and_validation_cases(tmp_path
     with caplog.at_level("WARNING", logger="sonovision.seg.nnunet"):
         unverified = NnUNetModel(model_dir, folds=(1,), device="cpu")
     assert unverified.training["1"]["checkpoint_verified"] is False and "not verified" in caplog.text
+    # ... unless the caller asks for verified models only (the study evaluation does).
+    with pytest.raises(ValueError, match=r"require_verified.*checkpoint is not verified"):
+        NnUNetModel(model_dir, folds=(1,), require_verified=True, device="cpu")
+    (model_dir / "fold_0" / "sonovision_training.json").write_text(json.dumps({**rec_only, "status": "running"}))
+    with pytest.raises(ValueError, match="training status is 'running'"):
+        NnUNetModel(model_dir, folds=(0,), require_verified=True, device="cpu")
+    with pytest.raises(SystemExit, match="study dataset: pass --arm"):
+        cli.train(argparse.Namespace(**base_args))
 
 
 @pytest.mark.slow

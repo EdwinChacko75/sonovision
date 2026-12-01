@@ -427,6 +427,9 @@ def _resolve_fold(fold: int | None, arm: str | None, export: dict[str, Any], fol
         if fold is not None and fold != arms[arm]:
             raise SystemExit(f"arm {arm} is fold {arms[arm]}, not fold {fold}; pass --arm or --fold, not both")
         fold = arms[arm]
+    if fold is None and arms:
+        # Fold 0 by default would silently train the first arm of a study.
+        raise SystemExit(f"this is a study dataset: pass --arm (one of {sorted(arms)}) or --fold")
     fold = 0 if fold is None else fold
     if not 0 <= fold < folds:
         raise SystemExit(f"fold {fold} is not defined: the splits have {folds} fold(s)")
