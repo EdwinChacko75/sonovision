@@ -83,6 +83,12 @@ class NnUNetModel:
     ``training_subjects_known`` is ``False`` when a loaded fold has no record or a record without
     subjects (trained outside ``sonovision-nnunet``, or on a dataset without the export's case-to-subject
     mapping): the list is then incomplete, and a held-out check against it does not cover that fold.
+
+    ``arm`` names the study arm every loaded fold must have been trained as (``sonovision-nnunet train
+    --arm``); a fold whose record names another arm, or none, is refused. A record that holds the hash of
+    the loaded checkpoint must match the file; ``training`` lists per fold the arm, seed and status on
+    record and whether the checkpoint was verified that way (records written before the hash existed, and
+    checkpoints other than the final one, are loaded unverified with a warning).
     """
 
     def __init__(
@@ -93,6 +99,7 @@ class NnUNetModel:
         device: str = "cuda",
         mirror: bool = True,
         tile_step_size: float = 0.5,
+        arm: str | None = None,
     ) -> None:
         import torch
         from nnunetv2.inference.predict_from_raw_data import nnUNetPredictor
@@ -117,6 +124,7 @@ class NnUNetModel:
         mirror_axes: tuple[int, ...] | None = None
         training_subjects: set[str] | None = None
         unrecorded: list[str] = []
+        self.training: dict[str, dict[str, Any]] = {}
         for fold in folds:
             path = self.model_dir / f"fold_{fold}" / checkpoint
             if not path.is_file():
@@ -132,11 +140,34 @@ class NnUNetModel:
                     f"fold {fold} was trained as {name}/{config}, fold 0 as {trainer_name}/{configuration}"
                 )
             parameters.append(state["network_weights"])
-            self.checkpoints[str(path.resolve())] = _sha256(path)
-            record = path.parent / "sonovision_training.json"
-            trained = None
-            if record.is_file():
-                trained = json.loads(record.read_text(encoding="utf-8")).get("train_subjects")
+            digest = _sha256(path)
+            self.checkpoints[str(path.resolve())] = digest
+            record_path = path.parent / "sonovision_training.json"
+            record = json.loads(record_path.read_text(encoding="utf-8")) if record_path.is_file() else {}
+            if arm is not None and record.get("arm") != arm:
+                raise ValueError(
+                    f"fold {fold} of {self.model_dir} was trained as arm {record.get('arm')!r}, not {arm!r}"
+                )
+            recorded_digest = (record.get("checkpoints_sha256") or {}).get(checkpoint)
+            if recorded_digest is not None and recorded_digest != digest:
+                raise ValueError(
+                    f"{path} is not the checkpoint its training record describes (sha256 {digest[:12]}, "
+                    f"recorded {recorded_digest[:12]}): the record and the model come from different trainings"
+                )
+            if recorded_digest is None:
+                LOGGER.warning(
+                    "%s: no recorded hash for this checkpoint (training status %s), so it is not verified "
+                    "against its training record",
+                    path,
+                    record.get("status", "unknown"),
+                )
+            self.training[str(fold)] = {
+                "arm": record.get("arm"),
+                "seed": record.get("seed"),
+                "status": record.get("status"),
+                "checkpoint_verified": recorded_digest is not None,
+            }
+            trained = record.get("train_subjects")
             if trained is None:
                 unrecorded.append(str(fold))
             else:
@@ -200,6 +231,7 @@ class NnUNetModel:
             "mirror_axes": None if self.mirror_axes is None else list(self.mirror_axes),
             "tile_step_size": self.tile_step_size,
             "training_subjects_known": self.training_subjects_known,
+            "training": {fold: dict(entry) for fold, entry in self.training.items()},
         }
 
     def _predict(self, data: np.ndarray, spacing_zyx: Sequence[float]) -> np.ndarray:
@@ -264,6 +296,7 @@ class NnUNetSegmenter(Segmenter):
         foreground_threshold: float | None = None,
         save_probability: bool = False,
         class_names: Mapping[int, str] | None = None,
+        arm: str | None = None,
     ) -> None:
         if model_dir is None:
             raise ValueError("nnU-Net inference needs seg.model_dir: a trained nnUNet_results model folder")
@@ -278,6 +311,7 @@ class NnUNetSegmenter(Segmenter):
             device=device,
             mirror=mirror,
             tile_step_size=tile_step_size,
+            arm=arm,
         )
         if self.model.is_2d:
             raise ValueError("seg=nnunet segments volumes with a 3D model; 2D models belong to the frames route")

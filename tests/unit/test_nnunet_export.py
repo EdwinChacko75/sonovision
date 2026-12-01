@@ -336,19 +336,217 @@ def test_prepare_after_a_reexport_starts_clean_and_train_checks_each_configurati
 def test_continue_needs_a_record_of_the_same_export_and_split(tmp_path):
     from sonovision.cli import nnunet as cli
 
-    record = {"export_sha256": "e1", "splits_sha256": "s1"}
-    cli._require_resumable(tmp_path, record)  # no checkpoint: a new training
+    record = {"export_sha256": "e1", "splits_sha256": "s1", "seed": None}
+    assert cli._require_resumable(tmp_path, record) is None  # no checkpoint: a new training
     (tmp_path / "checkpoint_best.pth").write_bytes(b"")
     with pytest.raises(SystemExit, match="nothing ties it to this export"):
         cli._require_resumable(tmp_path, record)
-    cli._write_training_record(tmp_path, {**record, "status": "running"})
+    # A record written before the study settings existed has none of them: an unseeded resume still works.
+    old_record = {"export_sha256": "e1", "splits_sha256": "s1", "status": "running"}
+    cli._write_training_record(tmp_path, old_record)
     assert json.loads((tmp_path / cli.TRAINING_RECORD).read_text())["status"] == "running"
     assert [p.name for p in tmp_path.iterdir() if p.suffix == ".tmp"] == []
-    cli._require_resumable(tmp_path, record)
+    assert cli._require_resumable(tmp_path, record) == old_record
     with pytest.raises(SystemExit, match="export_sha256 differ"):
         cli._require_resumable(tmp_path, {**record, "export_sha256": "e2"})
     with pytest.raises(SystemExit, match="splits_sha256 differ"):
         cli._require_resumable(tmp_path, {**record, "splits_sha256": "s2"})
+    with pytest.raises(SystemExit, match="seed differ"):  # an unseeded training cannot become a seeded one
+        cli._require_resumable(tmp_path, {**record, "seed": 1729})
+
+
+def test_continue_rejects_other_study_settings(tmp_path):
+    from sonovision.cli import nnunet as cli
+
+    record = {
+        "export_sha256": "e1",
+        "splits_sha256": "s1",
+        "seed": 1729,
+        "arm": "rec_only",
+        "train_cases_sha256": "t1",
+        "val_cases_sha256": "v1",
+        "configuration_sha256": "c1",
+        "initial_weights_sha256": "w1",
+    }
+    (tmp_path / "checkpoint_latest.pth").write_bytes(b"")
+    cli._write_training_record(tmp_path, {**record, "status": "running"})
+    assert cli._require_resumable(tmp_path, dict(record))["initial_weights_sha256"] == "w1"
+    for key, other in (
+        ("seed", 7),
+        ("seed", None),
+        ("arm", "mixed"),
+        ("train_cases_sha256", "t2"),
+        ("val_cases_sha256", "v2"),
+        ("configuration_sha256", "c2"),
+        ("initial_weights_sha256", "w2"),  # the same seed must rebuild the recorded initial weights
+    ):
+        with pytest.raises(SystemExit, match=f"{key} differ"):
+            cli._require_resumable(tmp_path, {**record, key: other})
+
+
+def test_arm_selects_its_fold_and_refuses_a_mismatch():
+    from sonovision.cli.nnunet import _resolve_fold
+
+    export = {"arms": [{"name": "rec_only", "fold": 0}, {"name": "mixed", "fold": 1}]}
+    assert _resolve_fold(None, "mixed", export, 2) == (1, "mixed")
+    assert _resolve_fold(1, None, export, 2) == (1, "mixed")  # the arm is recorded also when only a fold is given
+    assert _resolve_fold(None, None, export, 2) == (0, "rec_only")
+    assert _resolve_fold(1, "mixed", export, 2) == (1, "mixed")
+    assert _resolve_fold(None, None, {}, 1) == (0, None)  # a dataset without arms: fold 0, as before
+    with pytest.raises(SystemExit, match="arm mixed is fold 1, not fold 0"):
+        _resolve_fold(0, "mixed", export, 2)
+    with pytest.raises(SystemExit, match="not defined"):
+        _resolve_fold(None, "other", export, 2)
+    with pytest.raises(SystemExit, match="no arms"):
+        _resolve_fold(None, "mixed", {}, 1)
+    with pytest.raises(SystemExit, match="fold 2 is not defined"):
+        _resolve_fold(2, None, export, 2)
+
+
+def _base_export(raw, subjects_train=("a", "b"), subjects_val=("c",)):
+    """A tiny export in the layout of sonovision-nnunet-export: every subject as _rec and _ref."""
+    cases = {}
+    for index, subject in enumerate([*subjects_train, *subjects_val]):
+        for suffix, source in (("rec", "reconstruction"), ("ref", "reference")):
+            image = np.full((4, 5, 6), index + (0.5 if suffix == "ref" else 0.0), dtype=np.float32)
+            labels = np.zeros((4, 5, 6), dtype=np.int64)
+            labels[1:3, 1:4, 2:5] = 1
+            entry = write_case(raw, f"{subject}_{suffix}", image, (1.0, 1.0, 1.0), labels)
+            cases[f"{subject}_{suffix}"] = {"subject": subject, "source": source, **entry}
+    write_dataset_json(raw, num_training=len(cases), extra={"name": raw.name})
+    case_to_subject = {case: entry["subject"] for case, entry in cases.items()}
+    folds = [(list(subjects_train), list(subjects_val))]
+    write_splits(raw, grouped_splits(case_to_subject, folds))
+    manifest = {
+        "protocol": "fixed",
+        "cases": cases,
+        "case_to_subject": case_to_subject,
+        "folds_subjects": [{"train": list(subjects_train), "val": list(subjects_val)}],
+        "sources": ["reconstruction", "reference"],
+        "provenance": {"git_commit": "abc"},
+    }
+    (raw / "sonovision_export.json").write_text(json.dumps(manifest, indent=2))
+    return manifest
+
+
+SOURCE_ARMS = ["rec_only:reconstruction:reconstruction", "mixed:reconstruction+reference:reconstruction"]
+
+
+def test_study_dataset_has_one_fold_per_arm_over_the_same_pool(tmp_path):
+    from sonovision.training.nnunet_study import case_list_sha256, derive_study_dataset, parse_arm, pool_sha256
+
+    base = tmp_path / "raw" / "Dataset501_Base"
+    _base_export(base)
+    base_listing = {p.relative_to(base): p.read_bytes() for p in sorted(base.rglob("*")) if p.is_file()}
+    target = tmp_path / "raw" / "Dataset503_Study"
+    manifest = derive_study_dataset(base, target, [parse_arm(text) for text in SOURCE_ARMS])
+
+    # The base dataset is only read.
+    assert {p.relative_to(base): p.read_bytes() for p in sorted(base.rglob("*")) if p.is_file()} == base_listing
+    # Same pool: every image and label of the base export, byte for byte (so one fingerprint and one plan).
+    all_cases = sorted(manifest["cases"])
+    assert len(all_cases) == 6 and pool_sha256(target, all_cases) == pool_sha256(base, all_cases)
+    assert manifest["pool"] == {"cases": 6, "files_sha256": pool_sha256(base, all_cases)}
+    assert json.loads((target / "dataset.json").read_text())["numTraining"] == 6
+    # One fold per arm: the same training subjects, and the same reconstruction-only validation cases.
+    assert read_splits(target) == [
+        {"train": ["a_rec", "b_rec"], "val": ["c_rec"]},
+        {"train": ["a_rec", "a_ref", "b_rec", "b_ref"], "val": ["c_rec"]},
+    ]
+    rec_only, mixed = manifest["arms"]
+    assert (rec_only["name"], rec_only["fold"], mixed["name"], mixed["fold"]) == ("rec_only", 0, "mixed", 1)
+    assert rec_only["train_subjects"] == mixed["train_subjects"] == ["a", "b"]
+    assert rec_only["val"] == mixed["val"] == ["c_rec"]
+    assert rec_only["val_cases_sha256"] == mixed["val_cases_sha256"] == case_list_sha256(["c_rec"])
+    assert rec_only["train_cases_sha256"] != mixed["train_cases_sha256"]
+    assert set(rec_only["train"]) < set(mixed["train"])
+    assert manifest["unused_cases"] == ["c_ref"]  # in the planning pool, used by no arm
+    assert manifest["folds_subjects"] == [{"train": ["a", "b"], "val": ["c"]}] * 2
+    assert manifest["derived_from"]["dataset"] == "Dataset501_Base" and manifest["protocol"] == "study_arms"
+    assert json.loads((target / "sonovision_export.json").read_text()) == manifest
+    assert case_list_sha256(["b", "a"]) == case_list_sha256(["a", "b"]) != case_list_sha256(["a"])
+
+    # Deriving again from the same base gives the same manifest (no time stamp, no machine path of its own).
+    again = derive_study_dataset(base, tmp_path / "elsewhere" / "Dataset503_Study", [parse_arm(t) for t in SOURCE_ARMS])
+    assert again == manifest
+    with pytest.raises(FileExistsError):
+        derive_study_dataset(base, target, [parse_arm(text) for text in SOURCE_ARMS])
+    derive_study_dataset(base, target, [parse_arm(SOURCE_ARMS[0])], overwrite=True)
+    assert len(read_splits(target)) == 1
+    assert not [p for p in target.parent.iterdir() if p.name.startswith(".")]  # no staging leftovers
+
+
+def test_study_dataset_refuses_bad_arms_and_bases(tmp_path):
+    from sonovision.training.nnunet_study import Arm, arm_folds, derive_study_dataset, parse_arm
+
+    assert parse_arm("mixed:reconstruction+reference:reconstruction") == Arm(
+        "mixed", ("reconstruction", "reference"), ("reconstruction",)
+    )
+    for text in ("mixed", "mixed:reconstruction", ":a:b", "a b:x:y", "m:x+x:y", "m:x+:y"):
+        with pytest.raises(ValueError):
+            parse_arm(text)
+    base = tmp_path / "raw" / "Dataset501_Base"
+    manifest = _base_export(base)
+    target = tmp_path / "raw" / "Dataset503_Study"
+    arms = [parse_arm(text) for text in SOURCE_ARMS]
+    with pytest.raises(ValueError, match="unknown source"):
+        arm_folds(manifest, [parse_arm("x:frames:reconstruction")])
+    with pytest.raises(ValueError, match="unique"):
+        arm_folds(manifest, [arms[0], arms[0]])
+    with pytest.raises(ValueError, match="at least one arm"):
+        arm_folds(manifest, [])
+    with pytest.raises(ValueError, match="exactly one fold"):
+        arm_folds({**manifest, "folds_subjects": manifest["folds_subjects"] * 2}, arms)
+    # An arm must have a case for every subject: here subject b has no source volume.
+    partial = {**manifest, "cases": {k: v for k, v in manifest["cases"].items() if k != "b_ref"}}
+    with pytest.raises(ValueError, match=r"arm ref: no train case for subject\(s\) \['b'\]"):
+        arm_folds(partial, [parse_arm("ref:reference:reconstruction")])
+    with pytest.raises(ValueError, match="must not be the base"):
+        derive_study_dataset(base, base, arms)
+    derive_study_dataset(base, target, arms)
+    with pytest.raises(ValueError, match="itself a study dataset"):
+        derive_study_dataset(target, tmp_path / "raw" / "Dataset504_Again", arms)
+    (base / "labelsTr" / "c_ref.nii.gz").unlink()
+    with pytest.raises(FileNotFoundError):
+        derive_study_dataset(base, tmp_path / "raw" / "Dataset505_Broken", arms)
+    assert not (tmp_path / "raw" / "Dataset505_Broken").exists()
+    assert not [p for p in (tmp_path / "raw").iterdir() if p.name.startswith(".")]
+
+
+def test_derive_command_writes_the_study_dataset_and_plan_only_skips_preprocessing(tmp_path, monkeypatch):
+    from sonovision.cli import nnunet as cli
+
+    _base_export(tmp_path / "nnunet" / "raw" / "Dataset501_Base")
+    base = ["--root", str(tmp_path / "nnunet"), "--results", str(tmp_path / "results")]
+    parser = cli.build_parser()
+    arms = [part for text in SOURCE_ARMS for part in ("--arm", text)]
+    cli.derive(parser.parse_args(["derive", *base, "--dataset", "501", "--to", "503", "--name", "Study", *arms]))
+    study = tmp_path / "nnunet" / "raw" / "Dataset503_Study"
+    assert len(read_splits(study)) == 2 and len(list((study / "imagesTr").iterdir())) == 6
+    with pytest.raises(SystemExit, match="not empty"):
+        cli.derive(parser.parse_args(["derive", *base, "--dataset", "501", "--to", "503", "--name", "Study", *arms]))
+    with pytest.raises(SystemExit, match="another dataset id"):
+        cli.derive(parser.parse_args(["derive", *base, "--dataset", "501", "--to", "501", "--name", "Study", *arms]))
+    with pytest.raises(SystemExit, match="already used"):
+        cli.derive(parser.parse_args(["derive", *base, "--dataset", "501", "--to", "503", "--name", "Other", *arms]))
+
+    preprocessed = tmp_path / "nnunet" / "preprocessed" / "Dataset503_Study"
+    commands: list[list[str]] = []
+    monkeypatch.setattr(cli, "_nnunet_script", lambda name: name)
+
+    def planner(command, **_):
+        commands.append(list(command))
+        (preprocessed / "Plans.json").write_text(
+            json.dumps({"configurations": {"3d_fullres": {"data_identifier": "nnUNetPlans_3d_fullres"}}})
+        )
+
+    monkeypatch.setattr(cli.subprocess, "run", planner)
+    cli.prepare(parser.parse_args(["prepare", *base, "--dataset", "503", "--plan-only"]))
+    assert "--no_pp" in commands[-1]
+    assert read_splits(preprocessed) == read_splits(study)  # both arms installed
+    paths = NnUNetPaths.under(tmp_path / "nnunet", tmp_path / "results")
+    with pytest.raises(SystemExit, match="rerun prepare --configurations 3d_fullres"):
+        cli._require_prepared(paths, "Dataset503_Study", "Plans", "3d_fullres")
 
 
 def test_export_fails_instead_of_hanging_when_a_worker_is_killed(tmp_path, monkeypatch):

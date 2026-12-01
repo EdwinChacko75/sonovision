@@ -2,7 +2,8 @@
 # own predictor (sliding window, Gaussian blending, test-time mirroring along the checkpoint's axes).
 _target_: sonovision.seg.nnunet.NnUNetSegmenter
 model_dir: null   # e.g. ${nnunet.results}/Dataset501_TrustedKidney3D/nnUNetTrainer_250epochs__nnUNetResEncUNetMPlans__3d_fullres
-folds: [0]
+folds: [0]         # a study dataset trains each arm into its own fold
+arm: null          # study arm the loaded folds must have been trained as (refused otherwise); null = no check
 checkpoint: checkpoint_final.pth
 device: ${device}
 mirror: true

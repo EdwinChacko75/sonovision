@@ -4,6 +4,7 @@
 an nnU-Net raw dataset plus subject-grouped splits. ``sonovision-nnunet prepare`` runs nnU-Net's planner
 and preprocessing and installs those splits; ``sonovision-nnunet train`` instantiates the trainer
 class directly (SonoVision's variants or nnU-Net's own) and refuses to train without the splits.
+``sonovision-nnunet derive`` copies an export into a study dataset with several training arms.
 See docs/nnunet.md.
 """
 
@@ -274,6 +275,9 @@ def prepare(args: argparse.Namespace) -> None:
         # Always re-extract the fingerprint: nnU-Net otherwise plans from an existing one.
         "--clean",
     ]
+    plan_only = bool(getattr(args, "plan_only", False))
+    if plan_only:
+        command.append("--no_pp")  # fingerprint and plans only; no data folder is written or stamped
     memory_target = getattr(args, "gpu_memory_target", None)
     plans_name = getattr(args, "plans_name", None)
     if memory_target is not None:
@@ -305,6 +309,9 @@ def prepare(args: argparse.Namespace) -> None:
         raise SystemExit(f"nnUNetv2_plan_and_preprocess wrote no plans file into {preprocessed}")
     for plans_file in planned:
         plans = json.loads(plans_file.read_text(encoding="utf-8"))
+        if plan_only:
+            print(f"planned: {plans_file.stem} (no preprocessing; run prepare without --plan-only before train)")
+            continue
         for configuration in args.configurations:
             folder = _data_folder(preprocessed, plans, configuration)
             if folder is None or not folder.is_dir():
@@ -335,26 +342,96 @@ def _require_prepared(paths: NnUNetPaths, name: str, plans_name: str, configurat
     return digest, plans
 
 
-def _require_resumable(fold_folder: Path, record: dict[str, Any]) -> None:
-    """``SystemExit`` unless the checkpoint in ``fold_folder`` (if any) was trained on ``record``'s export and split.
+#: Study settings that must not change when a training is resumed. ``seed`` is compared always (a record
+#: without one means unseeded); the others when the record to resume has them (older records do not).
+_RESUME_KEYS = ("seed", "arm", "train_cases_sha256", "val_cases_sha256", "configuration_sha256")
 
-    The results folder is keyed by dataset, trainer, plans and configuration only, so a checkpoint from
-    another export or split would otherwise be resumed and recorded with the current split's subjects.
+
+def _require_resumable(fold_folder: Path, record: dict[str, Any]) -> dict[str, Any] | None:
+    """The record of the training to resume, or ``SystemExit`` if it is not the training ``record`` describes.
+
+    The results folder is keyed by dataset, trainer, plans, configuration and fold only, so a checkpoint
+    from another export, split, arm, seed or configuration would otherwise be resumed and recorded with
+    the current settings. Returns ``None`` when the folder holds no checkpoint (nnU-Net starts anew).
     """
     if not any((fold_folder / checkpoint).is_file() for checkpoint in CHECKPOINTS):
-        return  # nothing to resume: nnU-Net starts a new training
+        return None
     if not (fold_folder / TRAINING_RECORD).is_file():
         raise SystemExit(
             f"{fold_folder} holds a checkpoint but no {TRAINING_RECORD}, so nothing ties it to this export; "
-            "train without --continue or move the folder away"
+            "train with --restart to remove it and start over, or move the folder away"
         )
-    previous = json.loads((fold_folder / TRAINING_RECORD).read_text(encoding="utf-8"))
+    previous: dict[str, Any] = json.loads((fold_folder / TRAINING_RECORD).read_text(encoding="utf-8"))
     changed = [key for key in ("export_sha256", "splits_sha256") if previous.get(key) != record[key]]
+    changed += [
+        key for key in _RESUME_KEYS if (key == "seed" or key in previous) and previous.get(key) != record.get(key)
+    ]
+    initial = previous.get("initial_weights_sha256")
+    if record.get("seed") is not None and initial is not None and initial != record.get("initial_weights_sha256"):
+        changed.append("initial_weights_sha256")
     if changed:
         raise SystemExit(
-            f"the checkpoint in {fold_folder} was trained on another export or split ({', '.join(changed)} differ); "
-            "train without --continue to start over on the current export"
+            f"the checkpoint in {fold_folder} was trained with other settings ({', '.join(changed)} differ); "
+            "train with --restart to remove it and start over with the current ones"
         )
+    return previous
+
+
+def _seed_everything(seed: int) -> None:
+    import random
+
+    import numpy as np
+    import torch
+
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+
+
+#: Recorded with every seeded training (verified against batchgenerators' NonDetMultiThreadedAugmenter).
+SEED_SCOPE = (
+    "The seed is set immediately before the network is built, so it fixes the initial weights (see "
+    "initial_weights_sha256). nnU-Net starts its data-loading workers with seeds=None: batch sampling and "
+    "augmentation are seeded from the operating system in every worker. cuDNN benchmarking is on. Two runs "
+    "with one seed therefore start from identical weights but are not bitwise reproducible."
+)
+
+
+def _weights_sha256(network: Any) -> str:
+    """Digest of a network's parameters and buffers (names, dtypes, shapes, values), compiled or not."""
+    module = getattr(network, "_orig_mod", network)  # torch.compile wraps the module
+    digest = hashlib.sha256()
+    for key, tensor in sorted(module.state_dict().items()):
+        array = tensor.detach().cpu().contiguous().numpy()
+        digest.update(f"{key}|{array.dtype}|{array.shape}|".encode())
+        digest.update(array.tobytes())
+    return digest.hexdigest()
+
+
+def _canonical_sha256(value: Any) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _read_export(raw: Path) -> dict[str, Any]:
+    path = raw / "sonovision_export.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def _resolve_fold(fold: int | None, arm: str | None, export: dict[str, Any], folds: int) -> tuple[int, str | None]:
+    """The fold to train and the arm it belongs to (``None`` for a dataset without arms)."""
+    arms = {str(entry["name"]): int(entry["fold"]) for entry in export.get("arms") or []}
+    if arm is not None:
+        if arm not in arms:
+            raise SystemExit(f"arm {arm!r} is not defined; this dataset has {sorted(arms) or 'no arms'}")
+        if fold is not None and fold != arms[arm]:
+            raise SystemExit(f"arm {arm} is fold {arms[arm]}, not fold {fold}; pass --arm or --fold, not both")
+        fold = arms[arm]
+    fold = 0 if fold is None else fold
+    if not 0 <= fold < folds:
+        raise SystemExit(f"fold {fold} is not defined: the splits have {folds} fold(s)")
+    names = [name for name, index in arms.items() if index == fold]
+    return fold, names[0] if names else None
 
 
 def train(args: argparse.Namespace) -> None:
@@ -365,34 +442,103 @@ def train(args: argparse.Namespace) -> None:
     preprocessed = paths.preprocessed / name
     digest, plans = _require_prepared(paths, name, args.plans, args.configuration)
     splits = read_splits(preprocessed)
-    if not 0 <= args.fold < len(splits):
-        raise SystemExit(f"fold {args.fold} is not defined: the splits have {len(splits)} fold(s)")
+    export = _read_export(paths.raw / name)
+    fold, arm = _resolve_fold(getattr(args, "fold", None), getattr(args, "arm", None), export, len(splits))
+    seed = getattr(args, "seed", None)
+    continuing, restart = bool(args.continue_training), bool(getattr(args, "restart", False))
+    if continuing and restart:
+        raise SystemExit("--continue and --restart exclude each other")
 
     import torch
     from nnunetv2.run.run_training import maybe_load_checkpoint
+    from nnunetv2.utilities.default_n_proc_DA import get_allowed_n_proc_DA
 
+    from sonovision.training.nnunet_study import case_list_sha256
     from sonovision.training.nnunet_trainers import resolve_trainer_class
 
     dataset_json = json.loads((preprocessed / "dataset.json").read_text(encoding="utf-8"))
-    plans["continue_training"] = bool(args.continue_training)
+    plans_file_sha256 = _sha256(preprocessed / f"{args.plans}.json")
+    plans["continue_training"] = continuing
     trainer_class = resolve_trainer_class(args.trainer)
     trainer = trainer_class(
         plans=plans,
         configuration=args.configuration,
-        fold=args.fold,
+        fold=fold,
         dataset_json=dataset_json,
         device=torch.device(args.device),
     )
-    record = _training_record(args, name, paths.raw / name, preprocessed, splits[args.fold], digest)
     out = Path(trainer.output_folder)
-    if args.continue_training:
-        _require_resumable(out, record)
-    elif (out / "validation").is_dir():
-        # A new training replaces the fold's checkpoints. nnU-Net scores every prediction in the fold's
-        # validation folder at the end, so an earlier run's predictions must not stay there.
-        print(f"Removing {out / 'validation'}: validation predictions of the training this one replaces.")
-        shutil.rmtree(out / "validation")
-    maybe_load_checkpoint(trainer, bool(args.continue_training), False, None)
+    if not continuing:
+        # nnU-Net replaces checkpoint_final only at the end and checkpoint_best only on improvement: an
+        # earlier training's checkpoints would sit next to the new record, and its validation predictions
+        # would be scored again. Never remove a trained model without being asked.
+        existing = [checkpoint for checkpoint in CHECKPOINTS if (out / checkpoint).is_file()]
+        if existing and not restart:
+            raise SystemExit(
+                f"{out} already holds {', '.join(existing)}; pass --continue to resume that training or "
+                "--restart to remove it and start over"
+            )
+        for checkpoint in existing:
+            print(f"Removing {out / checkpoint}: --restart replaces the earlier training.")
+            (out / checkpoint).unlink()
+        if (out / "validation").is_dir():
+            print(f"Removing {out / 'validation'}: validation predictions of an earlier training.")
+            shutil.rmtree(out / "validation")
+    # The seed goes in immediately before the network is built, so every run with it starts from the
+    # same weights whatever happened before. Without a seed this only builds the network a little earlier.
+    if seed is not None:
+        _seed_everything(int(seed))
+    trainer.initialize()
+    initial_weights = _weights_sha256(trainer.network)
+    # The cases nnU-Net will really use, from its own split function, checked against the installed splits.
+    train_cases, val_cases = (sorted(str(case) for case in keys) for keys in trainer.do_split())
+    if train_cases != sorted(splits[fold]["train"]) or val_cases != sorted(splits[fold]["val"]):
+        raise SystemExit(f"nnU-Net's split for fold {fold} differs from splits_final.json of {name}")
+    if set(train_cases) & set(val_cases):
+        raise SystemExit(f"fold {fold} of {name} has cases in both train and val")
+    manager = trainer.configuration_manager
+    recipe = {
+        "configuration": manager.configuration,
+        "plans_name": plans.get("plans_name"),
+        "transpose_forward": plans.get("transpose_forward"),
+        "transpose_backward": plans.get("transpose_backward"),
+    }
+    record = _training_record(args, name, export, preprocessed, digest)
+    record.update(
+        {
+            "fold": fold,
+            "arm": arm,
+            "seed": None if seed is None else int(seed),
+            "seed_scope": None if seed is None else SEED_SCOPE,
+            "augmentation_workers": int(get_allowed_n_proc_DA()),
+            "initial_weights_sha256": initial_weights,
+            "torch": str(torch.__version__),
+            "plans_file_sha256": plans_file_sha256,
+            # Hash of the resolved configuration, without the dataset name: equal for equal recipes.
+            "configuration_sha256": _canonical_sha256(recipe),
+            "configuration_summary": {
+                "patch_size": [int(v) for v in manager.patch_size],
+                "batch_size": int(manager.batch_size),
+                "spacing": [float(v) for v in manager.spacing],
+                "network": str(manager.network_arch_class_name),
+            },
+            "train_cases": len(train_cases),
+            "val_cases": len(val_cases),
+            "train_case_ids": train_cases,
+            "val_case_ids": val_cases,
+            "train_cases_sha256": case_list_sha256(train_cases),
+            "val_cases_sha256": case_list_sha256(val_cases),
+            **_recorded_subjects(export, train_cases, val_cases),
+        }
+    )
+    if continuing:
+        previous = _require_resumable(out, record)
+        if previous is not None and previous.get("initial_weights_sha256"):
+            # The weights this training really started from, not the ones built again just now.
+            record["initial_weights_sha256"] = previous["initial_weights_sha256"]
+        elif previous is not None:
+            record["initial_weights_sha256"] = None  # started before the hash was recorded
+    maybe_load_checkpoint(trainer, continuing, False, None)
     if torch.cuda.is_available():
         torch.backends.cudnn.deterministic = False
         torch.backends.cudnn.benchmark = True
@@ -401,17 +547,13 @@ def train(args: argparse.Namespace) -> None:
     _write_training_record(out, {**record, "status": "running"})
     trainer.run_training()
     trainer.perform_actual_validation(False)
-    _write_training_record(out, {**record, "status": "finished"})
+    # The final checkpoint's hash ties the record to the model: NnUNetModel refuses another file.
+    final = {c: _sha256(out / c) for c in ("checkpoint_final.pth",) if (out / c).is_file()}
+    _write_training_record(out, {**record, "status": "finished", "checkpoints_sha256": final})
     print(f"{DISCLAIMER}\nModel folder: {trainer.output_folder_base}")
 
 
-def _training_record(
-    args: argparse.Namespace, name: str, raw: Path, preprocessed: Path, fold: dict[str, list[str]], digest: str
-) -> dict[str, Any]:
-    import importlib.metadata
-
-    export_path = raw / "sonovision_export.json"
-    export = json.loads(export_path.read_text(encoding="utf-8")) if export_path.is_file() else {}
+def _recorded_subjects(export: dict[str, Any], train_cases: list[str], val_cases: list[str]) -> dict[str, Any]:
     case_to_subject = export.get("case_to_subject") or {}
 
     def subjects(cases: list[str]) -> list[str] | None:
@@ -420,23 +562,49 @@ def _training_record(
             return None
         return sorted({str(case_to_subject[case]) for case in cases})
 
+    # Subjects behind the cases (frames or volumes); evaluation refuses to score train subjects.
+    return {"train_subjects": subjects(train_cases), "val_subjects": subjects(val_cases)}
+
+
+def _training_record(
+    args: argparse.Namespace, name: str, export: dict[str, Any], preprocessed: Path, digest: str
+) -> dict[str, Any]:
+    import importlib.metadata
+
     return {
         "trainer": args.trainer,
         "plans": args.plans,
         "configuration": args.configuration,
-        "fold": args.fold,
         "dataset": name,
         "nnunetv2": importlib.metadata.version("nnunetv2"),
         "splits_sha256": _sha256(preprocessed / "splits_final.json"),
         "export_sha256": digest,
-        "train_cases": len(fold["train"]),
-        "val_cases": len(fold["val"]),
-        # Subjects behind the cases (frames or volumes); evaluation refuses to score train subjects.
-        "train_subjects": subjects(fold["train"]),
-        "val_subjects": subjects(fold["val"]),
         "export": export.get("provenance"),
+        "derived_from": export.get("derived_from"),
         "disclaimer": DISCLAIMER,
     }
+
+
+def derive(args: argparse.Namespace) -> None:
+    """Copy an export into a study dataset with one fold per training arm (the base export is only read)."""
+    from sonovision.training.nnunet_study import derive_study_dataset, parse_arm
+
+    paths = _paths(args)
+    base = paths.raw / _dataset_name(paths, args.dataset)
+    if args.to == args.dataset:
+        raise SystemExit("--to must be another dataset id than --dataset")
+    taken = sorted(p.name for p in paths.raw.glob(f"Dataset{args.to:03d}_*") if p.is_dir())
+    target = paths.raw / dataset_dir_name(args.to, args.name)
+    if taken and taken != [target.name]:
+        raise SystemExit(f"dataset id {args.to} is already used by {taken}")
+    try:
+        manifest = derive_study_dataset(base, target, [parse_arm(text) for text in args.arm], overwrite=args.overwrite)
+    except (ValueError, FileExistsError, FileNotFoundError) as error:
+        raise SystemExit(str(error)) from error
+    for arm in manifest["arms"]:
+        print(f"arm {arm['name']}: fold {arm['fold']}, {len(arm['train'])} train and {len(arm['val'])} val cases")
+    print(f"{len(manifest['unused_cases'])} case(s) are in the planning pool only")
+    print(f"{DISCLAIMER}\nStudy dataset: {target}\nNext: sonovision-nnunet prepare --dataset {args.to}")
 
 
 def _write_training_record(folder: Path, record: dict[str, Any]) -> None:
@@ -466,10 +634,37 @@ def build_parser() -> argparse.ArgumentParser:
         help="planner GPU memory target in GB (default: the planner's own); requires --plans-name",
     )
     p.add_argument("--plans-name", default=None, help="custom plans identifier; pass the same name to train --plans")
+    p.add_argument(
+        "--plan-only", action="store_true", help="fingerprint and plans only, no preprocessing (train then refuses)"
+    )
     p.set_defaults(func=prepare)
+    d = sub.add_parser("derive", parents=[common], help="copy an export into a study dataset with training arms")
+    d.add_argument("--to", type=int, required=True, help="dataset id of the study dataset")
+    d.add_argument("--name", required=True, help="name of the study dataset (Dataset<to>_<name>)")
+    d.add_argument(
+        "--arm",
+        action="append",
+        required=True,
+        metavar="NAME:TRAIN:VAL",
+        help="an arm and the image sources of its train and val cases, e.g. mixed:reconstruction+reference:"
+        "reconstruction; repeat per arm (fold order)",
+    )
+    d.add_argument("--overwrite", action="store_true", help="replace an existing study dataset")
+    d.set_defaults(func=derive)
     t = sub.add_parser("train", parents=[common], help="train one fold (direct trainer instantiation)")
     t.add_argument("--configuration", default="3d_fullres")
-    t.add_argument("--fold", type=int, default=0)
+    t.add_argument("--fold", type=int, default=None, help="fold to train (default 0)")
+    t.add_argument("--arm", default=None, help="train the fold of this arm of a study dataset")
+    t.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="seed set before the network is built: fixes the initial weights only (nnU-Net's data-loading "
+        "workers stay unseeded); default: unseeded, as nnU-Net",
+    )
+    t.add_argument(
+        "--restart", action="store_true", help="remove the fold's existing checkpoints and start a new training"
+    )
     t.add_argument("--trainer", default="nnUNetTrainer_250epochs")
     t.add_argument("--plans", default="nnUNetResEncUNetMPlans")
     t.add_argument("--device", default="cuda")

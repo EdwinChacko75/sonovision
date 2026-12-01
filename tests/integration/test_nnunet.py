@@ -194,6 +194,16 @@ def test_tiny_nnunet_plan_train_predict_round_trip(tmp_path, monkeypatch):
     assert result.extras["trainer"] == "nnUNetTrainer_tinyTest" and result.extras["mirror_axes"] == [0, 1, 2]
     assert segmenter.training_subjects == frozenset(split["train"])
     assert segmenter.model.training_subjects_known and result.extras["training_subjects_known"] is True
+    # The finished record holds the final checkpoint's hash, and the model was verified against it.
+    assert list(record["checkpoints_sha256"]) == ["checkpoint_final.pth"]
+    assert result.extras["training"] == {
+        "0": {"arm": None, "seed": None, "status": "finished", "checkpoint_verified": True}
+    }
+    assert record["seed"] is None and record["seed_scope"] is None and len(record["initial_weights_sha256"]) == 64
+    assert record["train_case_ids"] == sorted(f"{s}_{x}" for s in split["train"] for x in ("rec", "ref"))
+    # A new training over existing checkpoints must be asked for: nothing is removed or overwritten silently.
+    with pytest.raises(SystemExit, match="--continue to resume that training or --restart"):
+        cli.train(argparse.Namespace(**train_args))
     cli.train(argparse.Namespace(**{**train_args, "continue_training": True}))  # same export: resumes (0 epochs left)
 
     # A re-export invalidates the preprocessed data: train refuses until prepare runs again.
@@ -210,14 +220,171 @@ def test_tiny_nnunet_plan_train_predict_round_trip(tmp_path, monkeypatch):
     assert len(new_fingerprint["spacings"]) == len(old_fingerprint["spacings"]) // 2
     assert len(json.loads((preprocessed / "splits_final.json").read_text())[0]["train"]) == 1
     # The old checkpoint was trained on the previous export: --continue refuses it, a fresh training replaces it.
-    with pytest.raises(SystemExit, match="another export or split"):
+    with pytest.raises(SystemExit, match="export_sha256, splits_sha256"):
         cli.train(argparse.Namespace(**{**train_args, "continue_training": True}))
+    old_final = (model_dir / "fold_0" / "checkpoint_final.pth").read_bytes()
+    # --restart removes the earlier training's checkpoints before the new record is written: an interrupted
+    # new training leaves no old model next to its record.
+    with monkeypatch.context() as patch:
+        patch.setattr(nnUNetTrainer_tinyTest, "run_training", lambda self: (_ for _ in ()).throw(KeyboardInterrupt()))
+        with pytest.raises(KeyboardInterrupt):
+            cli.train(argparse.Namespace(**{**train_args, "restart": True}))
+    assert not list((model_dir / "fold_0").glob("checkpoint_*.pth"))
+    assert json.loads((model_dir / "fold_0" / "sonovision_training.json").read_text())["status"] == "running"
     cli.train(argparse.Namespace(**train_args))
+    assert (model_dir / "fold_0" / "checkpoint_final.pth").read_bytes() != old_final
     record = json.loads((model_dir / "fold_0" / "sonovision_training.json").read_text())
     assert record["train_cases"] == 1 and record["status"] == "finished"
     # The replaced training's validation predictions (the *_ref cases) are gone, so nnU-Net scored only the new ones.
     scored = json.loads((model_dir / "fold_0" / "validation" / "summary.json").read_text())["metric_per_case"]
     assert len(scored) == 1 and not list((model_dir / "fold_0" / "validation").glob("*_ref.nii.gz"))
+
+
+@pytest.mark.slow
+def test_tiny_two_arm_study_shares_initial_weights_and_validation_cases(tmp_path, monkeypatch, caplog):
+    """Derive a two-arm study, train both arms with one seed, then resume, reload and predict."""
+    pytest.importorskip("nnunetv2")
+    import shutil
+
+    import SimpleITK as sitk  # noqa: N813
+    import torch
+    from nnunetv2.training.nnUNetTrainer.nnUNetTrainer import nnUNetTrainer
+
+    from sonovision.cli import nnunet as cli
+    from sonovision.data.types import Volume, VolumeGrid
+    from sonovision.seg.nnunet import NnUNetModel, NnUNetSegmenter
+    from sonovision.training import nnunet_trainers
+
+    class nnUNetTrainer_tinyStudy(nnUNetTrainer):  # noqa: N801
+        def __init__(self, plans, configuration, fold, dataset_json, device=torch.device("cpu")):  # noqa: B008
+            super().__init__(plans, configuration, fold, dataset_json, device)
+            self.num_epochs, self.num_iterations_per_epoch, self.num_val_iterations_per_epoch = 1, 2, 1
+
+    monkeypatch.setitem(nnunet_trainers.TRAINERS, "nnUNetTrainer_tinyStudy", nnUNetTrainer_tinyStudy)
+    monkeypatch.setenv("nnUNet_n_proc_DA", "1")
+    monkeypatch.setenv("nnUNet_def_n_proc", "1")
+    _export(tmp_path)
+    _, split = _split_file(tmp_path)
+    common = {"root": str(tmp_path / "nnunet"), "results": str(tmp_path / "results")}
+    arms = ["rec_only:reconstruction:reconstruction", "mixed:reconstruction+reference:reconstruction"]
+    cli.derive(argparse.Namespace(**common, dataset=501, to=503, name="SourceStudy", arm=arms, overwrite=False))
+    cli.prepare(
+        argparse.Namespace(
+            **common, dataset=503, planner="nnUNetPlannerResEncM", configurations=["3d_fullres"], processes=1
+        )
+    )
+    base_args = {
+        **common,
+        "dataset": 503,
+        "configuration": "3d_fullres",
+        "trainer": "nnUNetTrainer_tinyStudy",
+        "plans": "nnUNetResEncUNetMPlans",
+        "device": "cpu",
+        "continue_training": False,
+    }
+    model_dir = (
+        tmp_path / "results" / "Dataset503_SourceStudy" / "nnUNetTrainer_tinyStudy__nnUNetResEncUNetMPlans__3d_fullres"
+    )
+
+    def record_of(fold):
+        return json.loads((model_dir / f"fold_{fold}" / "sonovision_training.json").read_text())
+
+    def initial_weights(**arguments):
+        """The initial-weight hash a training with these arguments records (stopped before its first epoch)."""
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                nnUNetTrainer_tinyStudy, "run_training", lambda self: (_ for _ in ()).throw(KeyboardInterrupt())
+            )
+            with pytest.raises(KeyboardInterrupt):
+                cli.train(argparse.Namespace(**{**base_args, **arguments}))
+        record = record_of({"rec_only": 0, "mixed": 1}.get(arguments.get("arm"), arguments.get("fold")))
+        assert record["status"] == "running" and record["seed"] == arguments.get("seed")
+        return record["initial_weights_sha256"]
+
+    # Seed initialisation: one seed gives one set of initial weights in both arms; another seed or none does not.
+    seeded = initial_weights(arm="rec_only", seed=1729)
+    assert initial_weights(arm="mixed", seed=1729) == seeded
+    assert initial_weights(arm="rec_only", seed=1729) == seeded  # and again in the same arm
+    assert initial_weights(arm="mixed", seed=7) != seeded
+    unseeded = initial_weights(fold=1)
+    assert unseeded not in (seeded, initial_weights(fold=1))
+
+    cli.train(argparse.Namespace(**base_args, arm="rec_only", seed=1729))
+    cli.train(argparse.Namespace(**base_args, arm="mixed", seed=1729))
+    rec_only, mixed = record_of(0), record_of(1)
+    train_subject, val_subject = split["train"][0], split["val"][0]
+    # Effective cases, as nnU-Net's own do_split returned them.
+    assert rec_only["train_case_ids"] == [f"{train_subject}_rec"]
+    assert mixed["train_case_ids"] == [f"{train_subject}_rec", f"{train_subject}_ref"]
+    assert rec_only["val_case_ids"] == mixed["val_case_ids"] == [f"{val_subject}_rec"]
+    assert rec_only["val_cases_sha256"] == mixed["val_cases_sha256"]
+    assert rec_only["train_cases_sha256"] != mixed["train_cases_sha256"]
+    assert rec_only["train_subjects"] == mixed["train_subjects"] == [train_subject]
+    assert (rec_only["arm"], rec_only["fold"], mixed["arm"], mixed["fold"]) == ("rec_only", 0, "mixed", 1)
+    # Same seed, same initial weights, same recipe; the record says what the seed does not cover.
+    assert rec_only["seed"] == mixed["seed"] == 1729
+    assert rec_only["initial_weights_sha256"] == mixed["initial_weights_sha256"] == seeded
+    assert "not bitwise reproducible" in rec_only["seed_scope"] and "seeds=None" in rec_only["seed_scope"]
+    for key in ("configuration_sha256", "plans_file_sha256", "export_sha256", "splits_sha256", "configuration_summary"):
+        assert rec_only[key] == mixed[key]
+    assert rec_only["derived_from"]["dataset"] == "Dataset501_TrustedKidney3D"
+    assert rec_only["status"] == mixed["status"] == "finished"
+    # nnU-Net validated each arm on that one reconstruction case only.
+    for fold in (0, 1):
+        scored = json.loads((model_dir / f"fold_{fold}" / "validation" / "summary.json").read_text())
+        assert [Path(c["prediction_file"]).name for c in scored["metric_per_case"]] == [f"{val_subject}_rec.nii.gz"]
+    # The trained weights differ between the arms although they started equal.
+    final = [torch.load(model_dir / f"fold_{f}" / "checkpoint_final.pth", weights_only=False) for f in (0, 1)]
+    assert any(
+        not torch.equal(final[0]["network_weights"][key], final[1]["network_weights"][key])
+        for key in final[0]["network_weights"]
+    )
+
+    # Resume: refused with another seed, without a seed, and as a new training; accepted with the same settings.
+    with pytest.raises(SystemExit, match=r"\(seed, initial_weights_sha256 differ\)"):
+        cli.train(argparse.Namespace(**{**base_args, "continue_training": True}, arm="rec_only", seed=7))
+    with pytest.raises(SystemExit, match=r"\(seed differ\)"):
+        cli.train(argparse.Namespace(**{**base_args, "continue_training": True}, arm="rec_only"))
+    with pytest.raises(SystemExit, match="--restart"):
+        cli.train(argparse.Namespace(**base_args, arm="rec_only", seed=1729))
+    with pytest.raises(SystemExit, match="exclude each other"):
+        cli.train(argparse.Namespace(**{**base_args, "continue_training": True}, arm="rec_only", restart=True))
+    cli.train(argparse.Namespace(**{**base_args, "continue_training": True}, arm="rec_only", seed=1729))
+    resumed = record_of(0)
+    assert resumed["initial_weights_sha256"] == seeded and resumed["status"] == "finished"
+    assert resumed["checkpoints_sha256"] == rec_only["checkpoints_sha256"]  # nothing left to train
+
+    # Checkpoint reload and inference, arm by arm; a fold of another arm is refused.
+    image = sitk.ReadImage(
+        str(next((tmp_path / "nnunet" / "raw").glob(f"Dataset503*/imagesTr/{val_subject}_rec_0000.nii.gz")))
+    )
+    array = sitk.GetArrayFromImage(image).astype(np.float32)
+    volume = Volume(array, VolumeGrid(shape_zyx=array.shape, spacing_xyz=image.GetSpacing()), "intensity")
+    probabilities = {}
+    for fold, arm in ((0, "rec_only"), (1, "mixed")):
+        segmenter = NnUNetSegmenter(model_dir=model_dir, folds=[fold], arm=arm, device="cpu", save_probability=True)
+        result = segmenter.segment(volume)
+        assert result.extras["training"] == {
+            str(fold): {"arm": arm, "seed": 1729, "status": "finished", "checkpoint_verified": True}
+        }
+        assert segmenter.training_subjects == frozenset([train_subject])
+        probabilities[arm] = result.extras["foreground_probability"]
+        assert probabilities[arm].shape == array.shape
+    assert np.abs(probabilities["rec_only"] - probabilities["mixed"]).max() > 0
+    with pytest.raises(ValueError, match="was trained as arm 'mixed', not 'rec_only'"):
+        NnUNetModel(model_dir, folds=(1,), arm="rec_only", device="cpu")
+    with pytest.raises(ValueError, match="was trained as arm 'rec_only', not 'mixed'"):
+        NnUNetModel(model_dir, folds=(0, 1), arm="mixed", device="cpu")
+    # A final checkpoint that is not the one on record is refused: here fold 1 holds fold 0's model.
+    shutil.copyfile(model_dir / "fold_0" / "checkpoint_final.pth", model_dir / "fold_1" / "checkpoint_final.pth")
+    with pytest.raises(ValueError, match="not the checkpoint its training record describes"):
+        NnUNetModel(model_dir, folds=(1,), device="cpu")
+    # A record without the hash (written by an older version) still loads, with a warning, marked unverified.
+    old_record = {k: v for k, v in mixed.items() if k != "checkpoints_sha256"}
+    (model_dir / "fold_1" / "sonovision_training.json").write_text(json.dumps(old_record))
+    with caplog.at_level("WARNING", logger="sonovision.seg.nnunet"):
+        unverified = NnUNetModel(model_dir, folds=(1,), device="cpu")
+    assert unverified.training["1"]["checkpoint_verified"] is False and "not verified" in caplog.text
 
 
 @pytest.mark.slow
@@ -295,16 +462,24 @@ def test_tiny_2d_frames_lateral_mirror_and_frame_stack(tmp_path, monkeypatch, ca
     assert len(loads) > 3
     np.testing.assert_allclose(probabilities.sum(axis=0), 1.0, atol=1e-4)
     # Each frame is its own nnU-Net case, as in training: its z-score uses that frame's statistics only.
-    # Rescaling one frame therefore changes nothing (a z-score ignores scale), for it or its neighbours.
+    # Rescaling one frame therefore leaves the other frames exactly as they were. The rescaled frame itself
+    # changes only by the rounding of its z-score (a z-score ignores scale), which a network trained for
+    # two iterations amplifies to a few 1e-4.
     scaled = frames.copy()
     scaled[2] *= 3.0
-    np.testing.assert_allclose(model.predict_frame_stack(scaled, (0.6, 0.6)), probabilities, atol=1e-4)
+    others = [0, 1, 3, 4]
+    rescaled = model.predict_frame_stack(scaled, (0.6, 0.6))
+    np.testing.assert_allclose(rescaled[:, others], probabilities[:, others], atol=1e-5)
+    own_shift = float(np.abs(rescaled[:, 2] - probabilities[:, 2]).max())
+    assert own_shift < 2e-3
     alone = model.predict_frame_stack(frames[1:2], (0.6, 0.6))
     np.testing.assert_allclose(alone[:, 0], probabilities[:, 1], atol=1e-5)
-    # Passing the stack as ONE case would use sweep-wide statistics: the rescaled frame shifts every frame.
+    # Passing the stack as ONE case would use sweep-wide statistics: the rescaled frame shifts the other frames.
     spacing_zyx = (999.0, 0.6, 0.6)
     as_one_case = model._predict(frames[None], spacing_zyx)
-    assert np.abs(model._predict(scaled[None], spacing_zyx) - as_one_case).max() > 1e-3
+    one_case_shift = float(np.abs(model._predict(scaled[None], spacing_zyx) - as_one_case)[:, others].max())
+    # Measured over 12 trainings: the rescaled frame's own shift is at most 5e-4, the one-case shift 0.16 to 0.29.
+    assert one_case_shift > 1e-2
     with pytest.raises(ValueError):
         model.predict_frame_stack(frames[0], (0.6, 0.6))  # a single frame must be passed as a stack
 

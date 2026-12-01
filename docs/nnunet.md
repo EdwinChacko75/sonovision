@@ -70,10 +70,56 @@ More safeguards:
   - The subjects are `null` when the raw dataset has no `sonovision_export.json`, since case names
     are not subject ids. A loaded fold without recorded subjects logs a warning, and every result's
     provenance carries `training_subjects_known: false`: the check does not cover that fold.
-- **Resuming.** `train --continue` refuses a checkpoint whose record names another export or split,
-  and a checkpoint without a record. Train without `--continue` to start over: that replaces the
-  fold's checkpoints and record and removes its earlier validation predictions, which nnU-Net would
-  otherwise score again.
+- **Resuming.** `train --continue` refuses a checkpoint whose record names another export, split,
+  arm, seed, case list or configuration, and a checkpoint without a record.
+- **Starting over.** `train` refuses to start a new training in a fold folder that already holds
+  checkpoints. Pass `--restart` to remove them, together with the fold's earlier validation
+  predictions. nnU-Net replaces `checkpoint_final.pth` only at the end, so without this an old model
+  would sit next to the new record until then.
+- **Record and model belong together.** The finished record holds the sha256 of
+  `checkpoint_final.pth`, and `NnUNetModel` refuses a final checkpoint with another hash. A record
+  without the hash (written before this check, as for Datasets 501, 502 and 511) still loads: it logs a
+  warning, and the results carry `checkpoint_verified: false`.
+
+## Study datasets: training arms over one case pool
+
+A controlled comparison of training data needs everything else equal. `sonovision-nnunet derive`
+copies an export unchanged into a new dataset and writes one entry of `splits_final.json` per arm:
+
+```bash
+# Reconstructions only against reconstructions plus source volumes; both validate on reconstructions
+sonovision-nnunet derive --dataset 501 --to 503 --name TrustedKidneySourceAblation \
+    --arm rec_only:reconstruction:reconstruction \
+    --arm mixed:reconstruction+reference:reconstruction
+sonovision-nnunet prepare --dataset 503
+sonovision-nnunet train --dataset 503 --arm rec_only --seed 1729
+sonovision-nnunet train --dataset 503 --arm mixed --seed 1729
+sonovision-evaluate ... seg=nnunet seg.model_dir=<model folder> seg.folds=[1] seg.arm=mixed
+```
+
+- **One pool.** The study dataset holds every case of the base export, so nnU-Net extracts the same
+  fingerprint, makes the same plans and preprocesses the same arrays for every arm. The base dataset
+  is only read.
+- **Arms.** `--arm NAME:TRAIN:VAL` selects cases by image source: training cases from the base
+  export's training subjects, validation cases from its validation subjects. Every arm therefore
+  trains on the same subjects. An arm without a case for one of them is refused.
+- **Cases no arm uses** (above: the validation subjects' source volumes) stay in the pool for planning
+  only, as in the base dataset. The manifest lists them as `unused_cases`.
+- **Folds.** Arm *i* is fold *i* and trains into `fold_<i>` of one model folder. The mapping is in the
+  dataset's `sonovision_export.json` and in every training record. `seg.arm` makes inference refuse
+  a fold whose record names another arm.
+- **`--seed`.** The seed is set immediately before the network is built, so both arms start from the
+  same weights. The record holds `initial_weights_sha256` to show it.
+  - It does not make a run reproducible bit for bit. nnU-Net starts its data-loading workers with
+    `seeds=None`, so batch sampling and augmentation are seeded from the operating system, and cuDNN
+    benchmarking is on. The record says so in `seed_scope`.
+  - Without `--seed`, training is unseeded, as in nnU-Net.
+- **Record per arm.** `sonovision_training.json` also holds the arm, the seed, the case IDs nnU-Net's
+  own split function returned (`train_case_ids`, `val_case_ids`) with their digests, the plans-file
+  hash, and `configuration_sha256`: a hash of the resolved configuration without the dataset name,
+  so it is equal for equal recipes in different datasets.
+- `prepare --plan-only` writes the fingerprint and the plans without preprocessing, to check a plan
+  on a machine that will not train.
 
 ## Commands
 
