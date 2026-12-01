@@ -58,6 +58,9 @@ def test_grid_and_choice_prefer_the_value_closest_to_half_on_ties():
     assert choice["threshold"] == 0.45  # 0.3, 0.45 and 0.6 tie at 0.85; 0.45 is closest to 0.5
     with pytest.raises(ValueError, match="same"):
         choose_threshold({0.3: [0.8], 0.5: [0.8, 0.9]})
+    # Equally far from 0.5 in decimal, not in floating point (abs(0.7 - 0.5) < abs(0.3 - 0.5)): the lower one.
+    assert choose_threshold({0.3: [0.9], 0.7: [0.9]})["threshold"] == 0.3
+    assert choose_threshold({0.7: [0.9], 0.3: [0.9], 0.2: [0.9]})["threshold"] == 0.3
 
 
 def test_threshold_probability_and_largest_component():
@@ -214,3 +217,91 @@ def test_ceiling_refuses_runs_that_name_foreign_code(frames_runs, tmp_path):
     (run / "config.yaml").write_text(config)
     with pytest.raises(ValueError, match="not a SonoVision dataset adapter"):
         ceiling.main([str(run), "--out", str(tmp_path / "ceiling")])
+
+
+def test_tuning_refuses_a_partial_validation_run_and_records_the_model(frames_runs, tmp_path):
+    from sonovision.eval.thresholds import case_dirs, run_model_fingerprint
+
+    tune = _script("tune_foreground_threshold")
+    val = _copy(frames_runs["val"], tmp_path)
+    both = {"splits": {"train": [], "val": [SUBJECT, "never_finished"], "test": []}}
+    (val / "splits.json").write_text(json.dumps(both))
+    model = tmp_path / "model" / "splits.json"
+    model.parent.mkdir()
+    model.write_text(json.dumps(both))
+    with pytest.raises(SystemExit, match=r"\['never_finished'\] have no finished case"):
+        tune.main([str(val), "--grid", "0.3:0.7:0.2", "--model-splits", str(model)])
+    assert not (val / "threshold.json").exists()
+    # The complete run records which model it was tuned for, and git being absent does not lose it.
+    _splits(val, "val")
+    tune._commit = lambda: None
+    tune.main([str(val), "--grid", "0.3:0.7:0.2", "--model-splits", str(_model_splits(tmp_path / "one", "val"))])
+    record = json.loads((val / "threshold.json").read_text())
+    assert record["model_fingerprint"] == run_model_fingerprint(case_dirs(val)) and record["commit"] is None
+
+
+def test_commit_lookup_survives_a_missing_git(monkeypatch):
+    tune = _script("tune_foreground_threshold")
+
+    def missing(*args, **kwargs):
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(tune.subprocess, "check_output", missing)
+    assert tune._commit() is None
+
+
+def _named_model(run, tmp_path, name, fingerprint):
+    copy = Path(shutil.copytree(run, tmp_path / name))
+    path = copy / SUBJECT / "metadata.json"
+    metadata = json.loads(path.read_text())
+    metadata["frame_segmentation"]["frame_segmenter"]["fingerprint"] = fingerprint
+    path.write_text(json.dumps(metadata))
+    return copy
+
+
+def test_variants_refuse_another_models_threshold_and_an_empty_identity_check(frames_runs, tmp_path):
+    variants = _script("score_threshold_variants")
+    mine = _named_model(frames_runs["test"], tmp_path, "mine", "model-a")
+    other = _named_model(frames_runs["test_again"], tmp_path, "other", "model-b")
+    tau = tmp_path / "threshold.json"
+    tuned = {"threshold": 0.45, "keep_largest_component": True, "subjects": ["x"], "model_fingerprint": "model-a"}
+    tau.write_text(json.dumps(tuned))
+    with pytest.raises(SystemExit, match="different model"):
+        variants.main([str(mine), str(other), "--tau-from", str(tau)])
+    assert not (other / SUBJECT / RESCORED_FILE).exists()  # nothing stored under tuned/* for the other model
+    # One run: every subject is in one run only, so the identity check compared nothing and must not pass.
+    with pytest.raises(SystemExit, match="nothing was compared"):
+        variants.main([str(mine), "--tau-from", str(tau), "--check-identical"])
+    notes = MetricReport.load(mine / SUBJECT / RESCORED_FILE).metadata["sources"]["scripts/score_threshold_variants.py"]
+    assert notes["tau_model_checked"] is True
+
+
+def test_model_split_is_found_above_a_checkpoints_folder(frames_runs, tmp_path):
+    from sonovision.eval.thresholds import model_splits_file
+
+    training = tmp_path / "training"
+    (training / "checkpoints").mkdir(parents=True)
+    (training / "splits.json").write_text(json.dumps({"splits": {"train": [], "val": [SUBJECT], "test": []}}))
+    run = _copy(frames_runs["val"], tmp_path)
+    path = run / SUBJECT / "metadata.json"
+    metadata = json.loads(path.read_text())
+    for name in ("checkpoints/epoch004.ckpt", "last.ckpt"):
+        metadata["frame_segmentation"]["frame_segmenter"]["checkpoint"] = str(training / name)
+        path.write_text(json.dumps(metadata))
+        assert model_splits_file(run / SUBJECT) == training / "splits.json"
+
+
+def test_concurrent_merges_keep_every_writers_metrics(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    case = tmp_path / "s1"
+    MetricReport("s1", "compounding", [MetricValue("whole_organ_dice", 0.7)]).save(case / "metrics.json")
+
+    def write(index):
+        merge_rescored(case, [MetricValue(f"m{index}", float(index))], source=f"script{index}", notes={})
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(write, range(40)))
+    rescored = MetricReport.load(case / RESCORED_FILE)
+    assert {m.name for m in rescored.metrics} == {f"m{i}" for i in range(40)}
+    assert len(rescored.metadata["sources"]) == 40 and not list(case.glob("*.tmp"))

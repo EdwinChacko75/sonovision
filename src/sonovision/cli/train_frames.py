@@ -58,6 +58,7 @@ def main(cfg: DictConfig) -> None:
     callbacks = []
     every = training.get("checkpoint_every_n_epochs")
     if every:
+        # Lightning's {epoch} is zero-based: epoch004.ckpt is the model after 5 epochs of training.
         callbacks.append(
             ModelCheckpoint(
                 dirpath=output / "checkpoints",

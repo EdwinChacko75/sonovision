@@ -176,7 +176,8 @@ official nnU-Net.
 - **Monitoring.** Each epoch logs `val/dice2d_pooled` (foreground Dice pooled over every validation
   pixel), `val/empty_frame_fp_rate` (foreground on frames whose mask is empty, past the kidney
   poles), `train/dice2d_pooled` and the losses. `training.checkpoint_every_n_epochs` keeps
-  `checkpoints/epochNNN.ckpt` next to `last.ckpt`.
+  `checkpoints/epochNNN.ckpt` next to `last.ckpt`. `NNN` is Lightning's zero-based epoch: `epoch004.ckpt`
+  is the model after 5 epochs of training.
 
 ```bash
 # CPU smoke (two steps), then the frames route with that checkpoint

@@ -234,7 +234,7 @@ class FrameSegmentationModule(pl.LightningModule):
     def validation_step(self, batch: dict[str, Any], batch_idx: int) -> None:
         logits = self.infer_logits(batch["image"])
         target = batch["target"].long()
-        self.log("val/loss", self.compute_loss(logits, target), batch_size=batch["image"].shape[0])
+        self.log("val/loss", self.compute_loss(logits, target), batch_size=batch["image"].shape[0], sync_dist=True)
         self._accumulate(self._val_sums, logits, target)
 
     def on_validation_epoch_end(self) -> None:
