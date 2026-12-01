@@ -117,7 +117,7 @@ The IDs match the work packages in `audit-v2/PLAN.md`.
 | Source-volume ablation | nnU-Net 3D trained on reconstructions only vs with the source volumes (`Dataset503`) | Waiting | The team's AWS runs |
 | Validation update (C2) | Proposal objectives against what is measured; the deviation list for the report | Done 1 Dec (`audit-v2/FINDINGS.md`, "C2"; 16 deviations) | The ablation will update one row |
 | Figures (D2) | Before and after the audit fixes; method × protocol summary; nnU-Net and the frames route against DynUNet per kidney | Done 1 Dec (figures not in the repo, per the DUA) | – |
-| Storyboard (D3) | Every figure in PechaKucha order | Next: the presentation is on 3 Dec | – |
+| Storyboard (D3) | Every figure in PechaKucha order; nnU-Net 3D versions of the gallery and the 3D surface figure | Done 1 Dec (`audit-v2/FINDINGS.md`, "D3"; `scripts/d3_nnunet_images.py`; the storyboard and figures stay outside the repo) | The team's speaker split |
 | UltraBones twin and bone segmenter | Merged in #16 and #19; never audited | Not planned | A team decision on whether the report uses them |
 
 Not blocking the audit, but asked for in `HANDOVER.md`: `outputs/trusted-dynunet-v1-val` in the bucket. The

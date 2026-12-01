@@ -15,7 +15,7 @@ waits for the test runs (`selection.json`: none started); D2 (6) can now be draw
 motivates it is [STATUS.md](STATUS.md); the shareable version is the Claude Doc
 [SonoVision repo audit, second pass: status and plan](https://claude.ai/artifact/VdtsZz2E49gxpZMYMccXxH).
 
-**Done on 2026-12-01** (the frames route's test run reached the bucket at 06:41; Arshan fetched at 12:08, `main` = `371a4dc`): **A2.6 for the frames route on test** (36 of 36 gates; no defect), the new **A2.9** (the team's nnU-Net audit, 15 of 15 gates; no defect), **A2.7** ([HANDOVER.md](HANDOVER.md)), **C2**, **D2 (2), (5), (6)**, and the follow-through on `371a4dc` ([STATUS.md](STATUS.md)). Left: A2.5 (blocked), the source-volume ablation when it lands, D3.
+**Done on 2026-12-01** (the frames route's test run reached the bucket at 06:41; Arshan fetched at 12:08, `main` = `371a4dc`): **A2.6 for the frames route on test** (36 of 36 gates; no defect), the new **A2.9** (the team's nnU-Net audit, 15 of 15 gates; no defect), **A2.7** ([HANDOVER.md](HANDOVER.md)), **C2**, **D2 (2), (5), (6)**, and the follow-through on `371a4dc` ([STATUS.md](STATUS.md)). Left: A2.5 (blocked), the source-volume ablation when it lands, D3. **Later on 2026-12-01:** D3 written (`presentation-figures/STORYBOARD.md`; talk on 3 Dec) and its two nnU-Net 3D image figures built (`g1_gallery_nnunet`, `g4_surface_distance_nnunet`; FINDINGS "D3").
 
 Revised after Arshan's second fetch (2026-11-30 13:52 EST). `main` did not move (`6b58714`), so the
 first pass's follow-through stands as written. The open branches grew: PR #26 `feat/nnunet-3d` gained 3

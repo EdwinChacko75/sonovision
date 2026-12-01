@@ -1094,6 +1094,35 @@ and every text is checked to stay inside the canvas (and its cell) without overl
   `d2_method_protocol`'s cell tints are derived from g4's validated poles (blue step 150 `#b6d5f8`, a red `#f6c3be` at
   the same OKLCH lightness and chroma, grey `#efefef`; ink contrast ≥ 11:1); every cell also states its verdict in text.
 
+## D3: nnU-Net 3D versions of the gallery and the 3D surfaces (added 2026-12-01)
+
+Two patient-image figures in `presentation-figures/v2/trusted-images/` (PNG 2666 × 1500 + SVG + JSON) for slides 12 and
+13: the g1 and g4 recipes with nnU-Net 3D (`trusted-nnunet3d-v1-test-lcc`, the run A2.6 audited) beside DynUNet seed 0
+(`trusted-dynunet-v1-test-lcc`), both on compounding with the largest component kept. MedSAM2 is left out; the
+DynUNet/MedSAM2 `*_v2` versions stay as backup. From `scripts/d3_nnunet_images.py`, which imports the first-pass helpers
+unchanged (as `d1_images.py` does) and copies the two drawing functions, because their asserted claims were about DynUNet
+and MedSAM2. TRUSTED DUA: slides and the report only, citation in the footer, never a shared page.
+
+| Figure | Shows | Gates and asserted claims |
+|---|---|---|
+| `g1_gallery_nnunet` | DynUNet's best / median / worst test kidney by the first-pass rule (466L 0.92, 263R 0.77, 738R 0.73; asserted unchanged), the B-mode plane through each kidney's centre, expert filled aqua, nnU-Net 3D red and DynUNet blue contours; under each, 3D Dice, % missed, % extra. Title "nnU-Net 3D stays close to the expert where DynUNet misses or leaks" | The drawn masks reproduce both runs' recorded Dice (1e-9); every crop clears the burned-in scanner overlay. Asserted: nnU-Net has the higher Dice and less missed + extra on all 3 kidneys; on 263R DynUNet misses > 3× as much (34 % vs 10 %), on 738R it adds > 3× as much (49 % vs 7 %) |
+| `g4_surface_distance_nnunet` | The same kidneys in 3D, each predicted surface front and back, coloured by the metric's own prediction-to-expert distances (g4's bins, cameras and one shared scale); nnU-Net 3D on the top row, DynUNet below. Title "nnU-Net 3D keeps over three quarters of each surface within 3 mm" | New mesh cache `E:\MIE429-data\audit-v2\derived\surfaces_nnunet\` (first-pass `compute`: gate 1, the repo's metric functions reproduce the recorded Dice, MSSD, HD95 to 1e-9; gate 2, an independent crop recomputation of both directed distances agrees to 1e-9); surface shares agree with the mesh area within 3 points; the 3 mm cut is within 0.5 mm above the annotators' HD95 (2.87 mm). Asserted: nnU-Net within 3 mm on > 75 % of every surface (98 %, 82 %, 78 %) and more than DynUNet on each kidney (81 %, 45 %, 36 %) |
+
+- **The numbers.** nnU-Net 3D on 466L / 263R / 738R: Dice 0.951 / 0.921 / 0.902, HD95 2.2 / 4.8 / 5.7 mm; in 3D it misses
+  4 / 10 / 12 % of the kidney and adds 6 / 6 / 7 %. DynUNet: 0.923 / 0.774 / 0.731, HD95 8.4 / 19.0 / 21.8 mm, missed
+  7 / 34 / 14 %, extra 8 / 5 / 49 %. The farthest point of an nnU-Net surface is 4.9 / 8.5 / 9.0 mm from the expert's
+  (DynUNet: 20.2 / 32.0 / 33.9 mm). The surface shares (g4) and the volume shares (g1) are different measures (263R nnU-Net: 11 %
+  of the surface missed vs 10 % of the volume); each figure says which it gives.
+- **Colour.** nnU-Net 3D is red `#ec4647` (palette slot 8) in these two figures. Aqua is the expert in every image
+  figure (nnU-Net is aqua in `d2_models`, a chart with no expert mask), orange is MedSAM2 and yellow the frames route.
+  Slot 5 (magenta) fails the validator against aqua (deutan ΔE 4.4); red passes all pairs with blue and aqua (worst
+  deutan ΔE 10.2, normal vision 23.0). Red is also g4's "extra" arm, but g4 names its segmenters in text, never by colour.
+- **Picks.** Kept DynUNet's best / median / worst so both models are compared on the same kidneys; the panel titles say
+  "DynUNet's best" etc., because nnU-Net's own best is 466R (0.960) and its worst 721L (0.868).
+- **Layout checks.** Besides the first pass's checks, every text is asserted inside the canvas and clear of every
+  other text, and the saved PNG is checked for ink right of 98.5 % of the width (0.983 and 0.980): text renders up to
+  about 1 % wider than matplotlib's pre-draw extent, which let a first render reach 0.990.
+
 ## Rerun
 
 From `MIE429/`, Git Bash, `PY=.venv-sonovision/Scripts/python.exe`. Scratch copies of the repo:
@@ -1160,6 +1189,10 @@ A=(E:/MIE429-data/audit-v2/outputs E:/MIE429-data/audit/cache/trusted E:/MIE429-
 # D2 (6), (2), (5) (seconds; --only changes|protocol for one of the two summary figures)
 "$PY" -I -B audit-v2/scripts/d2_models.py E:/MIE429-data/audit-v2/outputs audit-v2/out/a26/a26_nnunet.json audit/out/b3/b3_ceilings.json presentation-figures/v2
 "$PY" -I -B audit-v2/scripts/d2_summary.py E:/MIE429-data/audit-v2/outputs audit/out audit-v2/out presentation-figures/v2
+# D3 nnU-Net 3D gallery and surfaces (g1 50 s, g4 40 s; --recompute rebuilds the mesh cache, 3.5 min;
+# --only numbers prints the shares without drawing). Log: audit-v2/out/d3/d3_log.txt
+"$PY" -I -B -u audit-v2/scripts/d3_nnunet_images.py E:/MIE429-data/audit E:/MIE429-data/audit-v2 audit/out \
+  presentation-figures/v2/trusted-images --only g1,g4
 ```
 
 With `core.autocrlf=true`, `git archive` writes text files with CRLF; the launcher's blob check compares
