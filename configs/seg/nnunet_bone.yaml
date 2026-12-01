@@ -1,0 +1,9 @@
+# Official nnU-Net v2 3D model for bone in compounded UltraBones100k sweeps (docs/nnunet.md): seg=nnunet with
+# the one foreground class named `bone` and the largest-component step off, as seg=dynunet_bone.
+defaults:
+  - nnunet
+
+model_dir: null   # e.g. ${nnunet.results}/Dataset502_UltraBonesBone3D/nnUNetTrainer_250epochs__nnUNetResEncUNetMPlans__3d_fullres
+keep_largest_component: false  # off: the merged UltraBones reference holds several separate bones
+class_names:
+  1: bone

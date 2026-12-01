@@ -103,6 +103,11 @@ def test_dataset_json_declares_ignore_and_zscore_channel(tmp_path):
     assert content["channel_names"] == {"0": "US"} and content["file_ending"] == ".nii.gz"
 
 
+def test_dataset_json_names_the_foreground_label(tmp_path):
+    content = write_dataset_json(tmp_path, num_training=1, organ_name="bone")
+    assert content["labels"] == {"background": 0, "bone": 1, "ignore": 2}
+
+
 def test_grouped_splits_keep_every_case_of_a_subject_together(tmp_path):
     cases = {"a_rec": "a", "a_ref": "a", "b_rec": "b", "b_ref": "b", "c_rec": "c"}
     splits = grouped_splits(cases, [(["a", "c"], ["b"]), (["b"], ["a", "c"])])

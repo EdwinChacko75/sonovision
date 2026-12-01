@@ -1,0 +1,18 @@
+# @package _global_
+# Official nnU-Net v2 (3D, ResEnc M) on the data of ultrabones_train: the same specimens, records, 1 mm
+# compounding and specimen-grouped split as the DynUNet bone model, so the two are comparable (docs/nnunet.md).
+#   sonovision-nnunet-export +experiment=ultrabones_nnunet nnunet.splits_file=outputs/ultrabones-dynunet-v1/splits.json
+#   sonovision-nnunet prepare --dataset 502 && sonovision-nnunet train --dataset 502
+#   sonovision-evaluate +experiment=ultrabones_nnunet split=test seg.model_dir=<model folder>
+# UltraBones100k has no source ultrasound volume, so the only image source is the sweep reconstruction.
+defaults:
+  - ultrabones_train
+  - override /seg: nnunet_bone
+  - _self_
+
+experiment_name: ultrabones_nnunet
+nnunet:
+  dataset_id: 502
+  dataset_name: UltraBonesBone3D
+  organ_name: bone
+  sources: [reconstruction]

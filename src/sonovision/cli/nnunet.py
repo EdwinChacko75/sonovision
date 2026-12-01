@@ -153,6 +153,7 @@ def finish_export(
         staging,
         num_training=len(manifest["cases"]),
         has_ignore=has_ignore,
+        organ_name=str(settings.get("organ_name", "kidney")),
         extra={
             "name": dataset_dir_name(int(settings.dataset_id), str(settings.dataset_name)),
             "description": f"SonoVision export ({settings.protocol}; sources {', '.join(sources)}); DUA-bound data",

@@ -6,6 +6,7 @@ root: ${paths.data_root}/nnunet           # nnUNet_raw = root/raw, nnUNet_prepro
 results: ${paths.output_root}/nnunet      # nnUNet_results
 dataset_id: 501                           # 501-510: 3D volume route; 511+: 2D frames route
 dataset_name: TrustedKidney3D
+organ_name: kidney                        # name of label 1 in dataset.json (bone for UltraBones100k)
 protocol: fixed     # fixed: train/val subjects of splits_file, test never exported | trusted_cv: the paper's 5 US folds
 splits_file: null   # fixed: a sonovision.split file, e.g. outputs/trusted-dynunet-v1/splits.json (42/9/8)
 sources: [reconstruction, reference]   # per kidney: sweep reconstruction of all frames, and the source volume
