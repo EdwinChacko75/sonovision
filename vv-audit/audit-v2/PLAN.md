@@ -104,9 +104,11 @@ need it depends on whether the report uses them; that's a team decision.
 
 ## Open questions (block the order, not the start)
 
-- The presentation date.
+- ~~The presentation date.~~ 3 Dec 2026 (answered 2026-12-01).
 - Edwin: the freehand runs in the bucket, or permission to rerun (we reran them; A2.4); whether more nnU-Net
   folds are planned (the test run landed 2026-11-30 and is checked, A2.6); the script and segmentations
   behind `nnunet3d_true_volume_test.json`; when the frames route's test runs come (its validation runs landed
   2026-11-30 at 20:51 and are checked; the model is chosen: nnU-Net 2D, `final`); ImplicitVol checkpoints for 263R.
-- Team: Responses in the first-pass doc; DUA signatures for every bucket user; Ultra-NeRF on slides.
+- Team: responses to the audit, through the PR from `docs/vv-audit` since 2026-11-30 (not the first-pass doc's
+  dropdowns); DUA signatures for every bucket user; Ultra-NeRF on slides. The last two are also rows of
+  `vv-audit/README.md`'s "What's left".

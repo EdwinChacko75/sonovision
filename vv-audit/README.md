@@ -119,6 +119,8 @@ The IDs match the work packages in `audit-v2/PLAN.md`.
 | Figures (D2) | Before and after the audit fixes; method × protocol summary; nnU-Net and the frames route against DynUNet per kidney | Done 1 Dec (figures not in the repo, per the DUA) | – |
 | Storyboard (D3) | Every figure in PechaKucha order; nnU-Net 3D versions of the gallery and the 3D surface figure | Done 1 Dec (`audit-v2/FINDINGS.md`, "D3"; `scripts/d3_nnunet_images.py`; the storyboard and figures stay outside the repo) | The team's speaker split |
 | UltraBones twin and bone segmenter | Merged in #16 and #19; never audited | Not planned | A team decision on whether the report uses them |
+| Ultra-NeRF on slides | Whether the slides and the report quote Ultra-NeRF's numbers at all. Its exported volume is the striped display surrogate (47–52 % empty), so its post-segmentation and 3D scores measure the export, not the method | Open (our storyboard leaves them off) | A team decision |
+| TRUSTED data use agreement | The full archive sits in the team bucket. The DUA forbids sharing the access link (Art. 1) and redistribution (Art. 2), so everyone with bucket access needs a signed agreement sent to IRCAD | Open | Each bucket user confirming they signed |
 
 Not blocking the audit, but asked for in `HANDOVER.md`: `outputs/trusted-dynunet-v1-val` in the bucket. The
 frame-route comparison's volume-route row and DynUNet's tuned threshold (0.45) rest on it.
