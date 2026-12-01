@@ -98,6 +98,61 @@ sonovision-evaluate +experiment=ultrabones_nnunet split=test \
     seg.model_dir=outputs/nnunet/Dataset502_UltraBonesBone3D/nnUNetTrainer_250epochs__nnUNetResEncUNetMPlans__3d_fullres
 ```
 
+### Result (one run, 2026-12-01)
+
+Status: measured once. One training run (fold 0, one seed), trained on an AWS L4 in 9.1 hours with
+the stock recipe above (`nnUNetPlannerResEncM`, `3d_fullres`, `nnUNetTrainer_250epochs`; plan: patch
+256×128×64, batch 2, 1 mm spacing). The comparison row is the existing DynUNet bone model
+(`outputs/ultrabones-dynunet-v1`, `seg=dynunet_bone`), evaluated through the same pipeline on the same
+cached reconstructions. The largest-component step is off for both.
+
+Test: the 9 records of specimen 02 (4 fibula, 5 tibia), scored once.
+
+| Row | Records | Dice (mean ± sd) | MSSD mm | HD95 mm | FP ml | FN ml |
+|---|---|---|---|---|---|---|
+| nnU-Net, threshold 0.5 | 9 | 0.795 ± 0.076 | 2.94 | 13.5 | 86 | 138 |
+| nnU-Net, threshold 0.5, fibula | 4 | 0.728 ± 0.067 | 3.34 | 13.3 | 84 | 192 |
+| nnU-Net, threshold 0.5, tibia | 5 | 0.849 ± 0.007 | 2.63 | 13.7 | 88 | 94 |
+| nnU-Net, tuned threshold 0.20 (grid edge) | 9 | 0.798 ± 0.068 | 2.97 | 12.9 | 110 | 119 |
+| DynUNet, threshold 0.5 | 9 | 0.527 ± 0.111 | 6.87 | 35.2 | 70 | 349 |
+| DynUNet, threshold 0.5, fibula | 4 | 0.410 ± 0.020 | 7.57 | 37.6 | 74 | 404 |
+| DynUNet, threshold 0.5, tibia | 5 | 0.620 ± 0.010 | 6.31 | 33.3 | 67 | 304 |
+| DynUNet, tuned threshold 0.25 | 9 | 0.564 ± 0.105 | 6.36 | 30.5 | 115 | 307 |
+
+Validation: the 11 records of specimens 09 and 12, threshold 0.5.
+
+| Row | Records | Dice (mean ± sd) | MSSD mm | HD95 mm | FP ml | FN ml |
+|---|---|---|---|---|---|---|
+| nnU-Net | 11 | 0.814 ± 0.071 | 2.62 | 11.8 | 56 | 111 |
+| DynUNet | 11 | 0.594 ± 0.099 | 6.38 | 30.1 | 120 | 226 |
+
+- The nnU-Net scored higher than the DynUNet on all 9 test records, by 0.215 to 0.370 Dice at 0.5.
+- Model inference on an RTX 2070 (8 GB): 18.3 s per test record for the nnU-Net, 6.8 s for the DynUNet.
+- Thresholds were tuned on the validation records only, on the grid 0.20 to 0.80 in steps of 0.05, with
+  `scripts/tune_foreground_threshold.py --lcc off`. The nnU-Net's 0.20 is the lower edge of that grid,
+  and its validation Dice falls steadily from 0.20 to 0.80; the grid was not widened. The tuned
+  threshold changes the nnU-Net's test Dice by 0.003.
+
+Limits of this result:
+
+- **One test specimen.** The 9 test records are sweeps of one specimen. They are not independent, so
+  the ± values are the spread across records, not confidence intervals, and there is no claim about
+  new specimens.
+- **Within UltraBones100k only.** Both models were trained and tested on UltraBones100k records. This
+  is not kidney-to-bone transfer.
+- **Two trained models, not two architectures.** The nnU-Net recipe differs from the DynUNet's in
+  network size, patch size (256×128×64 against 64×64×64), schedule (250 epochs against 60),
+  augmentation, test-time mirroring and training hardware.
+- **One training run each.** No cross-validation and no repeat run.
+- **Validation is a tuning set.** The thresholds were tuned on it, and nnU-Net tracked it during
+  training (the final checkpoint is used, not the best one).
+
+Runs: `outputs/ultrabones-nnunet3d-v1-val`, `outputs/ultrabones-nnunet3d-v1-test`,
+`outputs/ultrabones-dynunet-v1-val-prob` and `outputs/ultrabones-dynunet-v1-test-prob`, each also under
+`outputs/` in the private bucket, with the model at `outputs/nnunet/Dataset502_UltraBonesBone3D`
+(`checkpoint_final.pth` sha256 `33ff800d…41d6ec`). Each validation run holds a `threshold_record.json`
+with the model's checkpoint hash and the hash of every probability volume the threshold was tuned on.
+
 ## Commands
 
 ```bash
