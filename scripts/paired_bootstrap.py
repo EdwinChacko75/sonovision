@@ -5,6 +5,11 @@ can be one the run recorded or one a rescoring script added (``tuned/whole_organ
 result is printed as a table row and, with ``--out``, kept in a JSON file that collects every
 comparison of a study under its ``first vs second: metric`` name.
 
+``--groups SPLITS_JSON`` resamples patients instead of kidneys: the file's ``groups`` map (a split file
+written by the training commands has one) names each subject's patient, and both kidneys of a drawn
+patient stay together. Such a comparison is kept under ``first vs second: metric (clustered)``, beside
+the ungrouped one.
+
     python scripts/paired_bootstrap.py outputs/frames-compounding-nnunet2d outputs/trusted-nnunet3d-test \\
         --metric whole_organ_dice --out outputs/frame-route-comparison/paired.json
 """
@@ -43,13 +48,23 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--labels", nargs=2, metavar=("FIRST", "SECOND"), help="names for the two runs")
     parser.add_argument("--resamples", type=int, default=10_000)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--groups", type=Path, help="splits.json whose 'groups' map clusters the subjects (resample patients)"
+    )
     parser.add_argument("--out", type=Path, help="JSON file collecting the comparisons")
     args = parser.parse_args(argv)
     subjects = None if args.subjects is None else [s for s in args.subjects.split(",") if s]
     first_label, second_label = args.labels or (args.first.name, args.second.name)
     collected = json.loads(args.out.read_text()) if args.out is not None and args.out.is_file() else {}
+    groups = None
+    if args.groups is not None:
+        groups = json.loads(args.groups.read_text()).get("groups")
+        if not isinstance(groups, dict) or not groups:
+            raise SystemExit(f"{args.groups}: no 'groups' map of subject to cluster")
+    suffix = "" if groups is None else " (clustered)"
     print(
-        "| Comparison | Metric | n | First | Second | Difference [95% CI] | Excludes 0 |\n|---|---|---|---|---|---|---|"
+        "| Comparison | Metric | n | Clusters | First | Second | Difference [95% CI] | Excludes 0 |\n"
+        "|---|---|---|---|---|---|---|---|"
     )
     for metric in args.metric or ["whole_organ_dice"]:
         try:
@@ -58,14 +73,18 @@ def main(argv: list[str] | None = None) -> None:
                 scores(args.second, metric, subjects),
                 resamples=args.resamples,
                 seed=args.seed,
+                groups=groups,
             )
         except ValueError as error:
             raise SystemExit(f"{first_label} vs {second_label}, {metric}: {error}") from error
         result = {"first": str(args.first), "second": str(args.second), "metric": metric, **result}
-        collected[f"{first_label} vs {second_label}: {metric}"] = result
+        if groups is not None:
+            result["groups_file"] = str(args.groups)
+        collected[f"{first_label} vs {second_label}: {metric}{suffix}"] = result
         verdict = "yes" if result["excludes_zero"] else "no"
         print(
-            f"| {first_label} vs {second_label} | {metric} | {result['n']} | {result['mean_first']:.3f} | "
+            f"| {first_label} vs {second_label}{suffix} | {metric} | {result['n']} | "
+            f"{result.get('clusters', 'n/a')} | {result['mean_first']:.3f} | "
             f"{result['mean_second']:.3f} | {format_difference(result)} | {verdict} |"
         )
     if args.out is not None:

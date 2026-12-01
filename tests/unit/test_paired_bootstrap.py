@@ -68,8 +68,54 @@ def test_script_compares_runs_and_collects_results(tmp_path, capsys):
     assert record["excludes_zero"] and record["n"] == 8 and "2D vs 3D" in capsys.readouterr().out
     script.main([str(tmp_path / "b"), str(tmp_path / "a"), "--out", str(out)])  # a second comparison is added
     assert len(json.loads(out.read_text())) == 2
+    # Patients instead of kidneys: kept beside the ungrouped comparison, never in its place.
+    splits = tmp_path / "splits.json"
+    splits.write_text(json.dumps({"groups": {f"k{i}": f"p{i // 2}" for i in range(8)}}))
+    script.main(
+        [str(tmp_path / "a"), str(tmp_path / "b"), "--out", str(out), "--labels", "2D", "3D", "--groups", str(splits)]
+    )
+    collected = json.loads(out.read_text())
+    grouped = collected["2D vs 3D: whole_organ_dice (clustered)"]
+    assert len(collected) == 3 and collected["2D vs 3D: whole_organ_dice"] == record
+    assert grouped["clusters"] == 4 and grouped["resampling"] == "clusters" and grouped["groups_file"] == str(splits)
+    assert grouped["mean_difference"] == pytest.approx(record["mean_difference"])
+    splits.write_text(json.dumps({"groups": {"k0": "p0"}}))
+    with pytest.raises(SystemExit, match="no group for subjects"):
+        script.main([str(tmp_path / "a"), str(tmp_path / "b"), "--groups", str(splits)])
+    splits.write_text(json.dumps({"splits": {}}))
+    with pytest.raises(SystemExit, match="no 'groups' map"):
+        script.main([str(tmp_path / "a"), str(tmp_path / "b"), "--groups", str(splits)])
     (tmp_path / "b" / "k0" / "metrics.json").unlink()
     with pytest.raises(SystemExit, match="different subjects"):
         script.main([str(tmp_path / "a"), str(tmp_path / "b")])
     with pytest.raises(SystemExit, match="no whole_organ_dice"):
         script.main([str(tmp_path / "a"), str(tmp_path / "b"), "--subjects", "k0,k1"])
+
+
+def test_clustered_resampling_keeps_a_patients_kidneys_together():
+    base, better = _scores(0.05)
+    plain = paired_bootstrap(better, base)
+    assert plain["resampling"] == "subjects" and "clusters" not in plain  # the default is unchanged
+    # One kidney per patient is the ungrouped bootstrap: the same draws, the same interval.
+    alone = paired_bootstrap(better, base, groups={k: f"p{k}" for k in base})
+    assert alone["clusters"] == 8 and alone["resampling"] == "clusters"
+    assert (alone["ci_low"], alone["ci_high"]) == pytest.approx((plain["ci_low"], plain["ci_high"]), abs=1e-12)
+    # Differences that agree within a patient and disagree between patients: 8 kidneys overstate the
+    # evidence, 4 patients give the wider interval. The point estimate does not change.
+    a = {f"k{i}": 0.8 + (0.06 if i < 4 else -0.02) for i in range(8)}
+    b = dict.fromkeys(a, 0.8)
+    pairs = {f"k{i}": f"p{i // 2}" for i in range(8)}
+    kidneys, patients = paired_bootstrap(a, b), paired_bootstrap(a, b, groups=pairs)
+    assert patients["mean_difference"] == pytest.approx(kidneys["mean_difference"]) and patients["n"] == 8
+    assert patients["ci_high"] - patients["ci_low"] > kidneys["ci_high"] - kidneys["ci_low"]
+    assert patients["cluster_mean_differences"] == pytest.approx({"p0": 0.06, "p1": 0.06, "p2": -0.02, "p3": -0.02})
+    assert paired_bootstrap(a, b, groups=pairs, seed=5) == paired_bootstrap(a, b, groups=pairs, seed=5)
+    # Unequal clusters: the mean is over the kidneys drawn, so every resample lies within the data's range.
+    uneven = {"k0": "p0", "k1": "p0", "k2": "p0", **{f"k{i}": f"p{i}" for i in range(3, 8)}}
+    result = paired_bootstrap(a, b, groups=uneven)
+    assert result["clusters"] == 6 and -0.02 - 1e-9 <= result["ci_low"] <= result["ci_high"] <= 0.06 + 1e-9
+    # A single cluster cannot be resampled, and every subject needs a group.
+    with pytest.raises(ValueError, match="at least two clusters"):
+        paired_bootstrap(a, b, groups=dict.fromkeys(a, "p0"))
+    with pytest.raises(ValueError, match="no group for subjects"):
+        paired_bootstrap(a, b, groups={k: v for k, v in pairs.items() if k != "k3"})

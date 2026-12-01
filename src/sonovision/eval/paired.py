@@ -4,6 +4,10 @@ With a handful of test subjects the mean of a metric says little on its own. Two
 same subjects are compared by the per-subject difference; :func:`paired_bootstrap` resamples the
 subjects with replacement and reports the percentile interval of the mean difference. A claim that
 one run is better holds only when that interval excludes zero.
+
+Subjects are not always independent: the two kidneys of one patient share anatomy and acquisition.
+With ``groups`` the bootstrap resamples whole clusters (patients) and keeps their subjects together,
+so the interval reflects the number of independent patients, not the number of kidneys.
 """
 
 from __future__ import annotations
@@ -21,8 +25,15 @@ def paired_bootstrap(
     resamples: int = 10_000,
     seed: int = 0,
     level: float = 0.95,
+    groups: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Mean per-subject difference ``a - b`` and its percentile bootstrap interval over subjects.
+
+    ``groups`` (default ``None``: every subject is resampled on its own) maps each subject to its
+    cluster, e.g. a kidney to its patient. Clusters are then resampled with replacement, as many as
+    there are, and every subject of a drawn cluster enters the resample; the statistic stays the mean
+    difference over the subjects drawn. Every subject needs a group, and at least two clusters are
+    needed: one cluster has no between-cluster variation to resample.
 
     ``a`` and ``b`` map each subject to its score. They must hold exactly the same subjects, each with a
     defined, finite score: a missing or undefined score is an error, never dropped silently, because
@@ -47,8 +58,27 @@ def paired_bootstrap(
         raise ValueError("scores must be finite")
     differences = first - second
     rng = np.random.default_rng(seed)
-    picks = rng.integers(0, len(subjects), size=(resamples, len(subjects)))
-    means = differences[picks].mean(axis=1)
+    clustered: dict[str, Any] = {}
+    if groups is None:
+        picks = rng.integers(0, len(subjects), size=(resamples, len(subjects)))
+        means = differences[picks].mean(axis=1)
+    else:
+        ungrouped = [s for s in subjects if groups.get(s) is None]
+        if ungrouped:
+            raise ValueError(f"no group for subjects {ungrouped}")
+        names = sorted({str(groups[s]) for s in subjects})
+        if len(names) < 2:
+            raise ValueError(f"a clustered bootstrap needs at least two clusters; every subject is in {names[0]!r}")
+        index = np.array([names.index(str(groups[s])) for s in subjects])
+        sums = np.bincount(index, weights=differences, minlength=len(names))
+        counts = np.bincount(index, minlength=len(names))
+        picks = rng.integers(0, len(names), size=(resamples, len(names)))
+        means = sums[picks].sum(axis=1) / counts[picks].sum(axis=1)
+        clustered = {
+            "clusters": len(names),
+            "groups": {s: str(groups[s]) for s in subjects},
+            "cluster_mean_differences": {name: float(sums[i] / counts[i]) for i, name in enumerate(names)},
+        }
     low, high = np.quantile(means, [(1.0 - level) / 2.0, 1.0 - (1.0 - level) / 2.0])
     return {
         "n": len(subjects),
@@ -64,6 +94,8 @@ def paired_bootstrap(
         "differences": {s: float(d) for s, d in zip(subjects, differences, strict=True)},
         "resamples": resamples,
         "seed": seed,
+        "resampling": "subjects" if groups is None else "clusters",
+        **clustered,
     }
 
 

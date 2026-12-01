@@ -281,6 +281,9 @@ reference [6] (Heyer et al.) motivates it.
     runs with a seeded bootstrap 95% interval over subjects (10,000 resamples). The runs must score
     the same subjects. With 8 test kidneys the mean alone says little: a claim that one run is better
     needs an interval that excludes zero.
+    `--groups <splits.json>` resamples patients instead of kidneys, keeping both kidneys of a patient
+    together (the split file's `groups` map); the 8 TRUSTED test kidneys come from 6 patients. At least
+    two patients are needed. The result is kept beside the ungrouped one.
   - `scripts/frame_route_ceiling.py <run> --out <dir>` computes the evaluation-only ceiling, expert
     frame masks fused on the run's grid, and writes `<dir>/ceiling.json` (not `rescored.json`; it is
     never a method row).
