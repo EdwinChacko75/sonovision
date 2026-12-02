@@ -414,8 +414,16 @@ the same way):
   compounding-trained model transfers to that reconstruction. This favours compounding by an unknown
   amount. Within that limit, the nnU-Net scores 0.917 to 0.921 on compounding, ImplicitVol and both
   UltraGauss volumes; on UltraGauss-300k it differs from compounding by +0.002 on average (-0.004 to
-  +0.007 per kidney). A segmenter trained on source volumes only, to be scored on every
-  reconstruction, is pending ("Not yet in this table").
+  +0.007 per kidney).
+- **A segmenter that saw no reconstruction gives the same picture.** A 3D nnU-Net trained on the
+  source volumes only (Dataset509; same recipe, one seed, also a development result) scores 0.899 on
+  compounding, 0.895 on ImplicitVol, 0.899 on UltraGauss-100k, 0.900 on UltraGauss-300k and 0.825 on
+  Ultra-NeRF. ImplicitVol and both UltraGauss volumes are within 0.005 of compounding, with
+  patient-clustered intervals that include zero; Ultra-NeRF is lower on 8 of 8 kidneys (-0.074
+  [-0.115, -0.030], p = 0.031). So under neither segmenter does a neural volume score above
+  compounding. The source-only model is about 2 points below the model of the table on every
+  reconstruction (5 on Ultra-NeRF) and 0.908 against 0.913 on the source volumes. Table, intervals
+  and limits: [nnunet.md](nnunet.md#source-only-segmenter-dataset509-2026-12-02).
 - The figure to expect on unseen TRUSTED kidneys is about 0.90: the mean over all 17 held-out
   kidneys (validation and test, 12 patients) is 0.904, with a 95 % patient-clustered bootstrap
   interval of 0.865 to 0.931 (weighted by patient: 0.907, t-interval 0.875 to 0.939). The test set
@@ -576,7 +584,9 @@ python scripts/recon_figures.py lattice --subject 263L --out outputs/figures/263
   post-processing for every segmenter no neural volume improves DynUNet or MedSAM2 Dice by more
   than 0.003 (UltraGauss-300k ties it). Compounding is 20 to 60 times cheaper. The 3D nnU-Net (development
   rows, †) scores within 0.005 Dice across compounding, ImplicitVol and both UltraGauss volumes;
-  the DynUNet and nnU-Net rows carry the training-domain caveat of the nnU-Net section.
+  the DynUNet and nnU-Net rows carry the training-domain caveat of the nnU-Net section. A
+  source-only nnU-Net, which saw no reconstruction in training, gives the same picture (one seed,
+  development result).
 - On withheld planes the picture depends on the sampling. Densely sampled in-sweep planes:
   UltraGauss leads compounding by about 1 dB at one hour and interpolates off the lattice;
   ImplicitVol ties compounding and memorises the lattice under the paper-style protocol.
@@ -728,8 +738,8 @@ kidneys as independent and is not quoted in any doc.
   the 42 training and 9 validation kidneys first.
 - **Pending on 2026-12-02, no result yet** ([nnunet.md](nnunet.md#pending-as-of-2026-12-02-no-result-yet)):
   the source-data ablation (Dataset503: reconstructions only against reconstructions plus source
-  volumes), and a 3D nnU-Net trained on source volumes only (Dataset509), to be scored on every
-  reconstruction above.
+  volumes). Its compounding rows are scored but not quoted until an independent check of the
+  scoring is done.
 - Five-fold cross-validation on TRUSTED: deferred.
 - The inter-annotator ceiling (Annotator1 vs Annotator2 vs STAPLE) for the segmentation table,
   run through the package (the audit measured Annotator 1 against Annotator 2 at Dice 0.947,

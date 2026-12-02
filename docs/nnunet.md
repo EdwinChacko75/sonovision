@@ -431,32 +431,103 @@ Provenance of this result:
   `git_diff.patch`. Each neural-volume row was scored one kidney per invocation into one folder, so
   its record is that of the last kidney only. The UltraGauss-300k run records 9d00399, clean.
 
+### Source-only segmenter (Dataset509, 2026-12-02)
+
+Status: measured once (one model, one seed). It is a development result like the table above: the
+test kidneys had been looked at before it was trained, and limits 1 to 6 apply to it as well.
+
+Why it was run: both segmenters of the table above saw compounded volumes in training and no neural
+volume, so their rows measure how a compounding-trained model transfers to each reconstruction and
+favour compounding by an unknown amount. This model saw no reconstruction of any method.
+
+What was run:
+
+- **Model.** Dataset509_TrustedKidneySourceOnly, derived unchanged from Dataset501 (same case pool,
+  fingerprint and plan). Arm `src_only` trains on the source volumes of the 42 training kidneys only
+  and uses the source volumes of the 9 validation kidneys as nnU-Net's validation set. Same plan and
+  trainer as the model above (`nnUNetPlannerResEncM`, `3d_fullres`, `nnUNetTrainer_250epochs`,
+  patch 128×112×160, batch 2). Seed 1729 fixes the initial weights, which are the same as those of
+  the ablation arms below. Trained on a local RTX 3080; the Dataset501 model was trained unseeded on
+  an L4. Training ended on 2026-12-02 at 10:55 UTC.
+- **Scoring.** Fixed before training
+  (`outputs/validation-20261130/coordinator/source-only-record.md`): final checkpoint, threshold 0.5
+  (argmax), largest component, test-time mirroring on, no threshold tuning. Validation (9 kidneys,
+  compounding) first, then the 8 test kidneys once on compounding, on the saved ImplicitVol,
+  UltraGauss-100k, UltraGauss-300k and Ultra-NeRF volumes (nothing refitted), and on the source
+  volumes.
+- **Comparison.** Each row against the Dataset501 row of the table above, and each reconstruction
+  against compounding under the same model. Paired bootstrap that resamples the 6 patients (10,000
+  resamples, seed 0) on the per-kidney differences, and the exact sign-flip test on the 6 patient
+  means (smallest attainable p = 0.031). Which of the two decides a claim is under review
+  ([evaluation.md](evaluation.md)); both are given.
+
+Whole-organ Dice on the 8 test kidneys, mean ± SD over kidneys:
+
+| Volume | Source-only | Dataset501 (table above) | Source-only minus Dataset501 [95 % interval], p | Minus compounding, source-only model [95 % interval], p | Source-only MSSD / HD95 mm |
+|---|---|---|---|---|---|
+| compounding | 0.899 ± 0.055 | 0.920 ± 0.030 | -0.021 [-0.046, -0.005], p = 0.062 | (reference) | 1.8 / 5.5 |
+| ImplicitVol | 0.895 ± 0.065 | 0.917 ± 0.032 | -0.022 [-0.055, -0.003], p = 0.094 | -0.004 [-0.014, +0.003], p = 0.50 | 1.9 / 5.8 |
+| UltraGauss-100k, 1 h | 0.899 ± 0.056 | 0.918 ± 0.030 | -0.020 [-0.046, -0.004], p = 0.062 | 0.000 [-0.002, +0.003], p = 1.0 | 1.8 / 5.4 |
+| UltraGauss-300k, 1 h | 0.900 ± 0.055 | 0.921 ± 0.029 | -0.021 [-0.047, -0.006], p = 0.062 | +0.001 [-0.005, +0.006], p = 1.0 | 1.8 / 5.6 |
+| Ultra-NeRF | 0.825 ± 0.074 | 0.879 ± 0.066 | -0.055 [-0.069, -0.040], p = 0.031 | -0.074 [-0.115, -0.030], p = 0.031 | 3.2 / 11.9 |
+| source volumes | 0.908 ± 0.043 | 0.913 ± 0.041 | -0.005 [-0.021, +0.005], p = 0.72 | +0.009 [-0.002, +0.027], p = 0.28 | not measured |
+
+- The source-volume row uses part (a) of the audit's `truevol.py` line for line, with only the model
+  folder changed: the whole source volume at 1 mm, threshold 0.5, largest component, Dice on the raw
+  lattice. It computes Dice only. Its Dataset501 value, 0.913, is the audit's (limit 6). The
+  comparison against Dataset501 was planned before training; the one against compounding was added
+  afterwards.
+- Validation (9 kidneys, compounding): 0.865 ± 0.078 against 0.889 ± 0.073 for Dataset501, -0.025
+  [-0.036, -0.015], p = 0.031, lower on 8 of 9 kidneys.
+- MSSD and HD95 are higher (worse) for the source-only model than for Dataset501 in every
+  reconstruction row and in validation.
+- In the four reconstruction rows the source-only model is lower than Dataset501 on 6 or 7 of 8
+  kidneys (Ultra-NeRF: 8 of 8).
+
+What the result supports:
+
+- **Without compounded volumes in training, no neural volume scores above compounding either.**
+  ImplicitVol and both UltraGauss volumes are within 0.005 Dice of compounding, and every interval
+  of those differences includes zero. Ultra-NeRF is lower than compounding on 8 of 8 kidneys.
+  This is the same picture as the table above, so the training-domain caveat does not explain the
+  near-tie there. It does not rank compounding, ImplicitVol and UltraGauss against each other.
+- The Dataset501 model scores about 2 points higher on every reconstruction, and about 5 on
+  Ultra-NeRF; on the source volumes the two are within 0.005. This fits adding reconstructions to
+  training, but the two models also differ in seed and GPU. The ablation below holds those fixed.
+  Whether the 2-point differences count as shown depends on the claim rule: their intervals exclude
+  zero, while their patient-level p is 0.062 to 0.094.
+
+Records: runs `outputs/study509-src_only-val`, `outputs/study509-src_only-test-lcc`,
+`outputs/study509-src_only-postseg-<method>-lcc` and `outputs/study509-src_only-truevol/truevol.json`;
+model `outputs/nnunet/Dataset509_TrustedKidneySourceOnly`; paired statistics
+`outputs/validation-20261130/coordinator/source-only/*.json`; scoring script
+`outputs/validation-20261130/coordinator/score_source_only.sh`. These are not yet in the bucket.
+
+Provenance: code 2da3708 on the branch `feat/nnunet-source-ablation`, not on main (it adds
+`sonovision-nnunet derive`, `--arm` and `--seed`); every run folder records 2da3708, clean.
+`checkpoint_final.pth` sha256 `4b28b093…39ff8d`.
+
 ### Pending as of 2026-12-02 (no result yet)
 
-Two trainings were running when this was written, and one study is deferred. Nothing in this
-section is a result.
+One study has finished but is not yet checked, and one is deferred. Nothing in this section is a
+result.
 
 - **Source-data ablation (Dataset503_TrustedKidneySourceAblation).** It tests limit 4's
   training-data difference. Two new trainings start from the same seed (1729) and identical initial
   weights, with the plan of the model above: arm `rec_only` trains on the 42 reconstructions, arm
   `mixed` on those plus the 42 source volumes (84 cases). Both use the same 9 reconstruction cases
   as nnU-Net's validation set. Neither arm is the model of the table, which was trained unseeded.
-  They train on the AWS L4; `rec_only` finished on 2026-12-02 and `mixed` was still training. The
+  Both trained on the AWS L4 and finished on 2026-12-02, and their compounding rows were scored the
+  same day. Those scores are not quoted until an independent check of the scoring is done; the
+  neural-volume rows and the tuned secondary have not been run. The
   scoring was fixed before any arm was scored (the rows in the study plan before training, the
   threshold grid on 2026-12-02): final checkpoint, threshold 0.5 with the largest component,
   mirroring on, validation before test, the 8 test kidneys once on compounding and on the saved
   ImplicitVol, UltraGauss-100k and Ultra-NeRF volumes, with a validation-tuned threshold (grid 0.20
   to 0.80) as a secondary. It is one paired initialisation and will not show seed robustness. The
   code is on the branch `feat/nnunet-source-ablation`, not on main (it adds `sonovision-nnunet
-  derive`, `--arm` and `--seed`). Runs will be `outputs/study503-<arm>-*`, the models
+  derive`, `--arm` and `--seed`). Runs are `outputs/study503-<arm>-*`, the models
   `outputs/nnunet/Dataset503_TrustedKidneySourceAblation`.
-- **Source-only segmenter (Dataset509_TrustedKidneySourceOnly).** Both segmenters of the table saw
-  compounded volumes in training, so its rows measure how a compounding-trained model transfers to
-  each reconstruction and favour compounding by an unknown amount. This model trains on the 42
-  source volumes only (arm `src_only`, same recipe, seed 1729, the same initial weights as the
-  ablation arms, on a local RTX 3080 instead of the L4). It will be scored on every reconstruction
-  and on the source volumes, with the scoring fixed before training
-  (`outputs/validation-20261130/coordinator/source-only-record.md`).
 - **Five-fold cross-validation.** Deferred (limit 6).
 
 ## AWS

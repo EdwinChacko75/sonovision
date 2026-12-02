@@ -82,7 +82,10 @@ On all 59 kidneys (no trained model): threshold 0.256 ± 0.058, MedSAM2 0.666 ±
 | Ultra-NeRF | 0.879 ± 0.066 | 0.473 ± 0.159 | +0.407 [0.312, 0.505] |
 
 **These rows do not rank the reconstruction methods.** Both segmenters were trained on compounded
-volumes, so each row measures how a compounding-trained model transfers. The table and its notes are
+volumes, so each row measures how a compounding-trained model transfers. A 3D nnU-Net trained on
+source volumes only (one seed, development result) gives the same picture: ImplicitVol and both
+UltraGauss volumes within 0.005 Dice of compounding, Ultra-NeRF lower on 8 of 8 kidneys
+([nnunet.md](nnunet.md#source-only-segmenter-dataset509-2026-12-02)). The table and its notes are
 in [results_trusted.md](results_trusted.md#3d-nnu-net-on-these-volumes-8-kidneys-2026-11-30-and-2026-12-02); MedSAM2 on the same volumes is in
 [the table above it](results_trusted.md#segmentation-on-the-reconstructed-volumes-8-kidneys-2026-11-27).
 
@@ -230,7 +233,6 @@ Do not quote anything about these. Details: [implementation_plan.md](implementat
 [the pending section of nnunet.md](nnunet.md#pending-as-of-2026-12-02-no-result-yet).
 
 - Source-data ablation (Dataset503): does training on source volumes as well as reconstructions help?
-- Source-only segmenter (Dataset509): a segmenter that saw no reconstruction, scored on every
-  reconstruction, to compare the methods fairly.
+  Scored, not yet checked.
 - Five-fold cross-validation on TRUSTED: deferred.
 - The rule for claiming a difference between two runs: under review.

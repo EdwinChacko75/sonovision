@@ -5,16 +5,22 @@ Updated December 2, 2026. This page lists what is still open; smaller open items
 and [nnunet.md](nnunet.md) (results), and [report_outline.md](report_outline.md) (what each result
 supports). [HANDOFF.md](../HANDOFF.md) is historical and stops at 2026-11-17.
 
-## Running on 2026-12-02 (no result yet)
+## Pending on 2026-12-02 (no result yet)
 
 | Item | What it will answer | Where the result will land |
 |---|---|---|
 | Source-data ablation (Dataset503) | Whether training the 3D nnU-Net on source volumes as well as reconstructions changes its score, with everything else equal (two arms, one seed) | [nnunet.md](nnunet.md), runs `outputs/study503-<arm>-*` |
-| Source-only segmenter (Dataset509) | How each reconstruction method scores under a segmenter that saw no reconstruction in training | [nnunet.md](nnunet.md) and the 3D nnU-Net section of [results_trusted.md](results_trusted.md) |
 
-Both have their scoring fixed before any score is read; the description is in the
-[pending section of nnunet.md](nnunet.md#pending-as-of-2026-12-02-no-result-yet). The ablation's code is on the branch `feat/nnunet-source-ablation` and needs
-its own pull request once the result exists.
+Both arms are trained and their compounding rows scored; the scores wait for an independent check of
+the scoring, and the neural-volume rows and the tuned secondary have not been run. The scoring was
+fixed before any score was read; the description is in the
+[pending section of nnunet.md](nnunet.md#pending-as-of-2026-12-02-no-result-yet). The ablation's code, which the source-only
+segmenter also used, is on the branch `feat/nnunet-source-ablation` and needs its own pull request
+once the result exists.
+
+The source-only segmenter (Dataset509) has its result in
+[nnunet.md](nnunet.md#source-only-segmenter-dataset509-2026-12-02). Its runs and model are not yet in
+the bucket.
 
 ## Decisions waiting
 
