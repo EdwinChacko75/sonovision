@@ -26,7 +26,7 @@ development; and each nnU-Net is one training run.
 | Does segmenting frames in 2D and fusing work better? | TRUSTED, 8 test kidneys | No: 0.781 against 0.920 for the 3D nnU-Net; the route was stopped | [results_trusted.md](results_trusted.md#frames-route-2d-segment-then-compound-locked-test-8-kidneys-2026-12-01) |
 | Does it work on real freehand sweeps? | UltraBones100k, 9 records of one specimen | Bone: nnU-Net 0.795 against DynUNet 0.527; no kidney number exists on freehand data | [nnunet.md](nnunet.md#result-one-run-2026-12-01) |
 | How far are resliced sweeps from real ones? | TRUSTED and UltraBones100k | Real frames score about 7 dB lower than resliced frames of the same tissue | [realism.md](realism.md#same-anatomy-ultrabones-against-its-own-resliced-twin) |
-| Did an audit confirm the nnU-Net result? | TRUSTED | Numbers reproduced, no bug found, six limits stated | [nnunet.md](nnunet.md#trusted-kidney-result-fixed-split-2026-11-30), audit report (section 5) |
+| Did an audit confirm the nnU-Net result? | TRUSTED | Numbers reproduced and no bug found; one part of the leakage check could not be verified; six limits stated; the report carries a dated erratum | [nnunet.md](nnunet.md#trusted-kidney-result-fixed-split-2026-11-30), audit report (section 5) |
 
 ## 2. Headline metrics
 
@@ -35,7 +35,10 @@ kidneys or records (their spread, not an uncertainty of the mean). Intervals in 
 95 % intervals of a paired bootstrap that resamples patients; p is the exact sign-flip test over the
 6 patients, whose smallest possible value is 0.031.
 
-### 2.1 Segmentation on TRUSTED (8 test kidneys, compounded volume, threshold 0.5)
+### 2.1 Segmentation on TRUSTED (8 test kidneys, compounded volume)
+
+The three trained models are scored at threshold 0.5 with the largest component kept. The threshold
+baseline uses an Otsu threshold with the largest component; MedSAM2 is prompted with a box.
 
 | Segmenter | Dice | MSSD | HD95 | Notes | Table |
 |---|---|---|---|---|---|
@@ -50,6 +53,9 @@ kidneys or records (their spread, not an uncertainty of the mean). Intervals in 
 | 3D nnU-Net minus DynUNet | +0.124 [0.095, 0.154] | 0.031 | nnU-Net higher for 6 of 6 patients; two training recipes, not two architectures |
 | 2D frames route minus 3D nnU-Net | -0.139 [-0.229, -0.094] | 0.031 | frames route lower on all 8 kidneys; the two models did not have equal training effort |
 | 2D frames route minus DynUNet | -0.015 [-0.097, +0.050] | 0.84 | no difference shown; not evidence of equivalence |
+
+Sources: the first row is from [nnunet.md](nnunet.md#trusted-kidney-result-fixed-split-2026-11-30), the other two from the
+[frames-route section](results_trusted.md#frames-route-2d-segment-then-compound-locked-test-8-kidneys-2026-12-01).
 
 Numbers that put 0.920 in context, all from [nnunet.md](nnunet.md#trusted-kidney-result-fixed-split-2026-11-30):
 
@@ -115,6 +121,9 @@ are one specimen, so there is no interval and no claim about new specimens. Tabl
 
 ### 2.5 Resliced against real sweeps (compounding only)
 
+The TRUSTED rows are the 8 test kidneys. The UltraBones100k rows are 33 records of specimens 1 to
+4, not the 9 test records of section 2.4.
+
 | Frames and poses | Withheld PSNR (dB) |
 |---|---|
 | TRUSTED resliced, simulated hand sweeps, exact poses | 35.45 ± 0.55 |
@@ -143,21 +152,25 @@ Its numbers are not kidney results and are not repeated here.
 
 ## 3. Metric definitions
 
-| Metric (key in `metrics.json`) | What it is | Defined in |
+| Metric (key in `metrics.json` or `rescored.json`) | What it is | Defined in |
 |---|---|---|
 | `whole_organ_dice` | Dice of the binary foreground (`label > 0`) after resampling the prediction onto the full reference lattice; missed anatomy outside the reconstruction counts against it | [evaluation.md](evaluation.md#whole-organ-and-tissue-semantics) |
 | `mssd_mm` | mean of the two directed mean surface distances, in mm | [evaluation.md](evaluation.md#surface-convention-and-physical-coordinates) |
 | `hd95_mm` | the larger of the two directed 95th-percentile surface distances, in mm | [evaluation.md](evaluation.md#surface-convention-and-physical-coordinates) |
 | `withheld_psnr`, `withheld_ssim` | image similarity on frames withheld from fitting, over every pixel; PSNR uses a peak of 1.0 | [evaluation.md](evaluation.md#intensity-similarity-and-support) |
-| `reference_common/ssim`, `reference_common/psnr` | 3D agreement with the source volume on the voxels every compared method observed: the 3D score to compare methods on | [evaluation.md](evaluation.md#intensity-similarity-and-support) |
+| `reference_common/ssim`, `reference_common/psnr` | 3D agreement with the source volume inside one fixed footprint, the voxels the compounding baseline observes from the fitting frames, the same for every method: the 3D score to compare methods on | [evaluation.md](evaluation.md#intensity-similarity-and-support) |
 | `reference/ssim`, `reference_observed/ssim` | 3D agreement over the whole grid, and over the voxels this method observed (for compounding, the common support) | [results_trusted.md](results_trusted.md#segmentation-and-reconstruction-all-59-kidneys-paired), note under the table |
 | `withheld_inside_*`, `withheld_beyond_*` | withheld frames inside and beyond the fitted coverage | [evaluation.md](evaluation.md#intensity-similarity-and-support) |
 | `false_positive_volume_ml`, `false_negative_volume_ml`, `false_positive_beyond_10mm_fraction` | label errors by volume, and the share of false positives more than 10 mm from the organ | [evaluation.md](evaluation.md#frames-route-2d-segmentation-fused-into-3d) |
 | `reconstruction_fit_seconds`, `segmentation_inference_seconds` | per-subject run times | [evaluation.md](evaluation.md#undefined-metrics-and-reporting) |
 
-Undefined metrics are reported as undefined with a reason and are never replaced by zero
+Scores added to a run after it finished are in `<subject>/rescored.json`, not `metrics.json`: the
+common-support and inside/beyond scores of older runs, and the `tuned/*` scores at a
+validation-tuned threshold. Undefined metrics are reported as undefined with a reason and are never replaced by zero
 ([evaluation.md](evaluation.md#undefined-metrics-and-reporting)). Paired differences, their intervals and the sign-flip
-test come from `scripts/paired_bootstrap.py`; the rule for claiming a difference is under review
+test come from `scripts/paired_bootstrap.py`. The one exception is the nnU-Net minus DynUNet
+intervals, which are the audit erratum's exact enumeration of all patient resamples (the script
+agrees within 0.002). The rule for claiming a difference is under review
 ([evaluation.md](evaluation.md#frames-route-2d-segmentation-fused-into-3d), the `scripts/paired_bootstrap.py` entry).
 
 ## 4. What each doc is for
@@ -172,7 +185,7 @@ test come from `scripts/paired_bootstrap.py`; the rule for claiming a difference
 | [datasets.md](datasets.md) | each dataset, its licence and caveats, the on-disk format |
 | [realism.md](realism.md) | how resliced sweeps differ from real ones, measured |
 | [training.md](training.md) | DynUNet and frame-model training, and how the frame model was chosen |
-| [reconstruction_training.md](reconstruction_training.md) | training of the neural reconstruction methods |
+| [reconstruction_training.md](reconstruction_training.md) | training of the adapted Ultra-NeRF (Studio) field; the other neural methods are in research_methods.md |
 | [research_methods.md](research_methods.md) | what each method implementation is, its source and its deviations |
 | [results_bench.md](results_bench.md) | the earlier coverage benchmark on liver and thyroid data |
 | [onboarding_reconstruction.md](onboarding_reconstruction.md) | a long introduction to the reconstruction side; its numbers are frozen at 2026-11-29 |
@@ -185,9 +198,13 @@ test come from `scripts/paired_bootstrap.py`; the rule for claiming a difference
 ## 5. Where the evidence is
 
 `outputs/` is not in Git. Every folder below is in the private bucket under
-`s3://sonovision-capstone-216241083409/outputs/` with the same name; pull one with
-`sonovision-sync pull <run>` ([compute.md](compute.md)). Each run folder holds one subfolder per
-kidney or record with `metrics.json`, plus `config.yaml` and `environment.json` (the commit).
+`s3://sonovision-capstone-216241083409/outputs/` with the same name. `sonovision-sync pull <run>`
+fetches a run's records (metrics, configs, logs); add `--tier artefacts` for volumes or `--tier
+checkpoints` for Lightning checkpoints such as `last.ckpt` ([compute.md](compute.md)). nnU-Net model
+folders hold `.pth` files, which `sonovision-sync` never transfers: use the `aws s3 sync` command in
+the [AWS section of nnunet.md](nnunet.md#aws). Each run folder holds one subfolder per kidney or
+record with `metrics.json` (and `rescored.json` where scores were added later), plus `config.yaml`
+and `environment.json` (the commit).
 
 | Result | Run folders | Model |
 |---|---|---|
@@ -200,7 +217,7 @@ kidney or record with `metrics.json`, plus `config.yaml` and `environment.json` 
 |---|---|
 | Audit of the nnU-Net result, with its erratum | `audit-nnunet-report/report.md` |
 | Study reports: locked 2D test, UltraBones, validation ablations | `validation-20261130/reports/` |
-| Definitions fixed before the locked 2D test | `validation-20261130/locked-2d-test-record.md` |
+| Definitions for the locked 2D test, fixed before any score was read | `validation-20261130/locked-2d-test-record.md` |
 | Paired statistics of the frames route | `frame-route-comparison/` (`paired_test_locked.json`, `selection.json`) |
 | Who ran what, and when | `validation-20261130/ledger.json` |
 | The fixed split and patient groups | `trusted-dynunet-v1/splits.json` |
