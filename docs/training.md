@@ -101,8 +101,9 @@ restored = SegmentationModule.load_from_checkpoint("trained.ckpt", weights_only=
 
 The unit suite runs real CPU optimizer steps, finite train/validation metrics, checkpoint
 reload and bit-identical sliding-window predictions, plus rotated anisotropic grid preservation.
-A separately marked GPU smoke runs only with CUDA. Full-scale training, an authorized real-data supervision protocol and independent anatomical
-validation remain future work. Official nnU-Net v2 is integrated separately ([nnunet.md](nnunet.md)).
+A separately marked GPU smoke runs only with CUDA. Real-data supervision is admitted per dataset (see the top of this page), and DynUNet models
+have been trained on TRUSTED and UltraBones100k (`docs/results_trusted.md`, `docs/datasets.md`). Validation on
+freehand kidney ultrasound remains future work. Official nnU-Net v2 is integrated separately ([nnunet.md](nnunet.md)).
 
 ## Visual error monitoring
 
@@ -207,7 +208,8 @@ Only `frames_nnunet2d` is official nnU-Net. The other three are adapted models i
   The record (name, source URL, SHA-256, licence, `research_only`) is kept in the checkpoint and in
   every run's metadata (`frame_segmentation.frame_segmenter.pretrained_weights`). MedSAM2 weights are
   research-only and carry `research_only: true`. Loading a checkpoint never needs the weight file.
-- **Checkpoints.** `training.checkpoint_every_epoch_until: 30` and `checkpoint_every_n_epochs: 5` keep
+- **Checkpoints.** Both keys default to `null` (only `last.ckpt`). The ResNet-34 and SAM 2 recipes set
+  `training.checkpoint_every_epoch_until: 30` and `checkpoint_every_n_epochs: 5`, which keep
   `checkpoints/epochNNN.ckpt` (weights only; `NNN` is the zero-based epoch) every epoch to 30 and every
   5 after, beside `last.ckpt`. `training_curve.json` has every epoch's `val/dice2d_pooled` (foreground
   Dice pooled over every validation pixel), `val/empty_frame_fp_rate` (foreground on frames whose
@@ -272,7 +274,8 @@ so a model is never taken at its last epoch by default. Everything here uses the
 the test kidneys are scored once, after the choice is written down.
 
 1. **Tie band.** `B = max(2 × SD, 0.025)`, where SD is the seed-to-seed standard deviation of the
-   parity control's validation 3D Dice (`eval.selection.tie_band`). Differences within `B` are ties.
+   parity control's validation 3D Dice (function `tie_band` in `src/sonovision/eval/selection.py`).
+   Differences within `B` are ties.
 2. **Checkpoint.** Score kept checkpoints through the frames route on the validation kidneys
    (threshold 0.5, largest component kept): for a Lightning model the three with the best
    `val/dice2d_pooled` plus the last, for nnU-Net `checkpoint_final` and `checkpoint_best`.
@@ -281,7 +284,26 @@ the test kidneys are scored once, after the choice is written down.
 3. **Model.** The highest validation 3D Dice wins; models within `B` of it tie, and the simplest wins
    the tie (nnU-Net 2D, then the ResNet-34 U-Net, then the SAM 2 U-Net).
 4. **Threshold.** Tuned afterwards on the chosen validation run (`scripts/tune_foreground_threshold.py`).
+5. **SAM 2 gate.** The SAM 2 U-Net is trained only if the ResNet-34 U-Net beats nnU-Net 2D on
+   validation by at least `B`.
 
-Outcome on TRUSTED: nnU-Net 2D was locked by these rules and scored once on the test kidneys. The
-result, a negative one for the frames route, is in `docs/results_trusted.md` ("Frames route (2D
-segment, then compound): locked test").
+Outcome on TRUSTED (records: `outputs/frame-route-comparison/selection.json` and `val_gate.json`):
+
+- **Tie band.** The parity control (2D DynUNet, `last.ckpt`, three seeds) scored 0.690, 0.750 and
+  0.699 on validation (SD 0.032), so `B` = 0.065. It was below the volume DynUNet (0.818), failed its
+  gate and was not taken to test.
+- **Checkpoints.** `B` is wider than the spread between checkpoints of one model (ResNet-34: 0.832
+  to 0.851), so the tie rule, not the scores, picked the latest checkpoint in both cases: ResNet-34
+  `last` (0.836; its best was epoch 4 with 0.851) and nnU-Net `checkpoint_final` (0.822;
+  `checkpoint_best` 0.830). The ResNet-34 U-Net was scored at seven checkpoints (epochs 0, 4, 6,
+  12, 19, 29 and the last), not at the top three plus the last, to give the proxy correlation more
+  points.
+- **Model.** The two models tie within `B`, so nnU-Net 2D was chosen as the simpler one. The SAM 2
+  U-Net was not trained: the gap was 0.013, below `B`.
+- **What was trained.** 2D DynUNet parity control with three seeds; ResNet-34 U-Net with three
+  seeds (seeds 1 and 2 after the choice was locked, not used for selection); nnU-Net 2D once.
+
+nnU-Net 2D was locked by these rules and scored once on the test kidneys. There the frames route
+scored lower than the 3D nnU-Net and showed no detectable difference from the 3D DynUNet; the result
+and its limits are in `docs/results_trusted.md` ("Frames route (2D segment, then compound): locked
+test").

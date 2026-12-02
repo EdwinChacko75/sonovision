@@ -229,7 +229,8 @@ reference [6] (Heyer et al.) motivates it.
   the reconstructor saw (fitting frames, images and poses, no masks or label names), and the run's
   grid. Intensity and labels therefore share frames, withheld split, poses and lattice. A method that
   refines poses hands its final poses to the fusion (`frame_segmentation_poses` in the metadata).
-- **C3 by construction.** `SweepSegmenter.segment_sweep` and `FrameSegmenter.predict_frames` refuse a
+- **C3 by construction.** Constraint C3 (`docs/conventions.md`): references never reach the method
+  under test. `SweepSegmenter.segment_sweep` and `FrameSegmenter.predict_frames` refuse a
   sweep that carries masks or label names; the pipeline strips both (`modelling_sweep`) before the
   reconstructor or the route sees the sweep. Expert frame masks are used
   only to train a frame model (train and validation subjects) and to score.
@@ -254,7 +255,9 @@ reference [6] (Heyer et al.) motivates it.
   images after fusion, scored against their masks, and never fused.
 - **Thresholds.** The headline uses 0.5. A validation-tuned threshold is chosen on the validation
   subjects only, applied to the test split once, and offered to the volume DynUNet
-  (`seg.foreground_threshold`) as well, so neither route gets tuning the other lacks.
+  (`seg.foreground_threshold`) as well, so neither route gets tuning the other lacks. On TRUSTED
+  the two 3D comparators' thresholds were tuned on validation after those models' own test runs had
+  been scored at 0.5; the times are in `docs/results_trusted.md` (frames-route section).
 - **Tools.** All four score through `score_labels`. The variant and rescoring scripts (and
   `scripts/rescore_common_support.py`) merge into `<subject>/rescored.json`: they keep each other's
   metrics and never replace a metric the run recorded.
@@ -279,11 +282,24 @@ reference [6] (Heyer et al.) motivates it.
     checkpoint from its validation runs (`docs/training.md`, "Choosing a checkpoint and a model").
   - `scripts/paired_bootstrap.py <run> <run> --metric <name>` gives the per-subject difference of two
     runs with a seeded bootstrap 95% interval over subjects (10,000 resamples). The runs must score
-    the same subjects. With 8 test kidneys the mean alone says little: a claim that one run is better
-    needs an interval that excludes zero.
+    the same subjects.
     `--groups <splits.json>` resamples patients instead of kidneys, keeping both kidneys of a patient
     together (the split file's `groups` map); the 8 TRUSTED test kidneys come from 6 patients. At least
     two patients are needed. The result is kept beside the ungrouped one.
+    `--sign-flip` adds an exact sign-flip test of the mean difference. Its unit is the patient with
+    `--groups` and the kidney without it; 6 patients cannot give a p-value below 0.031. Only
+    patient-level p-values are quoted in the docs, so read the entries marked `(clustered)`.
+  - **Rule for claiming a difference: under review (2026-12-02).** With 8 test kidneys the mean
+    alone says little. The rule used so far: a claim that one run is better needs an interval that
+    excludes zero, and where the kidney-level and patient-clustered intervals disagree the claim
+    follows the patient-clustered one (the rule written down before the locked frames-route test).
+    A teammate's audit simulated this rule on data with no true difference (8 kidneys in 6
+    patients) and found that it claims a difference in about 13 % of cases, against 2.5 % for the
+    sign-flip test over patients. No replacement has been decided. Every test comparison in
+    `docs/results_trusted.md` that claims a difference also has patient-level p = 0.031; the one
+    sentence where the interval and the patient-level test disagree (2D mirroring off, validation
+    only) is marked there. Until the rule is decided, report the interval and the patient-level p
+    together and say where they disagree.
   - `scripts/frame_route_ceiling.py <run> --out <dir>` computes the evaluation-only ceiling, expert
     frame masks fused on the run's grid, and writes `<dir>/ceiling.json` (not `rescored.json`; it is
     never a method row).
