@@ -122,4 +122,6 @@ Studio, not full paper reproduction or evidence of anatomical accuracy.
 Small analytic/unit tests additionally verify physical coordinates, exclusive transmission,
 stochastic-policy reproducibility, unused-channel gradients, decreasing fixture loss, physical
 exports, checkpoint matching and epoch resume. See the dated [handoff](../HANDOFF.md) for actual
-commands, artifacts and measurements. Longer reconstruction studies remain future work.
+commands, artifacts and measurements. Longer runs on real data (Ultra-NeRF at 100k steps and
+ImplicitVol at 200k steps on TRUSTED) are reported in
+[results_trusted.md](results_trusted.md#reconstruction-methods-2026-11-27).
