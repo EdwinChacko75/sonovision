@@ -1,0 +1,214 @@
+:root {
+  color: #ebe6dc;
+  background: #07080c;
+  font-family: "Avenir Next", "Segoe UI", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+}
+
+button,
+input,
+label {
+  font: inherit;
+  color: inherit;
+}
+
+.shell {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.shell canvas {
+  display: block;
+}
+
+.shell.drag-over::after {
+  content: "Drop a Gaussian JSON file";
+  position: absolute;
+  inset: 16px;
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed rgba(226, 177, 90, 0.8);
+  border-radius: 18px;
+  background: rgba(7, 8, 12, 0.55);
+  font-size: 1.2rem;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.title,
+.panel,
+.show-chrome {
+  position: absolute;
+  z-index: 2;
+}
+
+.title {
+  top: 18px;
+  left: 18px;
+  max-width: min(440px, calc(100% - 36px));
+  pointer-events: none;
+}
+
+.kicker {
+  margin: 0 0 2px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-size: 0.72rem;
+  color: #e2b15a;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.7rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.disclaimer,
+.hint,
+.error,
+.muted {
+  color: #b7b1a6;
+}
+
+.disclaimer {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+}
+
+.panel {
+  left: 16px;
+  bottom: 16px;
+  width: min(340px, calc(100vw - 32px));
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(12, 14, 18, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.35);
+}
+
+.row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.spread {
+  justify-content: space-between;
+}
+
+.muted,
+.hint,
+.error {
+  font-size: 0.78rem;
+}
+
+.segment {
+  display: grid;
+  grid-auto-flow: column;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.segment button,
+.actions button,
+.file,
+.show-chrome {
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  padding: 7px 8px;
+  cursor: pointer;
+}
+
+.segment button.on,
+.actions button:hover,
+.file:hover,
+.show-chrome:hover {
+  background: rgba(226, 177, 90, 0.18);
+}
+
+.segment button.on {
+  color: #f3efe4;
+  background: rgba(226, 177, 90, 0.28);
+}
+
+.check,
+.slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.slider span {
+  width: 58px;
+  color: #b7b1a6;
+  font-size: 0.85rem;
+}
+
+.slider input {
+  flex: 1;
+  accent-color: #e2b15a;
+}
+
+.check input {
+  accent-color: #e2b15a;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.file {
+  position: relative;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.hint {
+  margin: 10px 0 0;
+  line-height: 1.4;
+}
+
+.error {
+  margin: 8px 0 0;
+  color: #ffb4a8;
+}
+
+.show-chrome {
+  left: 16px;
+  bottom: 16px;
+  background: rgba(12, 14, 18, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
