@@ -1,3 +1,9 @@
+> **Historical document.** This file was last updated 2026-11-17 and is kept as dated implementation
+> evidence. Its "Current resume point" paragraphs and its statements about unimplemented methods
+> describe the repository at that date, not now. The current state is in [README.md](README.md),
+> [docs/results_trusted.md](docs/results_trusted.md), [docs/nnunet.md](docs/nnunet.md) and
+> [docs/research_methods.md](docs/research_methods.md).
+
 # SonoVision Development Handoff
 
 **Audit date:** November 8, 2026 (America/Toronto).  

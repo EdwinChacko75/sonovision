@@ -4,7 +4,9 @@ Written 2026-11-27 for teammates who have never used AWS. It takes you from an e
 finished reconstruction or segmentation run on the team's GPU instance, with the results back on
 your machine. [compute.md](compute.md) is the short reference card for people who already know
 the flow; this document explains every step and why it exists. Nothing here is specific to one method: the
-same commands run compounding, Ultra-NeRF, ImplicitVol, UltraGauss, MedSAM2 and DynUNet.
+same commands run compounding, Ultra-NeRF, ImplicitVol, UltraGauss, MedSAM2 and DynUNet. Official
+nnU-Net is trained on the same instance with its own commands: see the "Commands" and "AWS" sections
+of [nnunet.md](nnunet.md#commands).
 
 Educational research prototype; the data on the instance is under a data-use agreement (DUA).
 Read section 9 before you copy anything anywhere.
@@ -279,7 +281,7 @@ On the instance:
 | `~/sonovision` | the repo checkout (the branch last bootstrapped) |
 | `~/sonovision/.venv` | the Python environment; use `.venv/bin/<tool>` or `source .venv/bin/activate` |
 | `~/data/raw`, `~/data/cache` | the datasets and their preprocessed caches, mirrored from the bucket |
-| `~/sonovision/outputs` | run outputs; **not** in Git, synced to the bucket by hand (section 6) |
+| `~/sonovision/outputs` | run outputs; **not** in Git. Each run pushes its records to the bucket when it ends; volumes, checkpoints and nnU-Net models are pushed on request (section 6) |
 
 The data root is therefore `/home/ubuntu/data`, and every command below passes it as
 `paths.data_root`. The instance has exactly one GPU, so `CUDA_VISIBLE_DEVICES` is not needed.
@@ -437,31 +439,39 @@ Aggregate several runs on their common subjects with:
 
 ## 6. Getting results off the instance
 
-Outputs are not in Git and the instance's disk is the only copy until you sync. Two routes.
+Outputs are not in Git. Every evaluate, reconstruct, segment, benchmark and train run pushes its
+`records` tier (metrics, metadata, configs, logs, tables and figures) to the bucket by itself when it
+ends (`sync.after_run: records` in `configs/sync/default.yaml`). The smoke experiments switch that
+off, and a push that fails, for example on an expired token, is logged and does not fail the run.
+Volumes and checkpoints stay on the instance's disk, the only copy, until you push them. Two routes.
 
 ### 6.1 Through the bucket (preferred for anything you want to keep)
 
-On the instance, after the run:
+On the instance, after the run, push what is worth keeping with `sonovision-sync`
+([compute.md](compute.md#run-outputs-and-the-reconstruction-cache-in-s3) describes the tiers):
 
 ```bash
-aws s3 sync ~/sonovision/outputs s3://sonovision-capstone-216241083409/outputs
+cd ~/sonovision
+.venv/bin/sonovision-sync push outputs/ultragauss-100k --tier checkpoints   # records, volumes, *.ckpt
 ```
 
-`sync` only uploads files that are new or changed, so running it often is cheap. Checkpoints
-are large (hundreds of MB for UltraGauss at 300k); if you only want the numbers, add
-`--exclude "*.ckpt"`.
+A push only uploads files that are new or changed, so running it often is cheap. Checkpoints
+are large (hundreds of MB for UltraGauss at 300k); if you only want the numbers, the automatic
+`records` push is enough, and `--tier records` repeats it by hand.
 
-On your laptop, from the repo:
+`sonovision-sync` never uploads `*.pt`, `*.pth` or `*.safetensors` files, so a trained nnU-Net model
+folder still needs the manual command from the "AWS" section of [nnunet.md](nnunet.md#aws):
 
 ```bash
+aws s3 sync ~/sonovision/outputs/nnunet s3://sonovision-capstone-216241083409/outputs/nnunet
+```
+
+On your laptop, from the repo (the environment active and `aws-sono` signed in):
+
+```bash
+export AWS_PROFILE=student-power-user-216241083409
+sonovision-sync pull ultragauss-100k --tier artefacts   # one run -> outputs/ultragauss-100k
 make aws-pull-outputs        # everything under outputs/ in the bucket -> outputs/aws/
-```
-
-or one run only:
-
-```bash
-aws s3 sync s3://sonovision-capstone-216241083409/outputs/ultragauss-100k outputs/aws/ultragauss-100k \
-  --profile student-power-user-216241083409
 ```
 
 ### 6.2 Direct copy with scp
