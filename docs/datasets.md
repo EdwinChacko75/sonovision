@@ -293,8 +293,9 @@ fibula record 1, 223 frames): withheld-plane PSNR 21.6 dB and SSIM 0.56 (22 with
 resliced frames cannot; 16 min on CPU at 0.5 mm (the sweep box is 100 x 145 x 435 mm). The threshold
 segmenter is not a bone segmenter (Otsu on a bone sweep gives Dice 0.09, MSSD 31 mm), so the bone
 reference is only meaningful with a bone-surface predictor: the per-frame labels compounded into 3D,
-the authors' released network, or a model trained on `Labels`. That is the next step, not a fault of
-the reference.
+the authors' released network, or a model trained on `Labels`. That was the next step at the time,
+not a fault of the reference. The two models below take another route: 3D models trained on the
+voxelised CT bone model.
 
 First bone-surface predictor (2026-11-29, `+experiment=ultrabones_train`, `seg=dynunet_bone`): the
 adapted DynUNet trained on 55 compounded fibula and tibia records (1 mm grid, every 4th frame) of
@@ -305,6 +306,10 @@ held-out specimen 02: bone Dice 0.53 ± 0.11 (fibula 0.41 over 4 records, tibia 
 6 s per record; the whole record takes 128 ± 16 s, almost all of it the 1 mm compounding (93 ± 16 s).
 One test specimen, one seed: the first real-sweep bone number, not a benchmark. Compounding scores
 18.0 ± 1.1 dB / 0.41 SSIM on the withheld planes of those sweeps, against 34 dB on resliced kidneys.
+
+A 3D nnU-Net trained on the same records and split followed on 2026-12-01; its result, the
+comparison with this DynUNet and the same one-specimen limit are in
+[nnunet.md](nnunet.md#result-one-run-2026-12-01).
 
 ## On-disk contract
 
