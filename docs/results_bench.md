@@ -101,8 +101,11 @@ and the 4/5 vessel merge). The package reproduces his current code, not that old
   bucket under `data/raw/segthy` and `data/cache/segthy`; `make aws-pull-data` fetches them.
 - E7 volumetry and E8 segmentation ports (`scripts/segthy_volumetry.py`, `scripts/segthy_segment2d.py`)
   have parity tests against his functions on fixtures but have not been rerun on the real release.
-- The gap protocol on resliced TRUSTED kidneys with compounding, UltraGauss, ImplicitVol and
-  Ultra-NeRF (`+experiment=gap_trusted`): the experiment his harness could not run and the reason
-  for the merge.
 - Deleting `bench/`, `analysis/`, `experiments/` and moving the logs and large JSONL files out of
   `results/` once this document is accepted as the record.
+
+Done since: the gap protocol on resliced TRUSTED kidneys (`+experiment=gap_trusted`), the experiment
+his harness could not run and the reason for the merge, has been run with compounding, UltraGauss,
+ImplicitVol and the benchmark's own methods. The rows are in
+[results_trusted.md](results_trusted.md#coverage-gap-protocol-on-trusted-gap_trusted-8-kidneys-buffers-0--2--5--10-2026-11-28).
+That table has no Ultra-NeRF row.

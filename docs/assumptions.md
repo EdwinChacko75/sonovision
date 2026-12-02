@@ -1,6 +1,6 @@
 # Scientific assumptions and metric policy
 
-Updated November 8, 2026. All outputs are educational software artifacts, without clinical validation.
+Updated 2026-12-02. All outputs are educational software artifacts, without clinical validation.
 Synthetic tests establish software behavior, not patient-level anatomical accuracy.
 
 ## Acquisition and reconstruction
@@ -38,8 +38,8 @@ It does not interpret its foreground as tissue class `1` to generate misleading 
   acquisition**: poses are exact by construction and artefacts do not vary with the slicing
   angle. Results on such data are reported as "resliced" and never as freehand-sweep results.
 - Reference volumes of datasets that were released for supervised segmentation research
-  (TRUSTED, under its DUA) may train segmenters: the adapter sets
-  `reference_labels_trainable=True`. All other real references remain evaluation-only.
+  (TRUSTED under its DUA; also SegThy and UltraBones100k, both CC BY) may train segmenters: each
+  adapter sets `reference_labels_trainable=True`. All other real references remain evaluation-only.
 - Both kidneys of one patient are never split across train/val/test (`dataset.groups`).
 - TRUSTED's two annotators and STAPLE estimate are selectable (`annotator=`); the default is
   the estimated ground truth. Inter-observer agreement is a bound on achievable Dice, not noise.
@@ -73,7 +73,9 @@ It does not interpret its foreground as tissue class `1` to generate misleading 
 | Coverage | Observed, newly filled and their union, divided by the complete reconstruction grid |
 
 Reference intensity is resampled trilinearly with a separate valid-centre support mask. The pipeline
-scores synthetic echogenicity references only; CT-to-ultrasound intensity SSIM/PSNR is not assumed
+scores intensity only against the synthetic echogenicity volume or, for a resliced dataset, the
+source ultrasound volume (the `reference/*` scores of TRUSTED runs in
+[results_trusted.md](results_trusted.md)). CT-to-ultrasound intensity SSIM/PSNR is not assumed
 meaningful. Synthetic acquired images include attenuation, blur, noise and view effects, so exact
 agreement with view-independent reference echogenicity is not expected. Both reference-supported
 and reference-supported/originally-observed intensity metrics are available.
@@ -94,8 +96,10 @@ subjects.
 ## Scope requiring a separate decision
 
 Real-data use requires documented consent/access, healthy-subject criteria, calibration, registration
-and compatible label semantics. Whether real 3D reference labels may supervise segmentation training
-under proposal constraint C3 needs an explicit scientific protocol. Synthetic software-training
+and compatible label semantics. Real 3D reference labels supervise segmentation training only for
+datasets whose adapter declares `reference_labels_trainable=True` (see "Resliced real volumes
+(TRUSTED)" above and [training.md](training.md#data-and-label-protocol)). For any other real dataset
+this needs an explicit scientific protocol under proposal constraint C3. Synthetic software-training
 fixtures do not authorize CT-derived priors or real reference supervision. No threshold tuning,
 pose refinement or prompt selection may use withheld/evaluation references without declaring a
 separate oracle experiment.

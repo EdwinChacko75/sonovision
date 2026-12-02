@@ -3,10 +3,13 @@
 Written 2026-11-26 for an ML engineer joining the SonoVision team; updated 2026-11-28 for the
 code merged since (UltraGauss from the paper, Tanish's benchmark inside the package, the
 coverage-gap protocol, the SegThy and UltraBones100k adapters, the reconstruction cache and
-`sonovision-sync`) and for the finished test-split runs. It assumes a strong background in
-supervised deep learning and none in reconstruction, ultrasound physics or the methods this
-repository runs. Everything is grounded in the code, configs and runs in this repository at
-`main` e4b5e10; experiments that have run but are not yet written up in
+`sonovision-sync`) and for the finished test-split runs, and revised 2026-11-29 for the results
+written up that day and the audit revision of the scores (common support, largest component).
+Results after 2026-11-29 appear only as pointers to other documents (sections 5.6 and 8). It
+assumes a strong background in supervised deep learning and none in reconstruction, ultrasound
+physics or the methods this repository runs. The 2026-11-28 text is grounded in the code, configs
+and runs in this repository at `main` e4b5e10, and the 2026-11-29 revisions in the results
+documents as they stood that day; experiments that have run but are not yet written up in
 `docs/results_trusted.md` are marked as such in the final table, without numbers. Where a method
 is our adaptation rather than the published method, the text says so, and
 `docs/research_methods.md` is the authoritative provenance record.
@@ -143,8 +146,8 @@ protocol states this caveat on every result (`docs/evaluation.md`).
 |---|---|---|---|
 | resliced 3D volumes (TRUSTED, SegThy, UltraGauss "Dataset A") | no | explicit interpolation or a high-frequency intensity field | on the TRUSTED test split compounding 34.1 dB, our ImplicitVol 33.8 dB, our UltraGauss 35.2 to 35.4 dB at one hour; UltraGauss 0.99 SSIM on fetal volumes in its paper |
 | dense single sweep of real freehand frames | mildly, within a sweep | interpolation while gaps are smaller than the kernel, fields beyond | Tanish's gap benchmark: compounding 31.8 dB at 1.7 mm, 14 dB at 10.5 mm; IDW 31.5 to 24.6 dB |
-| real tracked freehand sweeps of a real specimen (UltraBones100k) | yes, between passes and with tracking error | not measured yet | first compounding smoke on one fibula sweep: 21.6 dB, 0.56 SSIM on withheld planes, against 34 dB, 0.87 for the same compounder on resliced kidneys (`docs/datasets.md`) |
-| multiple sweeps from different angles | yes | a model with beam direction in it, in principle | Ultra-NeRF paper, 0.45 to 0.58 SSIM; nothing we run beats 26 dB cross-sweep on the simulated liver |
+| real tracked freehand sweeps of a real specimen (UltraBones100k) | yes, between passes and with tracking error | not known: only compounding is measured there, the neural methods have not been run | first compounding smoke on one fibula sweep: 21.6 dB, 0.56 SSIM on withheld planes, against 34 dB, 0.87 for the same compounder on resliced kidneys (`docs/datasets.md`); compounding on more records, real against resliced, in `docs/realism.md` |
+| multiple sweeps from different angles | yes | a model with beam direction in it, in principle | Ultra-NeRF paper, 0.45 to 0.54 SSIM on novel views (its Table 1, as cited in `docs/results_trusted.md`); nothing we run beats 26 dB cross-sweep on the simulated liver |
 
 ---
 
@@ -506,9 +509,10 @@ fitted planes as the papers' "train" column. `data=trusted_paper_protocol_offlat
 `3ee4663`) shifts the orthogonal test sweep by half a slice, 0.3 mm, so its pixels fall between
 the fitted slices; the neural off-lattice rows are scored from the on-lattice checkpoints.
 
-Mean over 263L, 443R and 711L (`docs/results_trusted.md`):
+Mean over 263L, 443R and 711L (`docs/results_trusted.md`, which also gives the 3D SSIM on the
+common support):
 
-| | fitted "axial" planes | orthogonal planes, on the lattice | orthogonal planes, 0.3 mm off | 3D SSIM |
+| | fitted "axial" planes | orthogonal planes, on the lattice | orthogonal planes, 0.3 mm off | 3D SSIM, whole grid |
 |---|---|---|---|---|
 | UltraGauss paper, ImplicitVol at convergence | 0.960 SSIM, 39.4 dB | 0.685 SSIM, 26.8 dB (sagittal) | not reported | not reported |
 | UltraGauss paper, UltraGauss 2M at convergence | 1.000 SSIM | 0.990 SSIM (sagittal) | not reported | not reported |
@@ -587,13 +591,16 @@ puts the nearest fitted frame `(b + 1) * 1.35 mm` from the block edge.
 |---|---|---|---|---|
 | `data=ultra_nerf` / `ultra_nerf_bench` | UltraNeRF-Studio simulated liver | simulated B-mode sweeps `l2`, `r2` | none | strict default quarantines the sheared `l2` sweep; the bench view admits it (`rigid_atol: 0.02`) with his 4x downsample and 139 mm depth (`docs/datasets.md`) |
 | `data=segthy`, `segthy_network` | SegThy thyroid (Krönke et al. 2022, CC BY): 32 expert-labelled and about 505 network-labelled 3D scans | resliced, like TRUSTED; defaults reproduce his `bench/segthy.py` frame for frame | expert or network 3D labels | 8-scan E1 reproduction done; release and caches in S3 |
-| `data=ultrabones` | UltraBones100k (Wu et al. 2025, CC BY 4.0): 14 cadaver lower limbs | **real tracked freehand sweeps**, 0.054 mm pixels, 4x block mean by default | CT bone meshes in the tracker frame, voxelised and cropped to the sweep box; per-frame bone labels | adapter merged (PR #7); pose chain reproduces the authors' point cloud within 0.05 mm; first compounding smoke only (`+experiment=ultrabones_smoke`) |
+| `data=ultrabones` | UltraBones100k (Wu et al. 2025, CC BY 4.0): 14 cadaver lower limbs | **real tracked freehand sweeps**, 0.054 mm pixels, 4x block mean by default | CT bone meshes in the tracker frame, voxelised and cropped to the sweep box; per-frame bone labels | adapter merged (PR #7); pose chain reproduces the authors' point cloud within 0.05 mm; compounding smoke (`+experiment=ultrabones_smoke`) and two bone-surface models scored on one test specimen (below) |
 
 UltraBones100k is where the view dependence of section 2 is real: frames disagree between
 passes and poses carry tracking error, so it is the dataset on which the neural methods'
 premise can be tested. It has no intensity reference, so `reference/*` is undefined by design;
 the 3D reference is bone, and the threshold segmenter is not a bone segmenter (Dice 0.09 on the
-smoke run). Scoring it needs a bone-surface predictor first.
+smoke run), so scoring it needs a bone-surface predictor. Two now exist: an adapted DynUNet
+(2026-11-29, `docs/datasets.md`) and an official nnU-Net (2026-12-01, `docs/nnunet.md`, "Result (one
+run, 2026-12-01)"). Both were scored on the records of one test specimen, so neither is a benchmark.
+The neural reconstruction methods have still not been run on UltraBones100k.
 
 ---
 
@@ -719,6 +726,11 @@ with `sonovision-sync push-cache` and `pull-cache`. `docs/compute.md` has the de
 
 ## 8. Current numbers and open questions (as of 2026-11-29, after the audit revision)
 
+This section is frozen at 2026-11-29: the table and the summary below carry no number measured later.
+Later results are in [`docs/results_trusted.md`](results_trusted.md), in its 3D nnU-Net section and under
+["Frames route (2D segment, then compound): locked test"](results_trusted.md#frames-route-2d-segment-then-compound-locked-test-8-kidneys-2026-12-01),
+and in [`docs/nnunet.md`](nnunet.md). Check those documents before quoting a number from this section.
+
 Test-split cells are mean ± sample standard deviation (`ddof=1`) over the 8 locked-protocol test kidneys,
 withheld PSNR / withheld SSIM / 3D SSIM against the source on the common support unless stated
 (section 4.1); DynUNet keeps its largest component (`docs/evaluation.md`, revision 2026-11-29). "Written up" means
@@ -745,13 +757,13 @@ document carries them.
 | cross-sweep at the locked geometry | fit `linear0` and the fan, withhold all of `linear1`, 8 kidneys, all four methods | inside the fitted sweeps (58 of 96 frames) compounding 35.6, ImplicitVol 35.2, UltraGauss 35.1, Ultra-NeRF 26.9 dB; beyond them (38 frames) ImplicitVol 20.8 against 12.7, which is its whole 3 dB whole-sweep lead (29.5 against 26.5) | written up |
 | reconstructors after segmentation | DynUNet and MedSAM2 on the neural test-split volumes | no neural volume beats compounding: DynUNet Dice 0.80 vs 0.74 (ImplicitVol), 0.77 and 0.78 (UltraGauss 100k, 300k: a tie with 300k) | written up |
 | gap protocol on TRUSTED (`gap_trusted`) | 8 kidneys, buffers 0, 2, 5, 10; compounding, IDW, nearest, compounding + IDW hybrid, UltraGauss t = 20 min and 1 h, ImplicitVol, Tanish's hash grid, Fourier MLP and Gaussian field (3 seeds) | hybrid 27.9 to 20.4 dB leads every buffer, IDW 27.8 to 20.1 just behind; ImplicitVol is the best neural method from buffer 2 on (24.7 to 16.9; the hash grid leads it at buffer 0); compounding and UltraGauss leave a hole, UltraGauss also at one hour | written up |
-| Tanish's benchmark through the package | simulated liver E1, SegThy E1 on 8 scans, E3 cross | deterministic rows equal to his to 3e-6 dB and 0 SSIM; learned rows within his seed spread | written up, `docs/results_bench.md` |
+| Tanish's benchmark through the package | simulated liver E1, SegThy E1 on 8 scans, E3 cross | deterministic rows equal to his to 3e-6 dB and 0 SSIM; learned rows within his seed spread, except the Gaussian field at the two largest gaps of the simulated-liver E1, where his runs and ours are both unstable | written up, `docs/results_bench.md` |
 | SegThy at full scale | all 32 expert scans (`subjects=null`), 504 network scans; E7 volumetry and E8 2D U-Net ports | | not rerun through the package; the ports have parity tests on fixtures only |
-| UltraBones100k compounding smoke | specimen 1 fibula, every 4th frame, 0.5 mm grid | 21.6 dB / 0.56 on withheld planes; bone Dice 0.09 with the threshold segmenter (not a bone segmenter) | done, `docs/datasets.md`; neural methods and a bone-surface predictor not started |
+| UltraBones100k compounding smoke | specimen 1 fibula, every 4th frame, 0.5 mm grid | 21.6 dB / 0.56 on withheld planes; bone Dice 0.09 with the threshold segmenter (not a bone segmenter) | done, `docs/datasets.md`. Since then two bone-surface models, each scored on one test specimen: DynUNet (2026-11-29, `docs/datasets.md`) and nnU-Net (2026-12-01, `docs/nnunet.md`). Neural reconstruction methods not run |
 | Ultra-NeRF denser export | render more planes than the fitting set before compounding the surrogate | | not started |
 | Ultra-NeRF loss ablation | 0.9 SSIM plus 0.1 L2 as in the paper | | not started |
 | Ultra-NeRF encoding ablation | 14 to 16 bands | | not started |
-| compounding default | IDW fallback for unobserved voxels (`recon=compounding_idwfill`) | gap protocol 27.9 / 25.4 / 23.4 / 20.4 dB at buffers 0 / 2 / 5 / 10, 0.2 to 0.4 dB above IDW; 3D SSIM 0.91 to 0.78 | implemented 2026-11-29 (PR #15), gap rows written up; whether it becomes the default is open |
+| compounding default | IDW fallback for unobserved voxels (`recon=compounding_idwfill`) | gap protocol 27.9 / 25.4 / 23.4 / 20.4 dB at buffers 0 / 2 / 5 / 10, 0.2 to 0.4 dB above IDW; 3D SSIM 0.95 on the common support, 0.59 to 0.38 in the unobserved voxels | implemented 2026-11-29 (PR #15), gap rows written up; whether it becomes the default is open |
 | one SSIM definition across both repos | | the package's metric reproduces his rows with zero SSIM difference | settled (section 4.1) |
 | deleting `bench/`, `analysis/`, `experiments/` | follow-up to the merge | | pending |
 
@@ -767,8 +779,9 @@ volumes 0.74 to 0.78 with DynUNet, UltraGauss-300k tying compounding); under a g
 compounding + IDW hybrid and the point methods (IDW, nearest) lead at every buffer, and
 ImplicitVol is the best neural method from buffer 2 on; under the cross-sweep test no method beats
 compounding inside the fitted sweeps, and ImplicitVol's 3 dB lead comes from the frames beyond them. Open: what any of this looks like on real freehand sweeps.
-UltraBones100k now gives us those sweeps with a CT bone reference, but scoring it needs a
-bone-surface segmenter first.
+UltraBones100k now gives us those sweeps with a CT bone reference. Two bone-surface models have
+since been scored on it, on one test specimen (`docs/datasets.md`, `docs/nnunet.md`); the neural
+reconstruction methods have not been run there.
 
 ---
 
@@ -776,7 +789,8 @@ bone-surface segmenter first.
 
 1. Wysocki et al., *Ultra-NeRF: Neural Radiance Fields for Ultrasound Imaging*, MIDL 2024.
    The tissue-parameter field and acoustic renderer we adapted, and the only published
-   novel-view SSIM for this method, 0.45 to 0.58, which calibrates our 0.49.
+   novel-view SSIM for this method, 0.45 to 0.54 (its Table 1, as cited in
+   `docs/results_trusted.md`), which calibrates our 0.49.
 2. Yeung et al., *ImplicitVol: Sensorless 3D Ultrasound Reconstruction with Deep Implicit
    Representation*, Medical Image Analysis 2024 (arXiv 2021). The SIREN intensity field, the
    SSIM-5 loss and the joint pose refinement we run on known poses.

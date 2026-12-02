@@ -23,9 +23,10 @@ medical imaging libraries and PyVista/VTK.
 | Status | What is available / what remains |
 | --- | --- |
 | **Implemented and software-verified** | Known-pose compounding; adapted UltraNeRF-Studio neural-field training/inference; coverage; generated phantoms and pinned simulated liver adapter; physical I/O; threshold segmentation; metrics; Lightning DynUNet training; viewer, error galleries and exports. |
-| **Implemented, scientifically unvalidated** | Reconstruction/segmentation accuracy and viewer anatomy. Execution is tested on generated phantoms and one external simulated liver case; real anatomical validity has not been established. Learned kidney segmentation has been measured only on resliced TRUSTED sweeps ([docs/results_trusted.md](docs/results_trusted.md), [docs/nnunet.md](docs/nnunet.md)), not on freehand ultrasound. The only freehand measurement is a first bone-surface model on one UltraBones100k specimen ([docs/datasets.md](docs/datasets.md)), which is not a benchmark. |
-| **Unimplemented research methods** | Faithful original Ultra-NeRF. The Studio (Ultra-NeRF) and ImplicitVol adaptations, UltraGauss written from its paper, the faithful MedSAM2 integration and the official nnU-Net v2 integration ([docs/nnunet.md](docs/nnunet.md)) are separate supported methods. |
-| **Blocked real-data integrations** | Source-specific adapters need permitted, complete data and verified poses, spacing/calibration, subject identities and reference registration. Real-data training additionally needs a separate authorized supervision protocol. |
+| **Implemented, scientifically unvalidated** | Reconstruction/segmentation accuracy and viewer anatomy. Execution is tested on generated phantoms and one external simulated liver case; real anatomical validity has not been established. Learned kidney segmentation has been measured only on resliced TRUSTED sweeps ([docs/results_trusted.md](docs/results_trusted.md), [docs/nnunet.md](docs/nnunet.md)), not on freehand ultrasound. The only freehand measurements of learned segmentation are two bone-surface models scored on one UltraBones100k test specimen: an adapted DynUNet ([docs/datasets.md](docs/datasets.md#ultrabones100k-real-tracked-freehand-sweeps-ct-bone-reference)) and an official nnU-Net ([docs/nnunet.md](docs/nnunet.md#result-one-run-2026-12-01)). Neither is a benchmark. |
+| **Integrated research methods** | The Studio (Ultra-NeRF) and ImplicitVol adaptations, UltraGauss written from its paper, the faithful MedSAM2 integration and the official nnU-Net v2 integration ([docs/nnunet.md](docs/nnunet.md)) are separate supported methods. |
+| **Unimplemented research methods** | Faithful original Ultra-NeRF. |
+| **Blocked real-data integrations** | Source-specific adapters need permitted, complete data and verified poses, spacing/calibration, subject identities and reference registration. Real-data training is admitted per dataset: its adapter must declare the reference labels trainable, as TRUSTED, SegThy and UltraBones100k do ([training](docs/training.md)). |
 
 Compounding is a conventional fixed-kernel splatting baseline: choosing Gaussian weights does
 **not** implement UltraGauss. The MONAI DynUNet baseline is an adapted Lightning implementation;
@@ -255,8 +256,9 @@ decoder) and how one is chosen on the validation subjects are in `docs/training.
 The smoke performs **two optimizer steps**, with one synthetic subject in each of train,
 validation and test. It verifies training and checkpoint execution; it does not train a useful
 model. Meaningful experiments need more independent subjects, longer training, validation-based
-selection and an untouched test cohort. The adapter currently accepts **synthetic simulated-label
-supervision only**. See [training](docs/training.md) for losses, optimizers, sliding windows,
+selection and an untouched test cohort. The data module accepts **synthetic datasets**, and real
+datasets whose adapter declares `reference_labels_trainable = True` (TRUSTED, SegThy and
+UltraBones100k). See [training](docs/training.md) for losses, optimizers, sliding windows,
 checkpoint provenance and the real-data supervision boundary.
 
 ## Inspect training and evaluation errors
@@ -313,7 +315,8 @@ Other entry points: `sonovision-reconstruct +experiment=synthetic_smoke` skips s
 `sonovision-synth data=synthetic_tiny` writes portable cases and a dataset manifest. Generation
 also defaults to the selected **test split**, not all subjects. `subjects=[id,...]` selects subjects
 for generation/evaluation, while training always uses dataset subject splits. Persisted manifests
-and real-data requirements are described in [datasets](docs/datasets.md). All seven CLIs accept `--help`.
+and real-data requirements are described in [datasets](docs/datasets.md). Every `sonovision-*` CLI
+accepts `--help`.
 
 ## Troubleshooting
 
@@ -335,11 +338,12 @@ ruff format --check src tests
 mypy
 ```
 
-The latest reconstruction milestone verifies 166 CPU tests, with additional opt-in upstream/data
-and GPU checks documented in the handoff;
-these establish software contracts, not scientific validity. See [architecture](docs/architecture.md),
+[CI](.github/workflows/ci.yml) runs the same CPU test selection; tests marked `gpu`, `slow` or
+`external` (upstream code, weights or data) are opt-in.
+These checks establish software contracts, not scientific validity. See [architecture](docs/architecture.md),
 [coordinate/tensor conventions](docs/conventions.md), [datasets](docs/datasets.md),
 [evaluation](docs/evaluation.md), [sweep realism](docs/realism.md), [training](docs/training.md), [assumptions](docs/assumptions.md),
-[method provenance](docs/research_methods.md), [continuation priorities](docs/implementation_plan.md)
+[method provenance](docs/research_methods.md), the [report outline](docs/report_outline.md) (what each result supports),
+[open work and continuation priorities](docs/implementation_plan.md)
 and the [reconstruction onboarding briefing](docs/onboarding_reconstruction.md) for new team members.
 [HANDOFF.md](HANDOFF.md) contains dated implementation evidence and historical context.

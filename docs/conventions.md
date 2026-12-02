@@ -79,7 +79,10 @@ physical metadata); field names carry the order suffix so the mismatch is always
 ## Reconstruction and evaluation contracts
 
 * `Reconstructor.fit(sweep, grid)` sees **only** the sweep (frames + poses). Reference volumes
-  live in `SweepCase` and are consumed by evaluation code only (constraint C3).
+  live in `SweepCase` and never reach a reconstructor's fit (constraint C3). Evaluation consumes
+  them. Reference labels also supervise segmentation training where the dataset's adapter allows it
+  ([training.md](training.md#data-and-label-protocol)), and the nnU-Net also trains on TRUSTED source
+  volumes ([nnunet.md](nnunet.md#3d-training-data-dataset501_trustedkidney3d)).
 * Withheld-plane evaluation removes frames from the sweep *before* fitting
   (`eval.protocols.split_withheld`), then renders the withheld poses from the fitted result
   (`ReconstructionResult.render_plane`). Neural methods render from the model; volume methods

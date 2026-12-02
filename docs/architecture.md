@@ -1,15 +1,18 @@
 # Architecture
 
-Updated November 17, 2026. SonoVision is an educational research prototype, never for diagnosis or
+Updated 2026-12-02. SonoVision is an educational research prototype, never for diagnosis or
 commercial use. [conventions.md](conventions.md) defines the authoritative coordinate contracts.
 
 ## Data and model boundaries
 
 ```text
-SyntheticSweepDataset / UltraNerfDataset / ManifestSweepDataset
+SyntheticSweepDataset / UltraNerfDataset / ManifestSweepDataset /
+TrustedKidneyDataset / SegThyDataset / UltraBonesDataset
     └── SweepCase
          ├── Sweep: images + calibrated poses + pixel spacing
-         └── reference intensity/labels: evaluation only
+         └── reference intensity/labels: evaluation; labels also supervise training
+             where the adapter declares them trainable, and the nnU-Net export
+             can add the source volume as a training image (docs/nnunet.md)
 
 run_case: withhold frames → remove masks/reference metadata → Reconstructor.fit(Sweep)
          → intensity Volume → label Volume, by one of two routes:
@@ -32,9 +35,11 @@ per-frame masks, label names and phantom configuration before fitting. The inter
 prevent a caller from supplying a reference-derived grid; applications must preserve this boundary.
 The operational pipeline derives its grid exclusively from fitting frames, after withholding.
 
-The synthetic-only Lightning adapter explicitly designates simulated training/validation labels
-as supervised software-fixture targets after splitting subjects. Test labels remain reserved for
-evaluation. It rejects real datasets; real evaluation references cannot be reused as training targets.
+The Lightning segmentation data module designates training/validation labels as supervised targets
+after splitting subjects. It accepts synthetic datasets, whose simulated labels are software-fixture
+targets, and real datasets whose adapter declares `reference_labels_trainable = True` (TRUSTED, SegThy
+and UltraBones100k). The reference labels of any other real dataset are refused as training targets.
+Test labels remain reserved for evaluation. See [training](training.md#data-and-label-protocol).
 
 ## Independent modules
 
@@ -42,17 +47,28 @@ evaluation. It rejects real datasets; real evaluation references cannot be reuse
 | --- | --- |
 | `data/types.py`, `data/preprocess.py` | Validated arrays, physical grids, geometry-preserving crop/resize |
 | `data/synthetic.py`, `data/datasets/` | Deterministic fixtures; subject loading, inventories and splits |
+| `data/datasets/trusted.py`, `segthy.py`, `ultrabones.py`, `ultrabones_twin.py` | Real-data adapters: TRUSTED kidney and SegThy thyroid volumes resliced into posed sweeps, UltraBones100k tracked freehand sweeps with CT bone meshes, and the resliced twin of those records |
+| `data/reslice.py`, `data/freehand.py` | Posed 2D frames resliced from a 3D reference volume; hand-held trajectory and tracking-error model for such sweeps (`data=trusted_freehand`) |
 | `data/io.py` | Pickle-free sweep arrays, JSON metadata, NIfTI and case persistence |
 | `geometry/` | NumPy/PyTorch transforms, plane sampling, evaluation-only reference resampling |
 | `recon/base.py`, `recon/compounding.py` | Shared reconstruction contract and known-pose compounding |
+| `recon/cache.py`, `recon/digest.py` | Reconstruction cache keyed by exact inputs and parameters (see "Persistence and reproducibility"); content digests that bind cached volumes and checkpoints to their inputs |
+| `recon/idw.py`, `fourier_mlp.py`, `hashgrid.py`, `gaussian_field.py`, `compounding_idwfill.py` | Reconstructors ported from Tanish's benchmark (nearest/IDW, Fourier MLP, hash grid, scalar Gaussian field) and the compounding-plus-IDW hybrid; see [results_bench.md](results_bench.md) |
 | `recon/studio.py`, `studio_core.py`, `training/recon_module.py` | Adapted per-case neural ultrasound optimization and native model rendering; labelled display-volume surrogate |
 | `recon/implicitvol.py`, `implicitvol_core.py`, `training/implicitvol_module.py`, `training/percase.py` | Adapted ImplicitVol implicit volume on known poses (optional delta pose refinement); shared per-case Lightning fit helper |
 | `recon/ultragauss.py`, `ultragauss_core.py`, `training/ultragauss_module.py` | UltraGauss from the paper: Gaussian set, chi-square plane bounds, pair rasteriser, shadow, density control with Adam-state surgery, wall-clock snapshots |
 | `seg/base.py`, `seg/threshold.py`, `seg/postprocess.py` | Shared label contract, binary threshold baseline, and the largest-component step every whole-organ segmenter is scored after |
 | `seg/frames.py`, `seg/fusion.py` | Frames route: per-frame 2D segmentation of an images-only sweep, probability compounding onto the run grid (cache channel `frame_foreground_probability`), threshold and largest component |
+| `seg/medsam2.py`, `seg/prompts.py` | MedSAM2 promptable segmentation through the official fork and weights; box prompts |
+| `seg/nnunet.py`, `seg/frame_nnunet.py` | Official nnU-Net v2 model folders in the pipeline: 3D volumes (`seg=nnunet`) and 2D frames (`seg=frames_nnunet2d`); see [nnunet.md](nnunet.md) |
+| `training/nnunet_export.py`, `nnunet_volumes.py`, `nnunet_frames.py`, `nnunet_trainers.py` | nnU-Net raw-dataset export with subject-grouped splits (volume cases and frame cases) and SonoVision's nnU-Net trainer variants |
+| `cli/nnunet.py`, `cli/nnunet_export.py`, `cli/nnunet_frames.py` | `sonovision-nnunet` (plan, preprocess, train), `sonovision-nnunet-export` and `sonovision-nnunet-export-frames` |
+| `cli/sync.py` | `sonovision-sync`: push run outputs and the reconstruction cache to the team bucket, or pull them back ([compute.md](compute.md)) |
 | `training/`, `seg/dynunet.py` | Verified adapted Lightning/MONAI training, checkpoints and sliding-window inference |
 | `eval/segmentation.py` | The one label scorer every route, script and rescoring uses (reference lattice), label-error volumes, per-frame 2D Dice |
 | `eval/` | Metric definitions, withheld-frame protocol and strict JSON reports; `eval/support.py` is the common support (the compounding baseline's observed footprint) every method is scored on |
+| `eval/paired.py`, `eval/thresholds.py`, `eval/selection.py` | Paired bootstrap comparison of two runs on the same subjects; validation-chosen thresholds and rescoring of saved probabilities; checkpoint and model selection on validation subjects |
+| `eval/realism.py` | Acquisition statistics that compare real freehand sweeps with resliced ones ([realism.md](realism.md)) |
 | `pipeline.py` | Scientific orchestration and subject artifacts |
 | `cli/` | Hydra commands, selected subject splits and environment/config capture |
 | `viz/viewer.py` | Optional PyVista/VTK educational display and exports |

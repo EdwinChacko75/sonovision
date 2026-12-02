@@ -20,12 +20,12 @@ Nothing is refitted: every picture comes from a run directory and every number f
 pip install -e ".[web]"          # trame-pyvista and its trame stack, on top of the viz extra
 
 sonovision-web review --subject 263L \
-    compounding=outputs/trusted-dynunet-v1-test \
-    implicitvol=outputs/postseg-implicitvol-dynunet \
-    ultragauss=outputs/postseg-ultragauss100k-dynunet \
-    ultranerf=outputs/postseg-ultranerf-dynunet
+    compounding=outputs/trusted-dynunet-v1-test-lcc \
+    implicitvol=outputs/postseg-implicitvol-dynunet-lcc \
+    ultragauss=outputs/postseg-ultragauss100k-dynunet-lcc \
+    ultranerf=outputs/postseg-ultranerf-dynunet-lcc
 
-sonovision-web learn outputs/trusted-dynunet-v1-test --subject 263L        # predicted labels
+sonovision-web learn outputs/trusted-dynunet-v1-test-lcc --subject 263L    # predicted labels
 sonovision-web learn outputs/<a-segthy-or-synthetic-run> --labels reference  # expert labels, several structures
 
 make view MODE=review SUBJECT=263L RUNS="compounding=outputs/run-a implicitvol=outputs/run-b"
