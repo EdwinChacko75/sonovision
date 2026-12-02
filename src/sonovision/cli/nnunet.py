@@ -12,10 +12,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +32,7 @@ from sonovision.pipeline import DISCLAIMER
 from sonovision.training.nnunet_export import (
     NnUNetPaths,
     dataset_dir_name,
+    foreground_label_name,
     grouped_splits,
     read_splits,
     write_dataset_json,
@@ -38,6 +41,8 @@ from sonovision.training.nnunet_export import (
 from sonovision.utils.hydra import config_directory
 
 PROTOCOLS = ("fixed", "trusted_cv")
+
+log = logging.getLogger(__name__)
 
 
 def protocol_folds(
@@ -79,6 +84,67 @@ def protocol_folds(
     raise ValueError(f"nnunet.protocol must be one of {PROTOCOLS}")
 
 
+def export_label_name(settings: DictConfig) -> str:
+    """``nnunet.organ_name`` checked: the name of label 1 in ``dataset.json`` (``kidney`` when the key is absent)."""
+    return foreground_label_name(settings.get("organ_name", "kidney"))
+
+
+def export_data_terms(settings: DictConfig) -> str | None:
+    """``nnunet.data_terms`` checked: a string with surrounding whitespace removed, or ``None`` for no note.
+
+    ``DUA-bound data`` when the key is absent; null or a blank string turn the note off. Anything else
+    (``false``, a number) raises, so it is never written into ``dataset.json`` as text.
+    """
+    terms = settings.get("data_terms", "DUA-bound data")
+    if terms is None:
+        return None
+    if not isinstance(terms, str):
+        raise ValueError(f"nnunet.data_terms must be a string or null, got {terms!r}")
+    return terms.strip() or None
+
+
+def export_description(settings: DictConfig, sources: list[str]) -> str:
+    """``dataset.json``'s description: protocol and sources, then ``nnunet.data_terms`` when it is set.
+
+    nnU-Net copies ``dataset.json`` into every model folder, so the data-terms note travels with the model.
+    """
+    description = f"SonoVision export ({settings.protocol}; sources {', '.join(sources)})"
+    terms = export_data_terms(settings)
+    return description if terms is None else f"{description}; {terms}"
+
+
+def check_export_labelling(settings: DictConfig, dataset_description: Mapping[str, Any]) -> list[str]:
+    """Check ``nnunet.organ_name`` and ``nnunet.data_terms`` against what the dataset says about itself.
+
+    Both settings come from the experiment or the defaults, not from the dataset, so a config composed for
+    one dataset can label another. Raises ``ValueError`` when the dataset's licence names a DUA and the
+    terms do not: ``dataset.json`` travels with every model, and would describe DUA-bound data as free of
+    it. Returns warnings for the other mismatches (terms that name a DUA the licence does not have, and a
+    label name other than the dataset's own single foreground label).
+    """
+    organ, terms = export_label_name(settings), export_data_terms(settings)
+    licence = str(dataset_description.get("licence") or "")
+    name = dataset_description.get("name", "the dataset")
+    if "DUA" in licence and "DUA" not in (terms or ""):
+        raise ValueError(
+            f"{name} is under a data use agreement ({licence!r}), but nnunet.data_terms is {terms!r}; "
+            "it must name the DUA (default: 'DUA-bound data')"
+        )
+    warnings = []
+    if licence and "DUA" in (terms or "") and "DUA" not in licence:
+        warnings.append(f"nnunet.data_terms is {terms!r}, but the licence of {name} is {licence!r}")
+    labels = {str(value) for value in (dataset_description.get("labels") or {}).values()}
+    if len(labels) == 1 and organ not in labels:
+        warnings.append(f"nnunet.organ_name is {organ!r}, but {name} names its foreground label {labels.pop()!r}")
+    return warnings
+
+
+def checked_export_settings(settings: DictConfig, dataset_description: Mapping[str, Any]) -> None:
+    """Validate the label name and data terms and log their mismatches with the dataset, before any case is written."""
+    for warning in check_export_labelling(settings, dataset_description):
+        log.warning("%s (dataset.json is copied into every model folder)", warning)
+
+
 @hydra.main(version_base="1.3", config_path=config_directory(), config_name="config")
 def export_main(cfg: DictConfig) -> None:
     from sonovision.training.nnunet_volumes import export_volume_cases
@@ -86,6 +152,8 @@ def export_main(cfg: DictConfig) -> None:
     if cfg.subjects is not None:
         raise ValueError("the export takes its subjects from nnunet.protocol; configure the dataset via data.*")
     settings = cfg.nnunet
+    export_label_name(settings)  # a bad label name or data-terms value fails here, before any case is written
+    export_data_terms(settings)
     output = prepare_run(cfg)
     paths = NnUNetPaths.under(settings.root, settings.results)
     dataset_dir = paths.raw_dataset(int(settings.dataset_id), str(settings.dataset_name))
@@ -94,6 +162,7 @@ def export_main(cfg: DictConfig) -> None:
         raise FileExistsError(f"{dataset_dir} is not empty; set nnunet.overwrite=true to replace it")
     # Validate every input before touching an existing export; write beside it and swap at the end.
     dataset = instantiate(cfg.data)
+    checked_export_settings(settings, dataset.describe())
     subjects, folds = protocol_folds(dataset, str(settings.protocol), settings.splits_file)
     sources = [str(s) for s in OmegaConf.to_container(settings.sources, resolve=True)]  # type: ignore[union-attr]
     staging = dataset_dir.with_name(f".{dataset_dir.name}.staging-{os.getpid()}")
@@ -140,6 +209,7 @@ def finish_export(
     export. ``has_ignore=False`` leaves nnU-Net's ignore label undeclared, for exports that never write it.
     """
     settings = cfg.nnunet
+    check_export_labelling(settings, dataset_description)  # raises before anything is written or swapped
     splits = grouped_splits(manifest["case_to_subject"], folds)
     record = {
         "protocol": str(settings.protocol),
@@ -153,9 +223,10 @@ def finish_export(
         staging,
         num_training=len(manifest["cases"]),
         has_ignore=has_ignore,
+        organ_name=export_label_name(settings),
         extra={
             "name": dataset_dir_name(int(settings.dataset_id), str(settings.dataset_name)),
-            "description": f"SonoVision export ({settings.protocol}; sources {', '.join(sources)}); DUA-bound data",
+            "description": export_description(settings, sources),
         },
     )
     write_splits(staging, splits)

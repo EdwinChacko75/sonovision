@@ -15,7 +15,13 @@ from hydra.utils import instantiate
 from omegaconf import DictConfig, OmegaConf
 
 from sonovision.cli.common import prepare_run, sync_run_outputs
-from sonovision.cli.nnunet import finish_export, protocol_folds
+from sonovision.cli.nnunet import (
+    checked_export_settings,
+    export_data_terms,
+    export_label_name,
+    finish_export,
+    protocol_folds,
+)
 from sonovision.pipeline import DISCLAIMER
 from sonovision.training.nnunet_export import NnUNetPaths
 from sonovision.utils.hydra import config_directory
@@ -30,6 +36,8 @@ def main(cfg: DictConfig) -> None:
     settings = cfg.nnunet
     if str(settings.protocol) != "fixed":
         raise ValueError("the frames export uses nnunet.protocol=fixed: train and val subjects of nnunet.splits_file")
+    export_label_name(settings)  # a bad label name or data-terms value fails here, before any case is written
+    export_data_terms(settings)
     output = prepare_run(cfg)
     paths = NnUNetPaths.under(settings.root, settings.results)
     dataset_dir = paths.raw_dataset(int(settings.dataset_id), str(settings.dataset_name))
@@ -38,6 +46,7 @@ def main(cfg: DictConfig) -> None:
         raise FileExistsError(f"{dataset_dir} is not empty; set nnunet.overwrite=true to replace it")
     # Validate every input before touching an existing export; write beside it and swap at the end.
     dataset = instantiate(cfg.data)
+    checked_export_settings(settings, dataset.describe())
     # The split file's test subjects are never read: protocol_folds returns train and val subjects only.
     subjects, folds = protocol_folds(dataset, "fixed", settings.splits_file)
     staging = dataset_dir.with_name(f".{dataset_dir.name}.staging-{os.getpid()}")
