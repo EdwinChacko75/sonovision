@@ -281,3 +281,7 @@ the test kidneys are scored once, after the choice is written down.
 3. **Model.** The highest validation 3D Dice wins; models within `B` of it tie, and the simplest wins
    the tie (nnU-Net 2D, then the ResNet-34 U-Net, then the SAM 2 U-Net).
 4. **Threshold.** Tuned afterwards on the chosen validation run (`scripts/tune_foreground_threshold.py`).
+
+Outcome on TRUSTED: nnU-Net 2D was locked by these rules and scored once on the test kidneys. The
+result, a negative one for the frames route, is in `docs/results_trusted.md` ("Frames route (2D
+segment, then compound): locked test").
