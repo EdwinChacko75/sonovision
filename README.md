@@ -26,7 +26,7 @@ medical imaging libraries and PyVista/VTK.
 | **Implemented, scientifically unvalidated** | Reconstruction/segmentation accuracy and viewer anatomy. Execution is tested on generated phantoms and one external simulated liver case; real anatomical validity has not been established. Learned kidney segmentation has been measured only on resliced TRUSTED sweeps ([docs/results_trusted.md](docs/results_trusted.md), [docs/nnunet.md](docs/nnunet.md)), not on freehand ultrasound. The only freehand measurements of learned segmentation are two bone-surface models scored on one UltraBones100k test specimen: an adapted DynUNet ([docs/datasets.md](docs/datasets.md#ultrabones100k-real-tracked-freehand-sweeps-ct-bone-reference)) and an official nnU-Net ([docs/nnunet.md](docs/nnunet.md#result-one-run-2026-12-01)). Neither is a benchmark. |
 | **Integrated research methods** | The Studio (Ultra-NeRF) and ImplicitVol adaptations, UltraGauss written from its paper, the faithful MedSAM2 integration and the official nnU-Net v2 integration ([docs/nnunet.md](docs/nnunet.md)) are separate supported methods. |
 | **Unimplemented research methods** | Faithful original Ultra-NeRF. |
-| **Blocked real-data integrations** | Source-specific adapters need permitted, complete data and verified poses, spacing/calibration, subject identities and reference registration. Real-data training additionally needs a separate authorized supervision protocol. |
+| **Blocked real-data integrations** | Source-specific adapters need permitted, complete data and verified poses, spacing/calibration, subject identities and reference registration. Real-data training is admitted per dataset: its adapter must declare the reference labels trainable, as TRUSTED, SegThy and UltraBones100k do ([training](docs/training.md)). |
 
 Compounding is a conventional fixed-kernel splatting baseline: choosing Gaussian weights does
 **not** implement UltraGauss. The MONAI DynUNet baseline is an adapted Lightning implementation;
@@ -343,6 +343,7 @@ mypy
 These checks establish software contracts, not scientific validity. See [architecture](docs/architecture.md),
 [coordinate/tensor conventions](docs/conventions.md), [datasets](docs/datasets.md),
 [evaluation](docs/evaluation.md), [sweep realism](docs/realism.md), [training](docs/training.md), [assumptions](docs/assumptions.md),
-[method provenance](docs/research_methods.md), [continuation priorities](docs/implementation_plan.md)
+[method provenance](docs/research_methods.md), the [report outline](docs/report_outline.md) (what each result supports),
+[open work and continuation priorities](docs/implementation_plan.md)
 and the [reconstruction onboarding briefing](docs/onboarding_reconstruction.md) for new team members.
 [HANDOFF.md](HANDOFF.md) contains dated implementation evidence and historical context.

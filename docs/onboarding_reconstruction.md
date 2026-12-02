@@ -727,9 +727,7 @@ with `sonovision-sync push-cache` and `pull-cache`. `docs/compute.md` has the de
 ## 8. Current numbers and open questions (as of 2026-11-29, after the audit revision)
 
 This section is frozen at 2026-11-29: the table and the summary below carry no number measured later.
-Later results are in `docs/results_trusted.md` under
-["3D nnU-Net on four of these volumes"](results_trusted.md#3d-nnu-net-on-four-of-these-volumes-8-kidneys-2026-11-30)
-and
+Later results are in [`docs/results_trusted.md`](results_trusted.md), in its 3D nnU-Net section and under
 ["Frames route (2D segment, then compound): locked test"](results_trusted.md#frames-route-2d-segment-then-compound-locked-test-8-kidneys-2026-12-01),
 and in [`docs/nnunet.md`](nnunet.md). Check those documents before quoting a number from this section.
 
