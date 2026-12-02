@@ -208,7 +208,8 @@ Only `frames_nnunet2d` is official nnU-Net. The other three are adapted models i
   The record (name, source URL, SHA-256, licence, `research_only`) is kept in the checkpoint and in
   every run's metadata (`frame_segmentation.frame_segmenter.pretrained_weights`). MedSAM2 weights are
   research-only and carry `research_only: true`. Loading a checkpoint never needs the weight file.
-- **Checkpoints.** Both keys default to `null` (only `last.ckpt`). The ResNet-34 and SAM 2 recipes set
+- **Checkpoints.** Both keys default to `null` (only `last.ckpt`). The parity recipe sets
+  `training.checkpoint_every_n_epochs: 5`. The ResNet-34 and SAM 2 recipes set
   `training.checkpoint_every_epoch_until: 30` and `checkpoint_every_n_epochs: 5`, which keep
   `checkpoints/epochNNN.ckpt` (weights only; `NNN` is the zero-based epoch) every epoch to 30 and every
   5 after, beside `last.ckpt`. `training_curve.json` has every epoch's `val/dice2d_pooled` (foreground
