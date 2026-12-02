@@ -49,14 +49,15 @@ paper", and "significant" without the patient-level test beside it.
   patient and on every reconstruction, and its score barely changes between compounding, ImplicitVol
   and UltraGauss. About 0.90 Dice, not the test figure, is what to expect on unseen TRUSTED kidneys.
   A 3D nnU-Net trained on source volumes only, which saw no reconstruction, gives the same picture:
-  no neural volume scores above compounding, and Ultra-NeRF scores lower.
+  no neural volume scores measurably above compounding, and Ultra-NeRF scores lower.
 - **Do not say** that this ranks compounding, ImplicitVol and UltraGauss against each other (they
-  are within 0.005 Dice under both models), or that training on reconstructions is shown to help
-  (the two models also differ in seed and GPU, and that question is the pending ablation's).
+  are within 0.005 Dice on average under both models), or that training on reconstructions is shown
+  to help (the two models also differ in training-set size, seed, GPU and scoring code, and the
+  claim rule is open).
 - **Limits.** Development result: the test kidneys had been looked at before this model was trained.
   One nnU-Net training run, 6 patients. The DynUNet row quoted beside it is the best of three seeds. It compares two training recipes, not two architectures. Both
   segmenters were trained on compounded volumes, so the per-reconstruction rows do not rank the
-  reconstruction methods; the source-only model checks that caveat with one seed. A predictor that ignores the image scores 0.58 from sweep placement alone.
+  reconstruction methods; the source-only model tests one form of that caveat, with one seed. A predictor that ignores the image scores 0.58 from sweep placement alone.
   It is not comparable with the TRUSTED paper's figure.
 - **Where.** [nnunet.md](nnunet.md#trusted-kidney-result-fixed-split-2026-11-30) (result, six
   limits, provenance) and its [source-only section](nnunet.md#source-only-segmenter-dataset509-2026-12-02);

@@ -418,12 +418,17 @@ the same way):
 - **A segmenter that saw no reconstruction gives the same picture.** A 3D nnU-Net trained on the
   source volumes only (Dataset509; same recipe, one seed, also a development result) scores 0.899 on
   compounding, 0.895 on ImplicitVol, 0.899 on UltraGauss-100k, 0.900 on UltraGauss-300k and 0.825 on
-  Ultra-NeRF. ImplicitVol and both UltraGauss volumes are within 0.005 of compounding, with
-  patient-clustered intervals that include zero; Ultra-NeRF is lower on 8 of 8 kidneys (-0.074
-  [-0.115, -0.030], p = 0.031). So under neither segmenter does a neural volume score above
-  compounding. The source-only model is about 2 points below the model of the table on every
-  reconstruction (5 on Ultra-NeRF) and 0.908 against 0.913 on the source volumes. Table, intervals
-  and limits: [nnunet.md](nnunet.md#source-only-segmenter-dataset509-2026-12-02).
+  Ultra-NeRF. ImplicitVol and both UltraGauss volumes are within 0.005 of compounding on average
+  (UltraGauss-300k +0.001), with patient-clustered intervals that include zero; Ultra-NeRF is lower
+  on 8 of 8 kidneys (-0.074 [-0.115, -0.030], p = 0.031). So under neither nnU-Net does a neural
+  volume score measurably above compounding. This shows the near-tie does not depend on training on
+  compounded volumes; it does not remove the caveat, since compounding is also the reconstruction
+  closest to the source volumes. The source-only model is about 2 points below the model of the
+  table on every reconstruction (5 on Ultra-NeRF): the intervals exclude zero, but the patient-level
+  p is 0.062 to 0.094 on four of the five rows (Ultra-NeRF 0.031), so whether this counts as shown
+  depends on the open claim rule, and its cause is not isolated. On the source volumes the two score
+  0.908 and 0.913. Table, intervals and limits:
+  [nnunet.md](nnunet.md#source-only-segmenter-dataset509-2026-12-02).
 - The figure to expect on unseen TRUSTED kidneys is about 0.90: the mean over all 17 held-out
   kidneys (validation and test, 12 patients) is 0.904, with a 95 % patient-clustered bootstrap
   interval of 0.865 to 0.931 (weighted by patient: 0.907, t-interval 0.875 to 0.939). The test set

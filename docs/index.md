@@ -84,8 +84,9 @@ On all 59 kidneys (no trained model): threshold 0.256 ± 0.058, MedSAM2 0.666 ±
 **These rows do not rank the reconstruction methods.** Both segmenters were trained on compounded
 volumes, so each row measures how a compounding-trained model transfers. A 3D nnU-Net trained on
 source volumes only (one seed, development result) gives the same picture: ImplicitVol and both
-UltraGauss volumes within 0.005 Dice of compounding, Ultra-NeRF lower on 8 of 8 kidneys
-([nnunet.md](nnunet.md#source-only-segmenter-dataset509-2026-12-02)). The table and its notes are
+UltraGauss volumes within 0.005 Dice of compounding on average, Ultra-NeRF lower on 8 of 8 kidneys
+([nnunet.md](nnunet.md#source-only-segmenter-dataset509-2026-12-02)). That shows the near-tie does not
+depend on training on compounded volumes; it does not make the rows a ranking. The table and its notes are
 in [results_trusted.md](results_trusted.md#3d-nnu-net-on-these-volumes-8-kidneys-2026-11-30-and-2026-12-02); MedSAM2 on the same volumes is in
 [the table above it](results_trusted.md#segmentation-on-the-reconstructed-volumes-8-kidneys-2026-11-27).
 

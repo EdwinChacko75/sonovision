@@ -434,7 +434,10 @@ Provenance of this result:
 ### Source-only segmenter (Dataset509, 2026-12-02)
 
 Status: measured once (one model, one seed). It is a development result like the table above: the
-test kidneys had been looked at before it was trained, and limits 1 to 6 apply to it as well.
+test kidneys had been looked at before it was trained. Limits 1, 2 and 5 apply to it as well
+(sweep placement, resliced sweeps, small sample); the numbers inside limits 3 and 6 were measured on
+the Dataset501 model only, and limit 4 concerns the DynUNet comparison, which this section does not
+make.
 
 Why it was run: both segmenters of the table above saw compounded volumes in training and no neural
 volume, so their rows measure how a compounding-trained model transfers to each reconstruction and
@@ -455,7 +458,9 @@ What was run:
   compounding) first, then the 8 test kidneys once on compounding, on the saved ImplicitVol,
   UltraGauss-100k, UltraGauss-300k and Ultra-NeRF volumes (nothing refitted), and on the source
   volumes.
-- **Comparison.** Each row against the Dataset501 row of the table above, and each reconstruction
+- **Comparison.** Planned before training: each row against the Dataset501 row of the table above,
+  and the compounding row against the two ablation arms below (not yet done; the ablation's scores
+  are not checked). Added after scoring had finished: each reconstruction and the source volumes
   against compounding under the same model. Paired bootstrap that resamples the 6 patients (10,000
   resamples, seed 0) on the per-kidney differences, and the exact sign-flip test on the 6 patient
   means (smallest attainable p = 0.031). Which of the two decides a claim is under review
@@ -474,9 +479,7 @@ Whole-organ Dice on the 8 test kidneys, mean ± SD over kidneys:
 
 - The source-volume row uses part (a) of the audit's `truevol.py` line for line, with only the model
   folder changed: the whole source volume at 1 mm, threshold 0.5, largest component, Dice on the raw
-  lattice. It computes Dice only. Its Dataset501 value, 0.913, is the audit's (limit 6). The
-  comparison against Dataset501 was planned before training; the one against compounding was added
-  afterwards.
+  lattice. It computes Dice only. Its Dataset501 value, 0.913, is the audit's (limit 6).
 - Validation (9 kidneys, compounding): 0.865 ± 0.078 against 0.889 ± 0.073 for Dataset501, -0.025
   [-0.036, -0.015], p = 0.031, lower on 8 of 9 kidneys.
 - MSSD and HD95 are higher (worse) for the source-only model than for Dataset501 in every
@@ -486,26 +489,45 @@ Whole-organ Dice on the 8 test kidneys, mean ± SD over kidneys:
 
 What the result supports:
 
-- **Without compounded volumes in training, no neural volume scores above compounding either.**
-  ImplicitVol and both UltraGauss volumes are within 0.005 Dice of compounding, and every interval
-  of those differences includes zero. Ultra-NeRF is lower than compounding on 8 of 8 kidneys.
-  This is the same picture as the table above, so the training-domain caveat does not explain the
-  near-tie there. It does not rank compounding, ImplicitVol and UltraGauss against each other.
+- **Without compounded volumes in training, no neural volume scores measurably above compounding
+  either.** On average ImplicitVol is 0.004 below compounding, UltraGauss-100k level with it and
+  UltraGauss-300k 0.001 above it, and every interval of those differences includes zero (per kidney
+  the differences range from -0.030 to +0.013). Ultra-NeRF is lower than compounding on 8 of 8
+  kidneys. This is the same picture as the table above, so the near-tie there does not depend on
+  training on compounded volumes. It does not remove the training-domain caveat: a model trained on
+  source volumes is not neutral either, because compounding is the reconstruction closest to the
+  source volume (3D SSIM 0.945 on the common support, against 0.913 to 0.933), and this is one seed.
+  It does not rank compounding, ImplicitVol and UltraGauss against each other.
 - The Dataset501 model scores about 2 points higher on every reconstruction, and about 5 on
-  Ultra-NeRF; on the source volumes the two are within 0.005. This fits adding reconstructions to
-  training, but the two models also differ in seed and GPU. The ablation below holds those fixed.
-  Whether the 2-point differences count as shown depends on the claim rule: their intervals exclude
-  zero, while their patient-level p is 0.062 to 0.094.
+  Ultra-NeRF; on the source volumes the two are within 0.005. Whether the 2-point differences count
+  as shown depends on the claim rule: their intervals exclude zero, while their patient-level p is
+  0.062 to 0.094 (Ultra-NeRF 0.031). The cause is not isolated. Besides adding the reconstructions,
+  the two models differ in training-set size (84 cases against 42), seed, GPU and the code version
+  the rows were scored with. The closest controlled comparison is this model against the ablation's
+  `mixed` arm (same seed and initial weights, same training cases plus the reconstructions; it still
+  differs in GPU and set size), which is planned and not yet done.
 
-Records: runs `outputs/study509-src_only-val`, `outputs/study509-src_only-test-lcc`,
-`outputs/study509-src_only-postseg-<method>-lcc` and `outputs/study509-src_only-truevol/truevol.json`;
-model `outputs/nnunet/Dataset509_TrustedKidneySourceOnly`; paired statistics
-`outputs/validation-20261130/coordinator/source-only/*.json`; scoring script
-`outputs/validation-20261130/coordinator/score_source_only.sh`. These are not yet in the bucket.
+Records (under `outputs/`, not yet in the bucket; `V/` = `outputs/validation-20261130/`):
 
-Provenance: code 2da3708 on the branch `feat/nnunet-source-ablation`, not on main (it adds
-`sonovision-nnunet derive`, `--arm` and `--seed`); every run folder records 2da3708, clean.
-`checkpoint_final.pth` sha256 `4b28b093…39ff8d`.
+- Runs `study509-src_only-val`, `study509-src_only-test-lcc`,
+  `study509-src_only-postseg-<method>-lcc` and `study509-src_only-truevol/truevol.json`; model
+  `nnunet/Dataset509_TrustedKidneySourceOnly`.
+- Scripts `V/coordinator/score_source_only.sh` (validation, test and neural rows; log
+  `study509/score.log`) and `V/coordinator/truevol_src_only.py` (source-volume row).
+- Paired statistics `V/coordinator/source-only/*.json`. The two source-volume files
+  (`test_source_volume.json`, `within_source_volume.json`) were computed from per-kidney files that
+  are kept in `V/coordinator/source-only/truevol-inputs/`; the paths written inside them point to a
+  temporary copy of the same files.
+
+Provenance:
+
+- **Code.** 2da3708 on the branch `feat/nnunet-source-ablation`, not on main (it adds
+  `sonovision-nnunet derive`, `--arm` and `--seed`). The validation and compounding test folders
+  record 2da3708, clean. Each neural-volume folder's record is that of its last kidney only (as for
+  Dataset501); `score_source_only.sh` refuses to start unless the code is at 2da3708 and clean, and
+  `study509/score.log` records that commit. The source-volume row has no run record: it was run with
+  `truevol_src_only.py` on the same checkpoint.
+- **Model.** `checkpoint_final.pth` sha256 `4b28b093…39ff8d`.
 
 ### Pending as of 2026-12-02 (no result yet)
 

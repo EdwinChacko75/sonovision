@@ -27,8 +27,9 @@ the bucket.
 - **Rule for claiming a difference between two runs.** The interval-only rule is under review (the
   `scripts/paired_bootstrap.py` entry of [evaluation.md](evaluation.md) states the rule and carries the
   review note). Once decided: state the
-  rule there, revisit the one sentence that depends on it (2D mirroring off, in the frames-route
-  section of results_trusted.md), and make `scripts/paired_bootstrap.py` refuse or label a sign-flip
+  rule there, revisit the sentences that depend on it (2D mirroring off, in the frames-route
+  section of results_trusted.md; the source-only model against Dataset501, in the source-only
+  section of nnunet.md and the 3D nnU-Net section of results_trusted.md), and make `scripts/paired_bootstrap.py` refuse or label a sign-flip
   test over kidneys.
 - **Whether the audit report and the validation study reports move into Git.** They are under
   `outputs/audit-nnunet-report/` and `outputs/validation-20261130/reports/`, in the private bucket.
