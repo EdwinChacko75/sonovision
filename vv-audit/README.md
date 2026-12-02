@@ -81,8 +81,8 @@ and the missing caveats in the frames-route section. The placement floor and the
 | Folder | Contents |
 |---|---|
 | `RESULTS.md` | What each script's raw output checked and found, with its gate counts |
-| `audit/` | First pass: `PLAN.md`, `FINDINGS.md` (F-01 to F-11, Phases A–C), `scripts/` |
-| `audit-v2/` | Second pass: `STATUS.md` (follow-through on PR #22 and on `371a4dc`), `PLAN.md`, `FINDINGS.md` (F-12 onwards), `HANDOVER.md` (what is still open, for Edwin), `scripts/` |
+| `audit/` | First pass: `PLAN.md`, `FINDINGS.md` (F-01 to F-11, Phases A–C) |
+| `audit-v2/` | Second pass: `STATUS.md` (follow-through on PR #22 and on `371a4dc`), `PLAN.md`, `FINDINGS.md` (F-12 onwards), `HANDOVER.md` (what is still open, for Edwin) |
 
 The files are copied unchanged from Arshan's workspace, so the paths inside them (`E:/MIE429-data/...`,
 "from `MIE429/`") are that machine's, and the docs cite commits and bucket listings as of 30 Nov and 1 Dec.
@@ -90,12 +90,13 @@ The files are copied unchanged from Arshan's workspace, so the paths inside them
 **Not included, on purpose:** figures, any image of patient data, derived masks or meshes, and the run
 records themselves. The TRUSTED data use agreement forbids redistribution; images may appear only in
 presentations and publications, with the citation (Ndzimbong et al., *Sci Data* 12:615, 2025). The
-scripts' raw outputs (the `out/` folders the docs refer to) aren't included either: they're summarized in
-`RESULTS.md`, and `.gitignore` keeps them out.
+audit scripts and their raw outputs (the `scripts/` and `out/` folders the docs refer to) aren't included
+either: the results are in the two `FINDINGS.md` files and `RESULTS.md`, Arshan can send a copy of
+either, and `.gitignore` keeps both out.
 
 ## Rerunning
 
-- Every script takes its paths as arguments; each docstring has its command line, and both `FINDINGS.md`
+- The scripts aren't in the repo; ask Arshan for a copy. Every script takes its paths as arguments; each docstring has its command line, and both `FINDINGS.md`
   files end with a "Rerun" section. The inputs are run records pulled from the bucket (download commands in
   `audit-v2/STATUS.md`, "Rerun") and TRUSTED masks read from the archive with `audit/scripts/zip_s3_members.py`.
 - Run Python with `-I` (and `-B`) because the scripts read downloaded data. The second-pass scripts take a

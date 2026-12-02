@@ -1,4 +1,5 @@
-# The audit scripts' raw outputs (per-kidney and per-frame JSON, CSV, logs). They hold local paths
-# and are summarized in RESULTS.md; regenerate them with the scripts.
+# The audit scripts and their raw outputs (per-kidney and per-frame JSON, CSV, logs) stay in Arshan's
+# workspace. The two FINDINGS.md files and RESULTS.md carry the results; the outputs also hold local paths.
+scripts/
 out/
 __pycache__/

@@ -3,7 +3,8 @@
 The audit scripts write their raw outputs to an `out/` folder next to `scripts/`: per-kidney and per-frame JSON, CSV and logs (134 files, 6.3 MB as of 1 Dec). They aren't in the repo, for three reasons: they're large, they
 contain paths on Arshan's machine, and the numbers that matter are already in the two `FINDINGS.md` files.
 This page lists what each output checked and what it found. To regenerate one, use the command in its
-script's docstring or in the "Rerun" sections of `FINDINGS.md`. Arshan can also send a copy.
+script's docstring or in the "Rerun" sections of `FINDINGS.md`. The scripts aren't in the repo either;
+Arshan can send a copy of the scripts or their outputs.
 
 A *gate* is an assertion a script checks before it reports anything, usually that it reproduces a recorded
 number exactly. If a gate fails, the script stops.
