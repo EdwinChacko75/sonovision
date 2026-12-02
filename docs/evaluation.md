@@ -1,7 +1,7 @@
 # Evaluation protocol
 
 SonoVision is an educational research prototype. These metrics validate software and describe
-synthetic experiments; they do not establish clinical validity or real anatomical accuracy.
+experiments on synthetic data and on public research datasets; they do not establish clinical validity or real anatomical accuracy.
 
 ## Separation of fitting and evaluation
 
@@ -200,7 +200,7 @@ any of them creates a new protocol version; results across versions are not comp
 | withheld planes | `withheld_fraction=0.1`, deterministic, stratified per sweep (`seed=0`) | the fan sweep's planes are oblique to both linear sweeps |
 | split | `split_seed=0`, fractions 0.7 / 0.15 / 0.15, **grouped by patient** (`dataset.groups`) | both kidneys of a patient stay together |
 | reconstruction grid | from fitting frames only, 1.0 mm (`recon.grid_spacing_xyz`) | never from the reference |
-| segmentation metrics | whole-kidney Dice, MSSD mm (mean symmetric surface distance), HD95 mm on the reference grid, after keeping the largest 26-connected foreground component for every segmenter | surface distances in mm, not voxels; the same post-processing for every segmenter |
+| segmentation metrics | whole-kidney Dice, MSSD mm (mean symmetric surface distance), HD95 mm on the reference grid, after keeping the largest foreground component: 26-connected for DynUNet, nnU-Net, MedSAM2 and the frames route; the threshold baseline keeps its largest 6-connected component after hole filling and a size filter (`seg/threshold.py`) | surface distances in mm, not voxels; the same step for every learned segmenter |
 | reconstruction metrics | withheld-plane PSNR/SSIM; 3D SSIM/PSNR to the source volume on the common support (`reference_common/*`), with the rest reported apart (`reference_unobserved/*`) | the source volume generated the frames, so 3D similarity is well defined; the common support is the same voxels for every method |
 | prompts (MedSAM2 only) | `reference_oracle`, `margin_vox=3` | recorded in every report as a user-interaction stand-in |
 | reporting | `sonovision-results` on the **test** split, common subjects, mean ± sample std (`ddof=1`), undefined counted | paired comparison |
@@ -314,8 +314,9 @@ reference [6] (Heyer et al.) motivates it.
 ## Visual error reports
 
 With `[viz]` installed and `diagnostics.enabled=true`, evaluation/reconstruction/checkpoint
-inference writes `<subject>/diagnostics/` after scoring and artifact persistence. The three smoke
-presets enable this optional feature. Plotting does not change predictions, metric definitions,
+inference writes `<subject>/diagnostics/` after scoring and artifact persistence. The smoke
+presets `synthetic_smoke`, `synthetic_train_smoke`, `ultra_nerf_liver_smoke`, `trusted_smoke`,
+`ultranerf_studio_smoke` enable this optional feature; the other smoke presets leave it off. Plotting does not change predictions, metric definitions,
 fitting inputs, split selection or `processing_seconds` (which excludes export/plotting time).
 
 - `frame_scores.png`: all withheld frames in acquisition order, with MAE and existing PSNR/SSIM.

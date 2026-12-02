@@ -117,8 +117,8 @@ can never match a specific realisation pixel for pixel.
 
 Tanish's cross-sweep experiment is the cleanest evidence we have for the first three points.
 On the UltraNeRF-Studio simulated liver, sweep `r2` covers the same region as `l2` with the
-beam tilted 13 degrees differently. Fitting on all of `l2` and predicting `r2` costs every
-method 6 to 8 dB even though the nearest observed point is on average 1 mm away
+beam tilted 13 degrees differently. Fitting on all of `l2` and predicting `r2` costs the four
+methods below 4.8 to 7.7 dB even though the nearest observed point is on average 1 mm away
 (`results/SUMMARY.md`, merged into this repository with the rest of his benchmark; the package
 runs the same split with `+experiment=bench_e3_cross`):
 
@@ -145,7 +145,7 @@ protocol states this caveat on every result (`docs/evaluation.md`).
 | data | frames disagree? | what wins | evidence |
 |---|---|---|---|
 | resliced 3D volumes (TRUSTED, SegThy, UltraGauss "Dataset A") | no | explicit interpolation or a high-frequency intensity field | on the TRUSTED test split compounding 34.1 dB, our ImplicitVol 33.8 dB, our UltraGauss 35.2 to 35.4 dB at one hour; UltraGauss 0.99 SSIM on fetal volumes in its paper |
-| dense single sweep of real freehand frames | mildly, within a sweep | interpolation while gaps are smaller than the kernel, fields beyond | Tanish's gap benchmark: compounding 31.8 dB at 1.7 mm, 14 dB at 10.5 mm; IDW 31.5 to 24.6 dB |
+| dense single sweep, simulated B-mode (the simulated liver) | mildly, within a sweep | interpolation while gaps are smaller than the kernel, fields beyond | Tanish's gap benchmark: compounding 31.8 dB at 1.7 mm, 14 dB at 10.5 mm; IDW 31.5 to 24.6 dB |
 | real tracked freehand sweeps of a real specimen (UltraBones100k) | yes, between passes and with tracking error | not known: only compounding is measured there, the neural methods have not been run | first compounding smoke on one fibula sweep: 21.6 dB, 0.56 SSIM on withheld planes, against 34 dB, 0.87 for the same compounder on resliced kidneys (`docs/datasets.md`); compounding on more records, real against resliced, in `docs/realism.md` |
 | multiple sweeps from different angles | yes | a model with beam direction in it, in principle | Ultra-NeRF paper, 0.45 to 0.54 SSIM on novel views (its Table 1, as cited in `docs/results_trusted.md`); nothing we run beats 26 dB cross-sweep on the simulated liver |
 
@@ -182,7 +182,7 @@ best method at 1.7 mm gaps on the simulated liver (31.7 to 31.8 dB) and drops to
 because unobserved voxels stay empty beyond the 1.5 mm kernel; IDW degrades gracefully
 (31.5 to 24.6 dB) because it always has a neighbour. On SegThy, 32 real thyroid scans resliced
 at 1 mm, the same ordering holds: IDW 24.8 to 18.9 dB from 2.4 to 11.6 mm gaps, compounding
-21.1 dB then about 16 dB once the gap exceeds the kernel. Our TRUSTED reslices are 1.35 mm
+21.1 dB then about 16 dB once the gap exceeds the kernel. Our TRUSTED reslices are 1.37 mm
 apart along the linear sweeps, inside the kernel, which is why the default never hurt us
 there. On real freehand data it would. `+experiment=gap_trusted` now runs the same gap test on
 resliced kidneys for every reconstructor (section 5.5).
@@ -232,7 +232,7 @@ machine. Peak GPU memory is 203 MB.
 **Exported volume.** An acoustic field is not a unique B-mode volume, so the reconstructor
 renders the fitting planes from the model, compounds them with nearest splatting, and labels
 the result a display surrogate (`volume_semantics` in `membership.json`). Withheld planes are
-scored from the model renderer, never from that surrogate. The fitting planes are 1.35 mm apart
+scored from the model renderer, never from that surrogate. The fitting planes are 1.37 mm apart
 and the grid is 1 mm, so the surrogate shows stripes; its 3D SSIM (0.32 on the test split) is
 partly that export, not only the renderer (`scripts/recon_figures.py volume` shows it).
 Rendering a denser plane set at export is the open fix.
@@ -397,7 +397,7 @@ metric; the file records the hash of the `metrics.json` it was computed beside a
 if that file changes).
 
 **Surface distances.** `mssd_mm` averages the two directed mean distances; MONAI's symmetric
-ASSD pools them and runs 16 to 45 % higher on these masks (DynUNet 4.84 against 6.16 mm). Never
+ASSD pools them and runs 16 to 45 % higher on these masks (DynUNet, raw argmax masks: 4.84 against 6.16 mm). Never
 set one beside the other. **SSIM window.** Uniform 7 by 7 windows (below); with a Gaussian window
 3D SSIM gaps of 0.01 or less can change sign, so treat them as ties.
 
@@ -489,9 +489,9 @@ exact poses and no view dependence.
 | withheld planes | `withheld_fraction=0.1`, deterministic and stratified per sweep with `seed=0`; 25 frames per kidney (10 + 10 + 5) never seen by the model |
 | grid | 1.0 mm, built from the fitting frames only |
 | split | `split_seed=0`, 70/15/15, grouped by patient so both kidneys of one person stay together; test = 263L, 263R, 443R, 711L, 738R, 466L, 466R, 721L |
-| reconstruction metrics | withheld PSNR and SSIM; 3D SSIM and PSNR to the source volume over its support |
-| segmentation metrics | whole-kidney Dice, MSSD, HD95 in millimetres on the reference grid |
-| reporting | `sonovision-results` on the test split, common subjects, mean and standard deviation |
+| reconstruction metrics | withheld PSNR and SSIM; 3D SSIM and PSNR to the source volume on the common support (`reference_common/*`), the rest reported apart |
+| segmentation metrics | whole-kidney Dice, MSSD, HD95 in millimetres on the reference grid, after keeping the largest foreground component (26-connected for the learned segmenters) |
+| reporting | `sonovision-results` on the test split, common subjects, mean and sample standard deviation (`ddof=1`), undefined values counted |
 
 Changing any row creates a new protocol version, and numbers across versions are not compared.
 
@@ -523,7 +523,7 @@ common support):
 
 **Memorisation, not interpolation.** With 0.6 mm slices in every family, the on-lattice test
 planes sample exactly the positions the model was fitted on. ImplicitVol's on-lattice 0.934 is
-at or above the published 0.685 and 0.960, but half a slice away it drops to 0.528 on all three
+above the published orthogonal 0.685 and below the published seen-plane 0.960, but half a slice away it drops to 0.528 on all three
 kidneys, and its 1 mm volume reaches only 0.38 SSIM against the source. Compounding and
 Ultra-NeRF move by less than 0.01. The published protocol cannot tell storage from
 reconstruction, so the off-lattice column and the 3D SSIM are the numbers to quote.
@@ -583,14 +583,14 @@ when null). Frames of other sweeps are dropped so the block is a genuine gap. Th
 
 `docs/results_bench.md` has the reproduction tables and `scripts/compare_bench_results.py`
 checks a pipeline multirun against his `results/*/results.jsonl`. Buffer `b` on `gap_trusted`
-puts the nearest fitted frame `(b + 1) * 1.35 mm` from the block edge.
+puts the nearest fitted frame `(b + 1) * 1.37 mm` from the block edge.
 
 ### 5.6 Data beyond TRUSTED
 
 | adapter | what it is | frames | reference | status |
 |---|---|---|---|---|
 | `data=ultra_nerf` / `ultra_nerf_bench` | UltraNeRF-Studio simulated liver | simulated B-mode sweeps `l2`, `r2` | none | strict default quarantines the sheared `l2` sweep; the bench view admits it (`rigid_atol: 0.02`) with his 4x downsample and 139 mm depth (`docs/datasets.md`) |
-| `data=segthy`, `segthy_network` | SegThy thyroid (Krönke et al. 2022, CC BY): 32 expert-labelled and about 505 network-labelled 3D scans | resliced, like TRUSTED; defaults reproduce his `bench/segthy.py` frame for frame | expert or network 3D labels | 8-scan E1 reproduction done; release and caches in S3 |
+| `data=segthy`, `segthy_network` | SegThy thyroid (Krönke et al. 2022, CC BY): 32 expert-labelled and 504 network-labelled 3D scans | resliced, like TRUSTED; defaults reproduce his `bench/segthy.py` frame for frame | expert or network 3D labels | 8-scan E1 reproduction done; release and caches in S3 |
 | `data=ultrabones` | UltraBones100k (Wu et al. 2025, CC BY 4.0): 14 cadaver lower limbs | **real tracked freehand sweeps**, 0.054 mm pixels, 4x block mean by default | CT bone meshes in the tracker frame, voxelised and cropped to the sweep box; per-frame bone labels | adapter merged (PR #7); pose chain reproduces the authors' point cloud within 0.05 mm; compounding smoke (`+experiment=ultrabones_smoke`) and two bone-surface models scored on one test specimen (below) |
 
 UltraBones100k is where the view dependence of section 2 is real: frames disagree between
@@ -720,7 +720,7 @@ with `sonovision-sync push-cache` and `pull-cache`. `docs/compute.md` has the de
 | compounding kernel radius and hole filling, or IDW instead | how far a pixel's intensity reaches and whether gaps are filled | view dependence; frames that disagree average into blur | 31.8 dB at 1.7 mm gaps collapsing to 14 dB at 10.5 mm with the 1.5 mm kernel; IDW's graceful curve is the target behaviour and is now one `recon=idw` away |
 | grid spacing (`grid_spacing_xyz`, or `grid_spacing_cap_mm` for compounding) | the resolution of the exported volume and of everything segmented from it; memory | the model's own resolution; a field sampled finer does not gain information | locked protocol 1 mm; 2 mm in the Studio default and the smoke; 0.5 mm on the UltraBones smoke |
 | SSIM window (`eval.reconstruction.ssim_window`) | which spatial scale "structure" means; smaller windows forgive less speckle mismatch | comparability: every change is a new protocol version | reported numbers use 7; the ImplicitVol loss uses 5 and is not comparable |
-| withholding policy (`withheld_fraction`, `withheld_sweep_ids` or `withheld_block`) | whether the test is interpolation inside a sweep, extrapolation to an unseen direction, or a gap of known width | the data's own view dependence | compounding scores the same on fitted and orthogonal planes of resliced data (35 dB both), which is the resliced caveat made visible; the off-lattice shift is what exposed ImplicitVol's memorisation |
+| withholding policy (`withheld_fraction`, `withheld_sweep_ids` or `withheld_block`) | whether the test is interpolation inside a sweep, extrapolation to an unseen direction, or a gap of known width | the data's own view dependence | compounding scores the same on fitted and orthogonal planes of resliced data (35.9 dB both), which is the resliced caveat made visible; the off-lattice shift is what exposed ImplicitVol's memorisation |
 
 ---
 
@@ -755,7 +755,7 @@ document carries them.
 | paper-style protocol, compounding, Ultra-NeRF, ImplicitVol | 3 kidneys, on and 0.3 mm off the lattice | table in section 5.3; ImplicitVol 0.934 on-lattice, 0.528 off | written up |
 | paper-style protocol, UltraGauss | 3 kidneys, 1 h, on and 0.3 mm off the lattice | 40.5 / 0.981 on, 39.9 / 0.979 off, 3D SSIM 0.97: interpolates where ImplicitVol memorised | written up |
 | cross-sweep at the locked geometry | fit `linear0` and the fan, withhold all of `linear1`, 8 kidneys, all four methods | inside the fitted sweeps (58 of 96 frames) compounding 35.6, ImplicitVol 35.2, UltraGauss 35.1, Ultra-NeRF 26.9 dB; beyond them (38 frames) ImplicitVol 20.8 against 12.7, which is its whole 3 dB whole-sweep lead (29.5 against 26.5) | written up |
-| reconstructors after segmentation | DynUNet and MedSAM2 on the neural test-split volumes | no neural volume beats compounding: DynUNet Dice 0.80 vs 0.74 (ImplicitVol), 0.77 and 0.78 (UltraGauss 100k, 300k: a tie with 300k) | written up |
+| reconstructors after segmentation | DynUNet and MedSAM2 on the neural test-split volumes | no neural volume beats compounding: DynUNet Dice 0.80 (seed 0, the best of three; mean 0.774) vs 0.74 (ImplicitVol), 0.77 and 0.78 (UltraGauss 100k, 300k: a tie with 300k) and 0.47 (Ultra-NeRF); the DynUNet was trained on compounded volumes | written up |
 | gap protocol on TRUSTED (`gap_trusted`) | 8 kidneys, buffers 0, 2, 5, 10; compounding, IDW, nearest, compounding + IDW hybrid, UltraGauss t = 20 min and 1 h, ImplicitVol, Tanish's hash grid, Fourier MLP and Gaussian field (3 seeds) | hybrid 27.9 to 20.4 dB leads every buffer, IDW 27.8 to 20.1 just behind; ImplicitVol is the best neural method from buffer 2 on (24.7 to 16.9; the hash grid leads it at buffer 0); compounding and UltraGauss leave a hole, UltraGauss also at one hour | written up |
 | Tanish's benchmark through the package | simulated liver E1, SegThy E1 on 8 scans, E3 cross | deterministic rows equal to his to 3e-6 dB and 0 SSIM; learned rows within his seed spread, except the Gaussian field at the two largest gaps of the simulated-liver E1, where his runs and ours are both unstable | written up, `docs/results_bench.md` |
 | SegThy at full scale | all 32 expert scans (`subjects=null`), 504 network scans; E7 volumetry and E8 2D U-Net ports | | not rerun through the package; the ports have parity tests on fixtures only |
@@ -772,10 +772,11 @@ beat compounding (by about 1 dB at one hour, 2 to 2.5 dB inside the kidney). It 
 3D agreement with the source (0.933 against compounding's 0.945 SSIM on the observed voxels), and
 compounding stays the cheapest strong baseline. ImplicitVol lands within 0.3 dB of compounding
 under the locked protocol but behind it in 3D on the observed voxels (0.913), and its high
-paper-protocol score is memorisation of the fitted lattice. Ultra-NeRF at the published size reproduces the paper's
+paper-protocol score is memorisation of the fitted lattice. Ultra-NeRF at the published size brackets the paper's
 SSIM range and is capped by its renderer, not by budget.
-Measured since: no neural volume improves post-segmentation Dice (compounding 0.80, the neural
-volumes 0.74 to 0.78 with DynUNet, UltraGauss-300k tying compounding); under a growing gap the
+Measured since: no neural volume improves post-segmentation Dice (with the best of three DynUNet
+seeds, a model trained on compounded volumes: compounding 0.80, ImplicitVol and UltraGauss 0.74 to 0.78,
+Ultra-NeRF 0.47, UltraGauss-300k tying compounding); under a growing gap the
 compounding + IDW hybrid and the point methods (IDW, nearest) lead at every buffer, and
 ImplicitVol is the best neural method from buffer 2 on; under the cross-sweep test no method beats
 compounding inside the fitted sweeps, and ImplicitVol's 3 dB lead comes from the frames beyond them. Open: what any of this looks like on real freehand sweeps.

@@ -13,7 +13,8 @@ Synthetic tests establish software behavior, not patient-level anatomical accura
   fabricated to admit real data. A sector mask does not supply a calibrated curvilinear ray model.
 - The reconstruction grid uses fitting-frame geometry. Withheld images are removed first. Reference
   CT, reference labels and phantom bounds cannot select the grid, fit the reconstruction, tune its
-  parameters or provide inference prompts.
+  parameters or provide inference prompts, with the recorded exceptions below (the `reference_oracle` box for
+  promptable segmenters, and TRUSTED sweep placement from the expert mask).
 - Nearest compounding accumulates one rounded voxel per pixel. Distance-weighted and truncated
   Gaussian compounding use Euclidean distances in millimetres. Coverage means positive accumulated
   kernel weight, not uniformly sampled tissue or a confidence probability.
@@ -55,7 +56,8 @@ It does not interpret its foreground as tissue class `1` to generate misleading 
 
 - Promptable segmenters (MedSAM2) receive box prompts only through `eval.segmentation.prompts`.
   `reference_oracle` derives one box per class from the reference label on the reconstruction
-  grid and is the only sanctioned use of a reference as a model input; every report records
+  grid and is the only sanctioned use of a reference as a model input (separately, the TRUSTED adapter
+  places its resliced sweeps from the expert mask, see [nnunet.md](nnunet.md), limit 1); every report records
   the boxes and the note that they stand in for a user interaction. Automatic segmenters never
   see prompts or references.
 
@@ -83,8 +85,9 @@ and reference-supported/originally-observed intensity metrics are available.
 Segmentation geometry is evaluated on the full reference-label lattice. Prediction outside its
 reconstructed domain is background, so absent reconstruction coverage is penalized. Labels resample
 with nearest-neighbour interpolation. Frame consistency uses all withheld foreground labels and
-scores complete withheld images, including reconstruction holes as zeros. Withholding retains at
-least one fitting frame in each acquisition sweep. Single-frame acquisitions cannot contribute a
+scores complete withheld images, including reconstruction holes as zeros. Fraction withholding retains at
+least one fitting frame in each acquisition sweep; `withheld_sweep_ids` and `withheld_block` may leave a
+sweep with none. Single-frame acquisitions cannot contribute a
 withheld frame. Nearby frames from one subject remain correlated; frame withholding is not a
 replacement for independent subject evaluation.
 

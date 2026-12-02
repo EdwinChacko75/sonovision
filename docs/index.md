@@ -63,7 +63,7 @@ Numbers that put 0.920 in context, all from [nnunet.md](nnunet.md#trusted-kidney
 |---|---|
 | All 17 held-out kidneys (validation and test, 12 patients) | 0.904, interval 0.865 to 0.931; "about 0.90" is the figure to expect on unseen TRUSTED kidneys |
 | Validation (9 kidneys), nnU-Net against DynUNet | 0.889 against 0.818 |
-| Agreement between the two annotators | 0.947 |
+| Agreement between the two annotators (8 test kidneys) | 0.947 |
 | A predictor that ignores the image (sweep placement alone) | 0.58 |
 | The same model on the true source volumes of the test kidneys | 0.913 |
 | TRUSTED paper's nnU-Net (5-fold, own pipeline) | 0.807; not comparable, gap not explained |

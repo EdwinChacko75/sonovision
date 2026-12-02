@@ -1,7 +1,8 @@
 # Datasets and persisted formats
 
-Updated November 17, 2026. Operational adapters cover generated synthetic subjects, the pinned
-Ultra-NeRF simulated liver examples described below, and persisted SonoVision manifests.
+Updated December 2, 2026. Operational adapters cover generated synthetic subjects, the pinned
+Ultra-NeRF simulated liver examples described below, persisted SonoVision manifests, and three real
+research datasets: TRUSTED, SegThy and UltraBones100k (each has its section below).
 `data=liverusrecon` remains a reserved configuration with no implemented adapter; author access
 has been requested by the project team, but the patient dataset is not integrated.
 
@@ -202,7 +203,7 @@ sonovision-reconstruct +experiment=trusted_smoke data.subjects=[206L] \
 https://www.cs.cit.tum.de/camp/publications/segthy-dataset/; **CC BY**, cite the authors):
 tracked 3D ultrasound of healthy volunteers' thyroids, compounded by the authors into 0.12 mm
 isotropic uint8 volumes (0..247) with expert labels for 32 scans (`ground_truth_data`: thyroid,
-carotid artery, jugular vein) and the authors' network thyroid labels for about 505 scans
+carotid artery, jugular vein) and the authors' network thyroid labels for 504 scans
 (`network_results`, `data=segthy_network`). Scan names are `volunteer_physician_repeat_lobe`
 (`004_P1_1_left`); splits group by volunteer. Download `US_data.zip` (19.7 GB) to
 `data/raw/segthy/` and extract `US_volunteer_dataset/` next to it, or `make aws-pull-data`.
@@ -290,7 +291,7 @@ an open mesh is refused.
 0.5 mm grid) with bone Dice and surface distances against the mesh. First run (2026-11-27, specimen 1
 fibula record 1, 223 frames): withheld-plane PSNR 21.6 dB and SSIM 0.56 (22 withheld frames), against
 34 dB / 0.87 for the same compounder on resliced TRUSTED kidneys, because real passes disagree where
-resliced frames cannot; 16 min on CPU at 0.5 mm (the sweep box is 100 x 145 x 435 mm). The threshold
+resliced frames cannot; 16 min on CPU at 0.5 mm (the sweep box is about 93 x 139 x 429 mm). The threshold
 segmenter is not a bone segmenter (Otsu on a bone sweep gives Dice 0.09, MSSD 31 mm), so the bone
 reference is only meaningful with a bone-surface predictor: the per-frame labels compounded into 3D,
 the authors' released network, or a model trained on `Labels`. That was the next step at the time,
@@ -300,7 +301,7 @@ voxelised CT bone model.
 First bone-surface predictor (2026-11-29, `+experiment=ultrabones_train`, `seg=dynunet_bone`): the
 adapted DynUNet trained on 55 compounded fibula and tibia records (1 mm grid, every 4th frame) of
 eight specimens (01, 03 to 08, 14) with the voxelised CT bone model as the label, 11 records of two
-more specimens for validation (09 and 12; Dice 0.61 at epoch 60), scored on the 9 records of the
+more specimens for validation (09 and 12; training-monitor Dice 0.61 at epoch 60, 0.594 ± 0.099 through the evaluation pipeline), scored on the 9 records of the
 held-out specimen 02: bone Dice 0.53 ± 0.11 (fibula 0.41 over 4 records, tibia 0.62 over 5), MSSD
 6.9 ± 0.7 mm, HD95 35 ± 3 mm (`outputs/ultrabones-dynunet-v1{,-test}`). Segmentation inference takes
 6 s per record; the whole record takes 128 ± 16 s, almost all of it the 1 mm compounding (93 ± 16 s).

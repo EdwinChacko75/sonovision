@@ -1,8 +1,8 @@
 # @package _global_
 # Tanish's coverage-gap protocol on resliced TRUSTED kidneys: the experiment his harness could not run.
-# Withhold a block of the first linear sweep (96 frames, 1.35 mm apart) plus a buffer, fit on the rest of
+# Withhold a block of the first linear sweep (96 frames, 1.37 mm apart) plus a buffer, fit on the rest of
 # that sweep only, and compare every reconstructor on the same gap. Buffer b removes b frames on each side,
-# so the nearest fitted frame sits (b + 1) * 1.35 mm from the block edge.
+# so the nearest fitted frame sits (b + 1) * 1.37 mm from the block edge.
 #   sonovision-evaluate -m +experiment=gap_trusted withheld_block.buffer=0,2,5,10 \
 #       recon=compounding,idw,ultragauss,implicitvol,ultranerf_studio trainer=gpu
 defaults:
