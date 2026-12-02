@@ -431,22 +431,22 @@ The run directory holds one folder per subject plus run-level records:
 Aggregate several runs on their common subjects with:
 
 ```bash
-.venv/bin/sonovision-results compounding=outputs/compounding ultragauss=outputs/ultragauss-100k \
+.venv/bin/sonovision-results compounding=outputs/compounding ultragauss=outputs/tables/ultragauss-100k \
   --split outputs/compounding/splits.json:test --out outputs/tables/my-table
 ```
 
 `sonovision-results` reads `<run>/<subject>/metrics.json`. The per-kidney loop of section 5.5 writes
 `outputs/ultragauss-100k/<subject>/<subject>/metrics.json`, one level deeper, so collect those first
-(read from the code, not run here):
+with the links below (read from the code, not run here):
 
 ```bash
 mkdir -p outputs/tables/ultragauss-100k
 for s in 263L 263R 443R 711L 738R 466L 466R 721L; do
-  ln -s "$PWD/outputs/ultragauss-100k/$s/$s" outputs/tables/ultragauss-100k/$s
+  ln -sfn "$PWD/outputs/ultragauss-100k/$s/$s" outputs/tables/ultragauss-100k/$s
 done
 ```
 
-and pass `ultragauss=outputs/tables/ultragauss-100k`.
+That folder is what the command above passes as `ultragauss=`.
 
 ---
 

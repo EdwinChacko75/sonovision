@@ -590,7 +590,7 @@ puts the nearest fitted frame `(b + 1) * 1.37 mm` from the block edge.
 | adapter | what it is | frames | reference | status |
 |---|---|---|---|---|
 | `data=ultra_nerf` / `ultra_nerf_bench` | UltraNeRF-Studio simulated liver | simulated B-mode sweeps `l2`, `r2` | none | strict default quarantines the sheared `l2` sweep; the bench view admits it (`rigid_atol: 0.02`) with his 4x downsample and 139 mm depth (`docs/datasets.md`) |
-| `data=segthy`, `segthy_network` | SegThy thyroid (Krönke et al. 2022, CC BY): 32 expert-labelled and about 505 network-labelled 3D scans | resliced, like TRUSTED; defaults reproduce his `bench/segthy.py` frame for frame | expert or network 3D labels | 8-scan E1 reproduction done; release and caches in S3 |
+| `data=segthy`, `segthy_network` | SegThy thyroid (Krönke et al. 2022, CC BY): 32 expert-labelled and 504 network-labelled 3D scans | resliced, like TRUSTED; defaults reproduce his `bench/segthy.py` frame for frame | expert or network 3D labels | 8-scan E1 reproduction done; release and caches in S3 |
 | `data=ultrabones` | UltraBones100k (Wu et al. 2025, CC BY 4.0): 14 cadaver lower limbs | **real tracked freehand sweeps**, 0.054 mm pixels, 4x block mean by default | CT bone meshes in the tracker frame, voxelised and cropped to the sweep box; per-frame bone labels | adapter merged (PR #7); pose chain reproduces the authors' point cloud within 0.05 mm; compounding smoke (`+experiment=ultrabones_smoke`) and two bone-surface models scored on one test specimen (below) |
 
 UltraBones100k is where the view dependence of section 2 is real: frames disagree between

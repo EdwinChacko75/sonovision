@@ -223,7 +223,7 @@ Provenance of this result:
   probability volume the threshold was tuned on and the hash of `threshold.json`. It was written once
   by a script that is not in the repository
   (`outputs/validation-20261130/nnunet-ultrabones/threshold_record.py`), so rerunning the tuner does
-  not recreate it. The tuner on main (since PR #30) writes the model's hash into `threshold.json` itself.
+  not recreate it. The tuner on main (since PR #25) writes the model's hash into `threshold.json` itself.
 
 ## Commands
 

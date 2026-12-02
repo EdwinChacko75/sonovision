@@ -315,8 +315,8 @@ reference [6] (Heyer et al.) motivates it.
 
 With `[viz]` installed and `diagnostics.enabled=true`, evaluation/reconstruction/checkpoint
 inference writes `<subject>/diagnostics/` after scoring and artifact persistence. The smoke
-presets (`synthetic_smoke`, `synthetic_train_smoke`, `ultra_nerf_liver_smoke`, `trusted_smoke`,
-`ultranerf_studio_smoke`) enable this optional feature. Plotting does not change predictions, metric definitions,
+presets `synthetic_smoke`, `synthetic_train_smoke`, `ultra_nerf_liver_smoke`, `trusted_smoke`,
+`ultranerf_studio_smoke` enable this optional feature; the other smoke presets leave it off. Plotting does not change predictions, metric definitions,
 fitting inputs, split selection or `processing_seconds` (which excludes export/plotting time).
 
 - `frame_scores.png`: all withheld frames in acquisition order, with MAE and existing PSNR/SSIM.

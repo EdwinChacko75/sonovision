@@ -359,8 +359,8 @@ always did: `outputs/postseg-<method>-medsam2/`, compounding from the locked-pro
 | UltraGauss-300k, 1 h | 0.780 ± 0.079 | 5.2 ± 3.1 | 27.7 ± 18.2 | 0.637 ± 0.133 | 7.8 ± 3.7 |
 | Ultra-NeRF | 0.473 ± 0.159 | 9.4 ± 2.5 | 35.0 ± 9.7 | 0.280 ± 0.211 | 10.6 ± 5.4 |
 
-- **No neural volume segments better than compounding by more than 0.002 Dice.** The one cell above
-  compounding is MedSAM2 on ImplicitVol (0.663 against 0.661), with a worse MSSD (7.3 against 6.4 mm).
+- **No neural volume segments better than compounding by more than 0.003 Dice.** The one cell above
+  compounding is MedSAM2 on ImplicitVol (0.663 against 0.661, +0.0023), with a worse MSSD (7.3 against 6.4 mm).
   With DynUNet, per patient (6 patients, kidneys of one
   patient averaged), compounding beats ImplicitVol (Dice +0.067, HD95 11.9 mm lower) and
   UltraGauss-100k (+0.025, 5.4 mm lower) on all 6 patients, and ties UltraGauss-300k (+0.018 Dice,
@@ -574,7 +574,7 @@ python scripts/recon_figures.py lattice --subject 263L --out outputs/figures/263
   numbers compounding is still the reconstructor to beat on resliced real volumes: on the common
   support it is closest to the source (0.945 SSIM against 0.91 to 0.93), and with the same
   post-processing for every segmenter no neural volume improves DynUNet or MedSAM2 Dice by more
-  than 0.002 (UltraGauss-300k ties it). Compounding is 20 to 60 times cheaper. The 3D nnU-Net (development
+  than 0.003 (UltraGauss-300k ties it). Compounding is 20 to 60 times cheaper. The 3D nnU-Net (development
   rows, †) scores within 0.005 Dice across compounding, ImplicitVol and both UltraGauss volumes;
   the DynUNet and nnU-Net rows carry the training-domain caveat of the nnU-Net section.
 - On withheld planes the picture depends on the sampling. Densely sampled in-sweep planes:

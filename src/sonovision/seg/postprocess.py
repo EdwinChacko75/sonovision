@@ -1,8 +1,10 @@
 """Shared segmentation post-processing.
 
-Every whole-organ segmenter is scored after the same step (audit F-02): only the largest
+The learned whole-organ segmenters are scored after the same step (audit F-02): only the largest
 26-connected foreground component is kept. MedSAM2 does this per object (the official
-``getLargestCC``), the threshold baseline per mask, and the trained DynUNet on its argmax.
+``getLargestCC``) and the trained DynUNet on its argmax. The threshold baseline does not use this
+module: it keeps its largest 6-connected component after hole filling and a size filter
+(``seg/threshold.py``).
 """
 
 from __future__ import annotations

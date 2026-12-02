@@ -13,8 +13,8 @@ Synthetic tests establish software behavior, not patient-level anatomical accura
   fabricated to admit real data. A sector mask does not supply a calibrated curvilinear ray model.
 - The reconstruction grid uses fitting-frame geometry. Withheld images are removed first. Reference
   CT, reference labels and phantom bounds cannot select the grid, fit the reconstruction, tune its
-  parameters or provide inference prompts, with one recorded exception: the `reference_oracle` box for
-  promptable segmenters (below).
+  parameters or provide inference prompts, with the recorded exceptions below (the `reference_oracle` box for
+  promptable segmenters, and TRUSTED sweep placement from the expert mask).
 - Nearest compounding accumulates one rounded voxel per pixel. Distance-weighted and truncated
   Gaussian compounding use Euclidean distances in millimetres. Coverage means positive accumulated
   kernel weight, not uniformly sampled tissue or a confidence probability.

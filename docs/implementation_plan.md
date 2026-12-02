@@ -1,6 +1,6 @@
 # Implementation status and continuation order
 
-Updated December 2, 2026. This page lists what is still open, including the open items other pages carry. What exists and what was measured is in
+Updated December 2, 2026. This page lists what is still open; smaller open items found on other pages are listed at the end. What exists and what was measured is in
 [research_methods.md](research_methods.md) (each method's status), [results_trusted.md](results_trusted.md)
 and [nnunet.md](nnunet.md) (results), and [report_outline.md](report_outline.md) (what each result
 supports). [HANDOFF.md](../HANDOFF.md) is historical and stops at 2026-11-17.
