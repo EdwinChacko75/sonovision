@@ -98,7 +98,7 @@ specimen-grouped split (55 train, 11 val and 9 test records; the test records ar
   default, `CC BY 4.0 data (UltraBones100k)` in this experiment.
 - Both settings follow the config, not `data=...`, so the export compares them with the dataset's own
   description before it writes any case. It refuses terms without "DUA" for a dataset whose licence
-  names a DUA (for example `+experiment=ultrabones_nnunet data=trusted`). It logs a warning for the
+  names a DUA (for example `data=trusted nnunet.data_terms="CC BY 4.0 data"`). It logs a warning for the
   other mismatches (for example `data=ultrabones` without this experiment, which would write the label
   `kidney` and "DUA-bound data").
 
@@ -131,7 +131,7 @@ The DynUNet rows of the result come from the same three steps with
 folders `outputs/ultrabones-dynunet-v1-{val,test}-prob`, and no `--model-splits` (its `splits.json`
 sits beside the checkpoint). Rescore each model's test run with its own `threshold.json`.
 
-Two limits of these tools for nnU-Net models (`src/sonovision/eval/thresholds.py`, not changed here):
+Two limits of these tools for nnU-Net models (`src/sonovision/eval/thresholds.py`, not changed by PR #30):
 
 - The tuner checks the validation run against the file given to `--model-splits`, not against the
   model's own training record (`fold_0/sonovision_training.json`). Give it the split file the export
@@ -201,13 +201,13 @@ Provenance of this result:
   (`git_dirty: true` in the model's `fold_0/sonovision_training.json`). 351afef has no
   `nnunet.organ_name`. The uncommitted change is saved beside the export run as
   `outputs/nnunet-export-ultrabones/git_diff.patch` (sha256 `3540aede…5e9e`); its changed lines equal
-  those of commit d1812f5 of this branch in the four files it touches (the `organ_name` line and the
+  those of commit d1812f5 of `feat/nnunet-ultrabones` (PR #30) in the four files it touches (the `organ_name` line and the
   two new configs). The export was not repeated from a clean commit.
 - **Evaluations.** Each run records a clean commit in its `environment.json`.
   `ultrabones-nnunet3d-v1-val`, `ultrabones-nnunet3d-v1-test` and `ultrabones-dynunet-v1-test-prob`
-  record 8f9c821, this branch before it was rebased onto main; the rebase changed none of the branch's
-  files. `ultrabones-dynunet-v1-val-prob`, the run behind the DynUNet validation row and its tuned
-  0.25, records 45f50be, an earlier version of this branch. Between 45f50be and 8f9c821 one file on
+  record 8f9c821, `feat/nnunet-ultrabones` before it was rebased onto main; the rebase changed none of
+  the branch's files. `ultrabones-dynunet-v1-val-prob`, the run behind the DynUNet validation row and its tuned
+  0.25, records 45f50be, an earlier version of that branch. Between 45f50be and 8f9c821 one file on
   the DynUNet evaluation path differs, `src/sonovision/cli/common.py`: the check that refuses a
   model's training subjects moved in front of the per-case loop. The DynUNet segmenter, the pipeline,
   the reconstruction, scoring and data code and the `ultrabones_train` configs are identical in the
@@ -223,7 +223,7 @@ Provenance of this result:
   probability volume the threshold was tuned on and the hash of `threshold.json`. It was written once
   by a script that is not in the repository
   (`outputs/validation-20261130/nnunet-ultrabones/threshold_record.py`), so rerunning the tuner does
-  not recreate it. The tuner at this branch's head writes the model's hash into `threshold.json` itself.
+  not recreate it. The tuner on main (since PR #30) writes the model's hash into `threshold.json` itself.
 
 ## Commands
 
@@ -288,7 +288,8 @@ inverse of its crop and resampling. Test-time mirroring uses exactly the axes st
 checkpoint. The segmenter then applies the shared post-processing:
 
 - the optional `foreground_threshold`, a validation-tuned τ on the softmax foreground;
-- the largest 26-connected component, as for every other segmenter.
+- the largest 26-connected component, as for the other learned segmenters (the threshold baseline
+  keeps a 6-connected one).
 
 nnU-Net's own post-processing is not used. `save_probability=true` writes
 `foreground_probability.nii.gz` so a run can be rescored at other thresholds.

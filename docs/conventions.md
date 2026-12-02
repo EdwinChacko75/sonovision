@@ -73,8 +73,11 @@ physical metadata); field names carry the order suffix so the mismatch is always
 * Frames: `[B, C, H, W]` with `C = 1`.
 * Points: `[..., 3]` in `(x, y, z)` world mm; `torch_sampling.world_to_normalized` converts to the
   `grid_sample` convention (`align_corners=True`, last dim `(x, y, z)` indexing `(W, H, D)`).
-* Pose updates during refinement use SE(3) twists `[..., 6] = [v, w]` with `se3_exp`, applied as
-  `T_new = exp(xi) @ T_old` (left-multiplied world-frame perturbation).
+* The only pose refinement in use is ImplicitVol's (`recon/implicitvol_core.py`): a per-frame Euler-angle
+  and translation delta applied on the right, `T_new = T_known @ delta`, a perturbation in the frame's own
+  coordinates. The twist helpers `se3_exp` and `apply_delta_pose` (`T_new = exp(xi) @ T_old`, a
+  left-multiplied world-frame perturbation with `[..., 6] = [v, w]`) exist in `torch_sampling` and are used
+  by no reconstructor.
 
 ## Reconstruction and evaluation contracts
 

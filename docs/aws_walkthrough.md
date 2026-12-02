@@ -191,7 +191,7 @@ idempotent, so re-running it is harmless and is also how you update the checkout
 1. copies `scripts/aws/remote_setup.sh` to the instance and runs it;
 2. clones the repo into `~/sonovision` if missing, then `git fetch`, `git checkout $BRANCH`
    (default `main`) and `git pull --ff-only`;
-3. installs Python 3.12 (the machine image ships 3.10, the project needs 3.11 or newer);
+3. installs Python 3.12 (the machine image ships 3.10, the project needs 3.11 or 3.12);
 4. creates `~/sonovision/.venv`, installs the CUDA 12.6 PyTorch wheels pinned in the script and
    then the project with all extras;
 5. syncs `s3://.../data/raw` and `s3://.../data/cache` to `~/data/raw` and `~/data/cache`, and
@@ -336,8 +336,8 @@ UltraGauss at N = 100k under the locked protocol (one hour per kidney by design;
   paths.data_root=/home/ubuntu/data hydra.run.dir=outputs/ultragauss-100k-263L
 ```
 
-UltraGauss at N = 300k is `+experiment=trusted_ultragauss_300k`; it needs the 24 GB GPU this
-instance has. ImplicitVol is `+experiment=trusted_implicitvol` (about 40 minutes per kidney) and
+UltraGauss at N = 300k is `+experiment=trusted_ultragauss_300k`; the 8 test fits behind the reported
+numbers ran on an 8 GB RTX 2070 at 1.2 to 1.7 GB peak, so it does not need the 24 GB GPU. ImplicitVol is `+experiment=trusted_implicitvol` (about 40 minutes per kidney) and
 Ultra-NeRF is `+experiment=trusted_ultranerf` (about 20 minutes per kidney).
 
 Segmenting a compounding reconstruction with the trained DynUNet needs its checkpoint on the
@@ -434,6 +434,19 @@ Aggregate several runs on their common subjects with:
 .venv/bin/sonovision-results compounding=outputs/compounding ultragauss=outputs/ultragauss-100k \
   --split outputs/compounding/splits.json:test --out outputs/tables/my-table
 ```
+
+`sonovision-results` reads `<run>/<subject>/metrics.json`. The per-kidney loop of section 5.5 writes
+`outputs/ultragauss-100k/<subject>/<subject>/metrics.json`, one level deeper, so collect those first
+(read from the code, not run here):
+
+```bash
+mkdir -p outputs/tables/ultragauss-100k
+for s in 263L 263R 443R 711L 738R 466L 466R 721L; do
+  ln -s "$PWD/outputs/ultragauss-100k/$s/$s" outputs/tables/ultragauss-100k/$s
+done
+```
+
+and pass `ultragauss=outputs/tables/ultragauss-100k`.
 
 ---
 
@@ -540,7 +553,7 @@ scripts/aws/instance.sh bootstrap
 `launch` picks the latest AWS Deep Learning base image (Ubuntu 22.04 with the NVIDIA driver),
 tries `g5.2xlarge` first and falls back to `g6.2xlarge` and `g4dn.2xlarge`, in every availability
 zone, until one has capacity. The account's GPU quota is 8 vCPUs, which is exactly one of these
-instances; a second one cannot be launched while the first exists.
+instances; a second one cannot be launched while the first is running.
 
 ### 8.3 Move the instance when its zone is out of capacity
 
@@ -554,7 +567,8 @@ AMI=ami-xxxxxxxx NAME=sonovision-gpu-2 scripts/aws/instance.sh launch   # any zo
 ```
 
 Then `NAME=sonovision-gpu-2` in front of every later command, or change the default in the
-script. Terminate the old instance from the console afterwards so its disk stops being billed,
+script. Terminate the old instance from the console afterwards and delete its root volume there too (the
+launcher marks the volume to survive termination, so it is billed until it is deleted),
 and delete the AMI once the new instance has proven itself.
 
 ### 8.4 Change what the script assumes
@@ -574,7 +588,8 @@ Every name in the script is an environment variable with a default: `AWS_PROFILE
   show TRUSTED frames stay under `outputs/` too.
 - **MedSAM2 weights are research and education use only.** Download them on the machine that
   runs them; do not commit them or put them in the bucket.
-- **No secrets in Git.** `.pem`, `.env`, `credentials*` are gitignored and must stay that way.
+- **No secrets in Git.** `.pem`, `.env` and `credentials*.json` are gitignored (a file named `credentials` or
+  `credentials.csv` is not) and must stay that way.
   Never paste credentials or key contents into chat, issues or pull requests.
 - **Stop the instance when you are done.** `make aws-status` confirms it.
 - **Never terminate, never touch other projects' instances.** Only `Project=sonovision`.

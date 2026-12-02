@@ -11,6 +11,7 @@ integrations. No published-method benchmark or clinical validation is claimed.
 | `ThresholdSegmenter` | `simplified_baseline` | Gaussian smoothing, Otsu/fixed threshold, optional hole filling and component filtering; one foreground label |
 | `DynUNetSegmenter` | `adapted_reimplementation` | MONAI three-level DynUNet, Lightning training on reconstructed synthetic subjects and on real datasets whose adapter opts in (`reference_labels_trainable`: TRUSTED, SegThy, UltraBones100k), checkpoints and sliding windows; not official nnU-Net |
 | `NnUNetSegmenter` | `faithful_integration` | Official nnU-Net v2 (`nnunetv2` 2.8.1) planning, preprocessing, training and inference; SonoVision writes the raw dataset and subject-grouped splits and loads the trained folder. Deviations from a full nnU-Net protocol: one fold on SonoVision's fixed patient-grouped split (no cross-validation, no ensemble), and SonoVision's threshold and largest-component step instead of nnU-Net's own post-processing. Measured once on TRUSTED and once on UltraBones100k (specimen-grouped split), see [nnunet.md](nnunet.md) |
+| `MedSAM2Segmenter` | `faithful_integration` | Official MedSAM2 fork and weights, key-slice box prompt and bidirectional propagation; the box comes from the reference label (`reference_oracle`), so its rows stand in for a user interaction. See "MedSAM2: faithful integration" below |
 | `StudioReconstructor` | `adapted_reimplementation` | Pinned UltraNeRF-Studio encoder/MLP/render_method_3; per-case Lightning MSE optimization, fixed-seed native rendering and explicitly labelled compounded display volume. Original Ultra-NeRF parity is not claimed. |
 | `UltraGaussReconstructor` | `adapted_reimplementation` | UltraGauss (ICLR 2026) written from the paper, no official code: probe-plane-intersection Gaussian rendering (Eq 6-9), triangular precision (Eq 10-11), chi-square box rasterisation (Eq 13-14), Beer-Lambert shadow (Eq 15), paper init and learning rates, 3DGS-style density control; pure PyTorch pair rasteriser, fp32 only. |
 | `ImplicitVolReconstructor` | `adapted_reimplementation` | Pinned ImplicitVol SIREN field, positional encoding, SSIM-5 loss and learning-rate schedule; per-case Lightning optimisation on **known** poses with optional per-frame delta refinement; native plane rendering; volume = field sampled on the grid. Not the sensorless pipeline (no PlaneInVol). |
@@ -19,6 +20,10 @@ integrations. No published-method benchmark or clinical validation is claimed.
 | `HashGridReconstructor` | `simplified_baseline` | Tanish's benchmark `hashgrid`: pure-PyTorch Instant-NGP style 12-level hashed trilinear encoding and small MLP, Adam 1e-2 (MLP 1e-3), 3,000 steps, batch 8,192 on the 2 mm-padded training box (queries clamped); position-only, no beam direction, no physics |
 | `GaussianFieldReconstructor` | `simplified_baseline` | Tanish's benchmark `gaussian_field`: 2,048 axis-aligned scalar Gaussians plus bias initialised at random training points, Adam 5e-4, 10,000 steps, batch 2,048; unclipped plane renders, clipped volume; NOT UltraGauss (no probe-plane rendering model) |
 | `BackfilledCompoundingReconstructor` | `simplified_baseline` | `recon=compounding_idwfill`: `CompoundingReconstructor` wherever the kernel or the local hole fill touched a voxel (bit-identical), Tanish's IDW (k nearest training pixel centres, inverse-squared distance) in every other voxel; planes resampled from the volume; cacheable. A hybrid motivated by the TRUSTED gap rows, not a published method |
+
+The frames route (`FrameRouteSegmenter`: a 2D model segments each frame and the per-frame probabilities are
+compounded into the grid) is not in this table; it is described in [training.md](training.md), and its
+locked test result and limits are in [results_trusted.md](results_trusted.md).
 
 Compounding transforms each pixel centre into world millimetres and then voxel indices. Nearest
 rounding resolves half ties toward increasing indices. Weighted kernels accumulate within a physical
@@ -59,7 +64,8 @@ CPU training, checkpoint reload and sliding-window inference. Synthetic supervis
 and a real dataset's expert labels become training targets only when its adapter opts in
 (`reference_labels_trainable`): TRUSTED does, with the patient-grouped split keeping the test
 kidneys out of training (`docs/results_trusted.md`). Inference keeps the largest 26-connected
-foreground component, the step MedSAM2 and the threshold baseline apply, except for the UltraBones
+foreground component, the step MedSAM2 applies (the threshold baseline keeps its largest 6-connected
+component), except for the UltraBones
 bone model, whose reference holds several bones (`seg=dynunet_bone`). It is an adapted
 implementation, not official nnU-Net. Network similarity does not establish fidelity: automatic planning,
 preprocessing, training schedules, cross-validation and ensembles are separate defining behavior.
@@ -136,7 +142,7 @@ unshadowed render 0.43 against a frame mean of 0.29). `volume_shadow: auto` ther
 volume as planes rendered with the shadow integrated along the fitting frames' mean beam direction
 whenever that lies within `beam_axis_tolerance_deg` (5) of a grid axis; on the TRUSTED reslices
 every sweep's mean beam is exactly the grid `+y` axis. This lifts 263L to 23.0 dB / 0.85 against
-the source and 33.7 dB / 0.98 on the voxels the frames observed; `off` restores the plain colour
+the source over the whole grid and 32.7 dB / 0.933 on the common support; `off` restores the plain colour
 volume. The choice and axis are recorded in `membership.json` and the volume metadata. Checkpoints
 and snapshots are unaffected (export only), so earlier fits are re-scored, not re-fitted. A model
 fitted without the shadow term (`recon.model.shadow=false`) exports its plain render, whatever

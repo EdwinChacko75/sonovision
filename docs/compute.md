@@ -38,7 +38,8 @@ out of capacity at times (seen on 2026-11-26 for g6.2xlarge in us-east-2a). Opti
 3. Snapshot the stopped instance once with `scripts/aws/instance.sh image`, then launch the
    resulting AMI in any zone with `AMI=ami-... NAME=sonovision-gpu-2 scripts/aws/instance.sh launch`
    (the launcher tries every zone and falls back g5 -> g6 -> g4dn). Snapshot storage costs a
-   few USD/month; terminate the old instance afterwards to stop paying for its volume.
+   few USD/month; terminate the old instance afterwards and delete its root volume (the launcher marks
+   the volume to survive termination, so it is billed until it is deleted).
 
 ## Data
 
@@ -51,7 +52,7 @@ private with public access blocked. Raw data, checkpoints and outputs never ente
 raw data (`make aws-upload-cache` after building one; `make aws-pull-data` fetches raw and
 cache together on a new machine, and `bootstrap` does the same on the instance). The TRUSTED
 cache is 59 NPZ files, about 20 GB, each a downsampled volume that takes minutes to rebuild
-from the gzipped NIfTI. The loader checks every entry against the raw file sizes and schema
+from the gzipped NIfTI. The loader checks every entry against the SHA-256 of the raw image and mask files and the schema
 version, so a stale cache is rebuilt rather than trusted. The cache is derived TRUSTED data
 and carries the same data-use agreement: it stays in the private bucket and on machines of
 people who have signed the DUA, never in Git or a public location.
@@ -78,7 +79,8 @@ figures and `git_diff.patch` (a run from a checkout with uncommitted changes sav
 and every untracked file under `src/`, `configs/` and `scripts/` there, byte for byte, next to
 `environment.json`; files the patch leaves out are listed as `diff_skipped`): a few MB per run. `artefacts` adds the reconstructed and segmented volumes, frame arrays,
 withheld renders and the viewer's VTI/STL exports (20 to 40 MB per subject). `checkpoints` adds
-`*.ckpt` and TensorBoard logs: the expensive part of a neural run, 50 to 200 MB per subject. `all`
+`*.ckpt` and TensorBoard logs: the expensive part of a neural run, 16 to 530 MB per subject (Ultra-NeRF 16, ImplicitVol 29,
+UltraGauss-100k 201, UltraGauss-300k 530). `all`
 adds everything else except foundation-model weight files (`*.pt`, `*.pth`, `*.safetensors`),
 which never belong in a run directory. Trained nnU-Net model folders (`outputs/nnunet/`) hold their
 weights as `.pth` files, so `sonovision-sync` does not push them at any tier: use the manual

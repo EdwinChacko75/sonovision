@@ -64,7 +64,7 @@ the 24 legacy TRUSTED test sweeps (8 kidneys, three sweeps each):
 | statistic | UltraBones, tracked | TRUSTED legacy |
 |---|---|---|
 | passes over the anatomy (reversals + 1) | 4 [3, 5] | 1 |
-| frame step (mm) | 0.87 [0.69, 1.13] | 1.37, constant |
+| frame step (mm) | 0.87 [0.69, 1.13] | 1.37 (linear sweeps), 1.06 (fan), constant within a sweep |
 | out-of-plane step p95 (mm) | 3.5 [2.2, 5.1] | 1.37 |
 | out-of-plane step CV | 2.8 [1.6, 4.9] | 0 |
 | in-plane step (mm) | 0.20 [0.15, 0.27] | 0 |
@@ -98,11 +98,11 @@ a later pass, the image agreement falls to 0.52. The authors' refined poses bare
 almost all of that disagreement is not pose error. It is the image itself changing between visits.
 Speckle is re-drawn whenever the probe angle, pressure or contact changes, and so are shadows and
 gain. Real frames also have a lower patch SNR (3.0 vs 11 to 12, the mean over the standard deviation
-of 8 x 8 patches). The same-anatomy twin below shows that this difference comes from the tissue and the
+of 7 mm square patches, 12 x 12 px here). The same-anatomy twin below shows that this difference comes from the tissue and the
 depth window, not from the view.
 
-A resliced frame is a cut through one fixed volume. Revisits therefore agree almost exactly (0.99).
-With realistic tracking error added, they still reach 0.92. Decorrelation with distance along the
+A resliced frame is a cut through one fixed volume. Revisits therefore agree almost exactly (0.99 of the
+same-pass agreement). With realistic tracking error added, they still reach 0.92 of it. Decorrelation with distance along the
 elevation axis is similar in both: within a pass, NCC falls from 0.97 to 0.85 over 3 mm in real
 frames and from 0.99 to 0.88 in `trusted_freehand`. Sample spacing is not the gap; image formation is.
 
@@ -251,7 +251,7 @@ difference per record from the real frames at the same poses.
 | UltraBones real, tracked | 22.61 ± 1.55 | | 0.636 | no 3D truth | no 3D truth |
 | UltraBones real, refined | 22.83 ± 1.42 | | 0.645 | no 3D truth | no 3D truth |
 | UltraBones twin, tracked | 29.96 ± 1.45 | +7.35 ± 0.68 | 0.871 | 0.855 | 26.4 |
-| UltraBones twin, exact | 32.05 ± 0.99 | +9.22 ± 0.82 | 0.912 | 0.946 | 32.3 |
+| UltraBones twin, exact | 32.05 ± 0.99 | +9.22 ± 0.82 | 0.912 | 0.945 | 32.3 |
 | `trusted_freehand`, tracking error | 31.60 ± 1.13 | | 0.803 | 0.842 | 30.6 |
 | `trusted_freehand`, exact poses | 35.45 ± 0.55 | | 0.895 | 0.946 | 35.5 |
 
@@ -268,7 +268,7 @@ difference per record from the real frames at the same poses.
     formation, and about 1.6 dB from the anatomy and everything else that differs between the sets
     (field of view, contrast, sweep length).
   - With exact poses the split is 9.2 dB and 3.4 dB.
-  - Inside the observed region, the 3D SSIM against the volume is the same for both anatomies (0.946
+  - Inside the observed region, the 3D SSIM against the volume is the same for both anatomies (0.945 and 0.946
     with exact poses, 0.855 vs 0.842 with tracking error). The 3D PSNR is 3 to 4 dB lower on bone.
 - **On real frames, pose error is hidden.** On real frames, refined poses add 0.22 ± 0.23 dB of
   withheld PSNR over tracked poses, and do better on 27 of the 33 records. The same pose difference

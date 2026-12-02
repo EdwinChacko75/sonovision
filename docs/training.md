@@ -305,6 +305,8 @@ Outcome on TRUSTED (records: `outputs/frame-route-comparison/selection.json` and
   seeds (seeds 1 and 2 after the choice was locked, not used for selection); nnU-Net 2D once.
 
 nnU-Net 2D was locked by these rules and scored once on the test kidneys. There the frames route
-scored lower than the 3D nnU-Net and showed no detectable difference from the 3D DynUNet; the result
+scored lower than the 3D nnU-Net and showed no detectable difference from the 3D DynUNet. The two
+models differ in training effort as well as route, so this is a comparison with the existing baseline,
+not a test of the route. The result
 and its limits are in `docs/results_trusted.md` ("Frames route (2D segment, then compound): locked
 test").

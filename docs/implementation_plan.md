@@ -1,6 +1,6 @@
 # Implementation status and continuation order
 
-Updated December 2, 2026. This page lists what is still open. What exists and what was measured is in
+Updated December 2, 2026. This page lists what is still open, including the open items other pages carry. What exists and what was measured is in
 [research_methods.md](research_methods.md) (each method's status), [results_trusted.md](results_trusted.md)
 and [nnunet.md](nnunet.md) (results), and [report_outline.md](report_outline.md) (what each result
 supports). [HANDOFF.md](../HANDOFF.md) is historical and stops at 2026-11-17.
@@ -12,15 +12,15 @@ supports). [HANDOFF.md](../HANDOFF.md) is historical and stops at 2026-11-17.
 | Source-data ablation (Dataset503) | Whether training the 3D nnU-Net on source volumes as well as reconstructions changes its score, with everything else equal (two arms, one seed) | [nnunet.md](nnunet.md), runs `outputs/study503-<arm>-*` |
 | Source-only segmenter (Dataset509) | How each reconstruction method scores under a segmenter that saw no reconstruction in training | [nnunet.md](nnunet.md) and the 3D nnU-Net section of [results_trusted.md](results_trusted.md) |
 
-Both have their scoring fixed before any score is read; the description is in the pending section
-that pull request #34 adds to [nnunet.md](nnunet.md). The ablation's code is on the branch `feat/nnunet-source-ablation` and needs
+Both have their scoring fixed before any score is read; the description is in the
+[pending section of nnunet.md](nnunet.md#pending-as-of-2026-12-02-no-result-yet). The ablation's code is on the branch `feat/nnunet-source-ablation` and needs
 its own pull request once the result exists.
 
 ## Decisions waiting
 
 - **Rule for claiming a difference between two runs.** The interval-only rule is under review (the
-  `scripts/paired_bootstrap.py` entry of [evaluation.md](evaluation.md) states the rule; pull request
-  #35 adds the review note). Once decided: state the
+  `scripts/paired_bootstrap.py` entry of [evaluation.md](evaluation.md) states the rule and carries the
+  review note). Once decided: state the
   rule there, revisit the one sentence that depends on it (2D mirroring off, in the frames-route
   section of results_trusted.md), and make `scripts/paired_bootstrap.py` refuse or label a sign-flip
   test over kidneys.
@@ -43,6 +43,20 @@ its own pull request once the result exists.
    methods were fitted on the test kidneys only, so this needs fits of the training and validation
    kidneys first.
 7. **Foundation models and further backbones.**
+
+## Smaller open items carried by other pages
+
+- Ultra-NeRF with the paper's 0.9 SSIM + 0.1 L2 loss, and its encoding ablation (14 to 16 bands): not
+  started ([results_trusted.md](results_trusted.md), "Not yet in this table";
+  [onboarding_reconstruction.md](onboarding_reconstruction.md), section 8).
+- The inter-annotator ceiling for the segmentation table, run through the package
+  ([results_trusted.md](results_trusted.md), "Not yet in this table").
+- SegThy at full scale (all 32 expert scans and the 504 network-labelled scans) and reruns of the E7
+  volumetry and E8 segmentation ports on the real release ([results_bench.md](results_bench.md)).
+- Deleting `bench/`, `analysis/` and `experiments/` after the benchmark merge
+  ([results_bench.md](results_bench.md)).
+- Whether `recon=compounding_idwfill` becomes the default compounder
+  ([onboarding_reconstruction.md](onboarding_reconstruction.md), section 8).
 
 ## Known gaps in the method set
 

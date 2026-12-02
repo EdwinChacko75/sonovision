@@ -29,7 +29,7 @@ number, how each metric is defined, what every doc is for and where the evidence
 | **Implemented, scientifically unvalidated** | Reconstruction/segmentation accuracy and viewer anatomy. Execution is tested on generated phantoms and one external simulated liver case; real anatomical validity has not been established. Learned kidney segmentation has been measured only on resliced TRUSTED sweeps ([docs/results_trusted.md](docs/results_trusted.md), [docs/nnunet.md](docs/nnunet.md)), not on freehand ultrasound. The only freehand measurements of learned segmentation are two bone-surface models scored on one UltraBones100k test specimen: an adapted DynUNet ([docs/datasets.md](docs/datasets.md#ultrabones100k-real-tracked-freehand-sweeps-ct-bone-reference)) and an official nnU-Net ([docs/nnunet.md](docs/nnunet.md#result-one-run-2026-12-01)). Neither is a benchmark. |
 | **Integrated research methods** | The Studio (Ultra-NeRF) and ImplicitVol adaptations, UltraGauss written from its paper, the faithful MedSAM2 integration and the official nnU-Net v2 integration ([docs/nnunet.md](docs/nnunet.md)) are separate supported methods. |
 | **Unimplemented research methods** | Faithful original Ultra-NeRF. |
-| **Blocked real-data integrations** | Source-specific adapters need permitted, complete data and verified poses, spacing/calibration, subject identities and reference registration. Real-data training is admitted per dataset: its adapter must declare the reference labels trainable, as TRUSTED, SegThy and UltraBones100k do ([training](docs/training.md)). |
+| **Real-data integrations** | Source-specific adapters need permitted, complete data and verified poses, spacing/calibration, subject identities and reference registration. Real-data training is admitted per dataset: its adapter must declare the reference labels trainable, as TRUSTED, SegThy and UltraBones100k do ([training](docs/training.md)). |
 
 Compounding is a conventional fixed-kernel splatting baseline: choosing Gaussian weights does
 **not** implement UltraGauss. The MONAI DynUNet baseline is an adapted Lightning implementation;
@@ -54,7 +54,7 @@ python -m pip install --upgrade pip
 
 ```bash
 python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-python -m pip install -e ".[dev,viz,monai]"
+python -m pip install -e ".[dev,viz,web,monai]"
 python -m pip check
 ```
 
@@ -239,7 +239,7 @@ ImplicitVol implicit volume (known poses, optional delta pose refinement) runs t
 `+experiment=trusted_implicitvol` (published model, locked protocol). UltraGauss, written from its
 paper because no code is released, runs with `+experiment=ultragauss_smoke split=test` (CPU) and
 `+experiment=trusted_ultragauss` (N = 100k, snapshots at 5 and 20 minutes, 1 h budget; `_300k`
-variant for a 24 GB GPU). All three neural reconstructors fit one model per subject, so their fit
+variant, whose 8 test fits ran on an 8 GB GPU at 1.7 GB peak). All three neural reconstructors fit one model per subject, so their fit
 time is the method's inference cost.
 
 **Segmentation:** `sonovision-train` trains the adapted DynUNet on labelled generated phantoms:

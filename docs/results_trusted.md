@@ -84,7 +84,7 @@ the model as Dice 0.77 ± 0.03 on held-out patients. Eight test kidneys from six
 - **Reconstruction metrics are identical across rows** by construction (same frames, same
   compounding); they are the fidelity of the compounded volume to the source: 34 dB on withheld
   planes and 3D SSIM 0.945 to the real volume on the voxels the frames observe (0.84 over the
-  whole grid, 0.86 over all 59 kidneys). Because the frames are resliced from that volume
+  whole grid, 0.85 over all 59 kidneys). Because the frames are resliced from that volume
   this measures geometry and interpolation, not acoustic fusion.
 
 ## Decisions made after seeing test-kidney results
@@ -147,7 +147,8 @@ noisy at 100k (SSIM 0.75) and settles at ~0.87 only after 150k as its learning r
 | UltraGauss-300k, t = 20 min | 34.35 ± 0.67 | 0.909 ± 0.007 | not saved | 0.921 ± 0.031 / 30.97 ± 2.33 † | 20 min (5.2k-9.6k steps) |
 | UltraGauss-300k, 1 h budget | 35.44 ± 0.58 | 0.913 ± 0.009 | 38.56 ± 0.77 | 0.929 ± 0.025 / 31.27 ± 2.10 † | 60 min (13.5k-21.8k steps) |
 
-All 24 withheld planes of every kidney lie inside the fitted sweeps. In-kidney PSNR and the
+Each kidney has 25 withheld planes: 24 lie inside the fitted sweeps and one `linear1` plane (frame
+0007) is beyond them by the 95 % rule. That plane is included in every withheld mean of this table. In-kidney PSNR and the
 one-hour and compounding rows come from the post-segmentation reruns (the volumes rendered from
 each saved checkpoint, `outputs/postseg-<method>-dynunet-lcc`, `outputs/trusted-dynunet-v1-test-lcc`),
 which reproduce the withheld scores of the original fits exactly; the 5- and 20-minute snapshot
@@ -165,7 +166,7 @@ UltraGauss (from the paper, `trusted_ultragauss`: N = 100k, one-hour budget per 
 2070, snapshots at 5 and 20 minutes scored from the same fit; 1.2 GB peak; N grows to 226k-400k)
 is the first method to beat compounding on withheld planes: ahead on 7 of 8 kidneys at t = 20 min
 and at 1 h (mean +1.1 dB at 1 h; 738R is the exception, 0.05 dB behind), and ahead of ImplicitVol
-on every kidney (+0.3 to +2.9 dB). At t = 5 min it is behind compounding on 7 of 8: the fit has
+on every kidney (+0.3 to +2.9 dB). At t = 5 min it is behind compounding on all 8: the fit has
 done 2.3k-5.0k steps and densification (start 500, every 100) has barely begun. Per kidney,
 withheld PSNR / SSIM:
 
@@ -183,8 +184,8 @@ withheld PSNR / SSIM:
 Where it is weak, and why the t = 5 row has the widest spread: the rows are wall-clock on a shared
 machine, and the step count reached in 5 minutes ranged from 2.3k to 5.0k (206L alone on its GPU:
 3.6k). The three kidneys with the fewest steps (263L, 466L, 721L) are the three lowest t = 5 scores,
-so that row is a lower bound for them; by 1 h the spread (0.67 dB) is the second-smallest of any
-method. Inside the kidney the lead grows: UltraGauss scores 1.9 dB (100k) and 2.5 dB (300k) above
+so that row is a lower bound for them; by 1 h the spread (0.67 dB) is the third-smallest of any
+method (ImplicitVol 0.49, UltraGauss-300k 0.58). Inside the kidney the lead grows: UltraGauss scores 1.9 dB (100k) and 2.5 dB (300k) above
 compounding on the organ pixels of the withheld planes, on all 8 kidneys, against 1.1 and 1.4 dB
 over the whole frame; ImplicitVol is 0.4 dB behind.
 
@@ -246,8 +247,8 @@ indifferent to the shift. UltraGauss (run 2026-11-27, `outputs/paper-protocol-ul
 hour per kidney, snapshots scored from the same fit) is the only method that scores above 39 dB
 and stays there off the lattice: per kidney on / off, 263L 38.97 / 39.29, 443R 42.71 / 41.74,
 711L 39.69 / 38.65 dB, so the shift costs it 0.6 dB on average, and its 1 mm volume reaches
-0.97 SSIM against the source on the observed voxels. On this protocol UltraGauss interpolates where ImplicitVol stored. So our on-lattice ImplicitVol (0.93) is at or above the published
-0.685/0.960, but the published protocol cannot tell storage from reconstruction; the
+0.97 SSIM against the source on the observed voxels. On this protocol UltraGauss interpolates where ImplicitVol stored. So our on-lattice ImplicitVol (0.93) is above the published
+orthogonal 0.685 and below the published seen-plane 0.960, but the published protocol cannot tell storage from reconstruction; the
 off-lattice column and the 3D SSIM are the honest numbers, and they put ImplicitVol below
 compounding on this data. Remaining differences from the papers: organ, SSIM implementation,
 and the absent coronal family.
@@ -293,8 +294,8 @@ so the 22 % of voxels that no frame touches count (the baseline observes 78.1 % 
 the 59 kidneys). UltraGauss's column uses the shadowed export
 of 2026-11-27 (`volume_shadow: auto`; the plain colour volume scored 10.2 dB / 0.54 here, see
 `docs/research_methods.md`) and lands next to compounding (19.3 vs 17.7 dB, 0.816 vs 0.826 SSIM).
-Its lead on the voxels the frames observe (33.7 dB on 263L against 23.0 dB over the whole grid)
-does not reach the untouched region, where its Gaussians keep their initial values, whereas
+Its quality where the frames observe (32.7 dB on 263L on the common support, against 23.0 dB over the
+whole grid) does not extend to the untouched region, where its Gaussians keep their initial values, whereas
 ImplicitVol's smooth field extrapolates into it and takes this column by 8 dB. Removing the
 shadow term (ablation row) costs 0.4 dB on withheld planes and gains 3 dB on the volume: resliced
 frames carry no attenuation, so what the model learns as attenuation has to be undone at export.
@@ -304,7 +305,7 @@ The default stays the paper's model (shadow on); the ablation is the setting to 
 ### Cross-sweep protocol (fit `linear0` and the fan, withhold all of `linear1`; 8 kidneys, 2026-11-28)
 
 The locked protocol withholds 10 % of the planes of every sweep, so the fitted frames always
-bracket a withheld one at 1.35 mm. `withheld_sweep_ids=[linear1]` instead withholds the whole
+bracket a withheld one at 1.37 mm. `withheld_sweep_ids=[linear1]` instead withholds the whole
 orthogonal linear sweep and fits on the other two families, which is the cross-sweep test of
 Tanish's benchmark at the locked geometry (`outputs/trusted-crosssweep-<method>/`). Same test
 kidneys, same budgets as the locked rows.
@@ -334,7 +335,7 @@ on the saved runs).
   (58 x inside + 38 x beyond) / 96, so the size of that lead is set by how far `linear1` reaches
   past `linear0`, not by the method. Read the inside rows for interpolation and treat the beyond
   rows as guessing. (The earlier reading, that the orthogonal planes cross regions the fitted
-  frames touch only at 1.35 mm pitch, was wrong.)
+  frames touch only at 1.37 mm pitch, was wrong.)
 - The audit's split (field of view in compounding's hole-filled support) gives 62 inside and 34
   beyond and the same reading: ImplicitVol 34.58 against compounding 34.65 dB inside.
 - Ultra-NeRF trails compounding inside by 8.7 dB; its striped volume export is not a 3D product.
@@ -358,7 +359,9 @@ always did: `outputs/postseg-<method>-medsam2/`, compounding from the locked-pro
 | UltraGauss-300k, 1 h | 0.780 ± 0.079 | 5.2 ± 3.1 | 27.7 ± 18.2 | 0.637 ± 0.133 | 7.8 ± 3.7 |
 | Ultra-NeRF | 0.473 ± 0.159 | 9.4 ± 2.5 | 35.0 ± 9.7 | 0.280 ± 0.211 | 10.6 ± 5.4 |
 
-- **No neural volume segments better than compounding.** Per patient (6 patients, kidneys of one
+- **No neural volume segments better than compounding by more than 0.002 Dice.** The one cell above
+  compounding is MedSAM2 on ImplicitVol (0.663 against 0.661), with a worse MSSD (7.3 against 6.4 mm).
+  With DynUNet, per patient (6 patients, kidneys of one
   patient averaged), compounding beats ImplicitVol (Dice +0.067, HD95 11.9 mm lower) and
   UltraGauss-100k (+0.025, 5.4 mm lower) on all 6 patients, and ties UltraGauss-300k (+0.018 Dice,
   ahead on 4 of 6; the audit's paired test gives p = 0.16). A higher withheld-plane PSNR does not
@@ -369,7 +372,8 @@ always did: `outputs/postseg-<method>-medsam2/`, compounding from the locked-pro
   so the comparison measured stray islands as much as reconstructions. On compounding the step
   changes almost nothing: there the errors are leaks attached to the kidney, not islands. On the
   neural volumes DynUNet makes two to three times as many components; the step raises their Dice by
-  0.03 to 0.05 and roughly halves their HD95.
+  0.03 to 0.05 and cuts their HD95 by a quarter to a half (UltraGauss by about half, ImplicitVol and
+  Ultra-NeRF by about a quarter).
 - DynUNet was trained on compounded volumes, so part of what remains is domain shift; MedSAM2,
   which saw none of them, treats ImplicitVol and compounding alike and loses 2 to 5 Dice points on
   UltraGauss. Training the segmenter on the volumes it will be used on is the open follow-up.
@@ -427,9 +431,9 @@ the same way):
 ### Coverage-gap protocol on TRUSTED (`gap_trusted`; 8 kidneys, buffers 0 / 2 / 5 / 10, 2026-11-28)
 
 Tanish's protocol, ported with his benchmark (`docs/results_bench.md`): withhold a contiguous
-block of 10 frames in the middle of `linear0` (13.5 mm), drop `buffer` more frames on each side,
-fit on the rest of that sweep only, and score the block. The nearest fitted frame is then
-4.1 / 6.8 / 11.0 / 17.8 mm from the block centre. Point methods on CPU, neural methods at their
+block of 10 frames in the middle of `linear0` (13.7 mm), drop `buffer` more frames on each side,
+fit on the rest of that sweep only, and score the block. The block's pixels are then on average
+4.1 / 6.8 / 11.0 / 17.8 mm from the nearest fitted frame. Point methods on CPU, neural methods at their
 cited budgets (UltraGauss t = 20 min, ImplicitVol 200k steps), `outputs/gap-trusted-<method>/
 buffer<b>/<kidney>/`. `label-transfer Dice` (nearest fitted frame's label carried to the block)
 and the nearest-frame distance depend on the split only and are identical across methods:
@@ -495,8 +499,8 @@ What the gap shows, which the locked protocol could not:
   the rest (0.59 to 0.38). It was designed after the test-kidney gap rows had been seen (†). Fit times are under a shared
   CPU; alone it is compounding plus a few seconds.
 - ImplicitVol is the only one of our neural methods that bridges the block (24.7 dB at buffer 0 on
-  every kidney; Tanish's learned fields, below, also bridge it but degrade faster), 3 dB behind
-  IDW at buffers 0 to 5 and 3.2 dB behind at buffer 10, where its fits split into two groups
+  every kidney; Tanish's learned fields, below, also bridge it but degrade faster), 2.9 to 3.3 dB behind
+  IDW at every buffer. At buffer 10 its fits split into two groups
   (per kidney 14.6 to 14.7 and 18.1 to 18.6 dB). The buffer-10 row uses a reseeded fit for
   263R (`seed=1`, `outputs/gap-trusted-implicitvol-reseed/`, †): the seed-0 fit had underfit its
   own fitting frames (internal validation 19 dB instead of 32) and scored 6.3 dB. The reseed was
@@ -546,7 +550,7 @@ was regenerated the same day with the corrected caption and reference line
   compounding and ImplicitVol differ from the source only at frame edges.
 - `volume`: orthogonal source-lattice slices through the kidney centre vs each reconstructed
   volume. Ultra-NeRF's exported volume is a compounding of its rendered fitting planes on a 1 mm
-  grid, so planes 1.35 mm apart leave visible stripes; its 3D SSIM (0.32) is partly that export,
+  grid, so planes 1.37 mm apart leave visible stripes; its 3D SSIM (0.32) is partly that export,
   not only the renderer. Rendering a denser plane set at export would be the fix.
 - `lattice`: the paper-protocol orthogonal test plane on the fitted 0.6 mm lattice and 0.3 mm
   off it. ImplicitVol is sharp on-lattice (35.7 dB) and blotchy off-lattice (20.8 dB); the other
@@ -569,8 +573,8 @@ python scripts/recon_figures.py lattice --subject 263L --out outputs/figures/263
   and post-segmentation Dice/MSSD, with withheld-plane PSNR/SSIM as diagnostics. On those two
   numbers compounding is still the reconstructor to beat on resliced real volumes: on the common
   support it is closest to the source (0.945 SSIM against 0.91 to 0.93), and with the same
-  post-processing for every segmenter no neural volume improves DynUNet or MedSAM2 Dice
-  (UltraGauss-300k ties it). Compounding is 20 to 60 times cheaper. The 3D nnU-Net (development
+  post-processing for every segmenter no neural volume improves DynUNet or MedSAM2 Dice by more
+  than 0.002 (UltraGauss-300k ties it). Compounding is 20 to 60 times cheaper. The 3D nnU-Net (development
   rows, †) scores within 0.005 Dice across compounding, ImplicitVol and both UltraGauss volumes;
   the DynUNet and nnU-Net rows carry the training-domain caveat of the nnU-Net section.
 - On withheld planes the picture depends on the sampling. Densely sampled in-sweep planes:
@@ -579,7 +583,7 @@ python scripts/recon_figures.py lattice --subject 263L --out outputs/figures/263
   UltraGauss renders unseen planes inside a sweep best (+1.1 to 1.4 dB, +1.9 to 2.5 dB inside the
   kidney). Orthogonal sweep withheld: inside the fitted sweeps no method beats compounding;
   ImplicitVol's 3 dB whole-sweep lead is extrapolation beyond them.
-  A 13.5 mm block with a growing buffer: the compounding + IDW hybrid leads at every gap with IDW
+  A 13.7 mm block with a growing buffer: the compounding + IDW hybrid leads at every gap with IDW
   and nearest just behind, ImplicitVol is the best neural method from buffer 2 on (the hash grid
   leads it at buffer 0), and compounding and UltraGauss leave it as a hole.
 - Ultra-NeRF behaves as published and trails on every protocol; its premise (beam-direction
@@ -620,7 +624,7 @@ only. Further limits on what the numbers support:
 - Each nnU-Net is one fold of the fixed split and one training run, so there is no seed variance
   for either.
 - The reference is the consensus of two annotators, who agree with each other at Dice 0.947
-  ([nnunet.md](nnunet.md), limit 3). That is the band to read 0.781 and 0.920 against.
+  on the 8 test kidneys ([nnunet.md](nnunet.md), limit 3). That is the band to read 0.781 and 0.920 against.
 - According to the team's V&V audit, none of the 8 test kidneys has a lesion (two of the 9
   validation kidneys do), so the test result says nothing about kidneys with lesions.
 
