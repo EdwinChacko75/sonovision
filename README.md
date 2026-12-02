@@ -5,6 +5,9 @@ A University of Toronto Engineering Science capstone framework for turning calib
 interactive visualization**. Built with PyTorch, PyTorch Lightning, Hydra, NumPy/SciPy,
 medical imaging libraries and PyVista/VTK.
 
+**New to the project? Start at [docs/index.md](docs/index.md):** where each result is, its headline
+number, how each metric is defined, what every doc is for and where the evidence is stored.
+
 > **Reconstruction benchmark (Tanish Sharma):** his coverage and cross-sweep evaluation now runs
 > through this pipeline: `data=ultra_nerf_bench` / `data=segthy`, `withheld_block=...`,
 > `recon=nearest|idw|fourier_mlp|hashgrid|gaussian_field|compounding_gaussian|compounding_idw`
