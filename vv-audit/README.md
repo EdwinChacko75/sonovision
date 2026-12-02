@@ -57,8 +57,9 @@ table. Details, evidence and suggested fixes for each finding are in the two `FI
 The full list, with file and line on `371a4dc` and the 1 Dec branches, is **`audit-v2/HANDOVER.md`** (18 items).
 Its group 1 matters before more results reach slides: the F-12 claim rule (and the kidney-unit sign-flip p,
 0.0078, in `paired_test_locked.json`), "an equal-effort 3D nnU-Net", "all three thresholds fixed on validation",
-the missing caveats in the frames-route section, the placement floor and one range in the nnU-Net audit report.
-The list below is the 30 Nov version, kept for reference.
+and the missing caveats in the frames-route section. The placement floor and the truncation range are fixed on
+`docs/nnunet-claim-wording` (`a1e04a6`, 1 Dec); see the update at the top of `HANDOVER.md`. The list below is the
+30 Nov version, kept for reference.
 
 1. F-12: claim "better" only where the exact patient-level sign-flip test supports it (with 6 test patients,
    all 6 must agree), and report k of 6 patients.

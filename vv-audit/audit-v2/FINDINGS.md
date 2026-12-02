@@ -1038,6 +1038,17 @@ The 10 from C1 keep their numbers. "Changed" means the evidence or the wording c
 | 15 | **New: test kidneys inspected during development** (extends F-04) | New | *Team* (audit item 7): the 8 test kidneys were looked at during the DynUNet false-positive diagnosis of 2026-11-29, which motivated the largest-component step and the nnU-Net retrain. "The test set is not untouched." Add it to F-04's ledger: the v1.1 largest-component rule was chosen after test results were seen (it applies to every segmenter alike) |
 | 16 | **New: the TRUSTED paper's Dice (0.807) is not comparable** | New | *Team* (audit item 10): the paper used 5-fold cross-validation over all 59 kidneys, 128³ inputs and its own pipeline; none of that was run. Test-set composition explains 1–2 points, not 11. Do not write that the pipeline beats the paper |
 
+**Update (2026-12-01, evening; the 21:04 fetch): deviation 15 taken up for nnU-Net.** On `docs/nnunet-claim-wording`
+`a1e04a6` (PR #33, not merged) F-04's decision table in `results_trusted.md` gains a sixth row: "3D nnU-Net trained as
+a second segmenter (2026-11-30) | the DynUNet false-positive diagnosis on the 8 test kidneys (2026-11-29), which led to
+the largest-component step and to this retraining | every 3D nnU-Net row". Every nnU-Net column now carries †, with
+the reason as a bullet, and `nnunet.md`'s status line says "development results". Still open: (1) the frames-route
+section (`docs/frames-route-result` `1414b93`, unchanged) quotes nnU-Net 3D's 0.920 as its comparator without †
+(HANDOVER, 21:04 update); (2) the row names the largest-component step as a consequence of the same diagnosis but marks
+only the nnU-Net rows, while v1.1 applies the step to every segmenter. Point (2) is a judgement call: the rule is
+uniform and was not tuned per method, so leaving the other rows unmarked is defensible, but the report should say when
+it was chosen. Our slides 11–13 now carry † ("D3", re-render note; `presentation-figures/STORYBOARD.md`, rules).
+
 ### What the report must say
 
 - **Test set:** 8 kidneys from 6 patients, none with a lesion. Every model trained with 4 lesion kidneys and
@@ -1054,6 +1065,11 @@ The 10 from C1 keep their numbers. "Changed" means the evidence or the wording c
 - **Resliced, not freehand:** frames are exact reslices of the volume the experts labelled; sweeps are placed on
   the expert mask's bounding box. Give the placement numbers (deviation 6) beside the headline.
 - **Never validation beside test:** nnU-Net 3D 0.889 validation / 0.920 test; frames route 0.822 / 0.781.
+- **Development results (added 2026-12-01, evening):** mark nnU-Net 3D's and DynUNet's test numbers † as development
+  results, as the team's docs do since `a1e04a6` (deviation 15; F-04). Of nnU-Net 3D, DynUNet and the frames route,
+  only the frames route was locked on validation before its test run. The team docs' "about 0.90 over all 17 held-out
+  kidneys" (0.907 per patient, 0.904 per kidney) pools 9 validation kidneys (2 with lesions) with the 8 test kidneys;
+  label it so if it is used.
 - **Ultra-NeRF's 3D and post-segmentation rows measure its striped display export** (47–52 % empty), not the
   method.
 - **Claim rule:** "better" only when the exact patient-level sign-flip test gives p ≤ 0.05, i.e. all 6 patients
@@ -1122,6 +1138,17 @@ and MedSAM2. TRUSTED DUA: slides and the report only, citation in the footer, ne
 - **Layout checks.** Besides the first pass's checks, every text is asserted inside the canvas and clear of every
   other text, and the saved PNG is checked for ink right of 98.5 % of the width (0.983 and 0.980): text renders up to
   about 1 % wider than matplotlib's pre-draw extent, which let a first render reach 0.990.
+
+**Re-render with † (2026-12-01, evening).** After the 21:04 fetch the team's docs mark every nnU-Net 3D and DynUNet test
+row as a development result (†; `a1e04a6`, see "C2", deviation 15). `d2_models`, `g1_gallery_nnunet` and
+`g4_surface_distance_nnunet` now carry † beside both names (the legends in `d2_models` and g1, the panel labels in g4),
+and footer line 2 explains it: "the test kidneys had been looked at before nnU-Net 3D was trained, and DynUNet's seed 0
+is the best of three seeds on them (audit F-04)". `d2_models` adds that the frames route was locked on validation
+before its test run. To keep three footer lines, `d2_models` drops the frames-route recipe (its legend names it), g1
+drops "masks as scored" and the crop size (the scale bar shows it), and g4 drops the compounding and component notes
+(g1's footer gives them). Every gate reran and passed. The numbers in the three JSONs are unchanged (compared with the
+earlier files; only g4's ink edge moved, 0.980 → 0.962), and so are the titles and subtitles. Ink edges: `d2_models`
+0.976, g1 0.983, g4 0.962. The earlier renders are not kept in the workspace.
 
 ## Rerun
 

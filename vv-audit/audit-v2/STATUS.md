@@ -7,6 +7,7 @@ Arshan Ghanbari · 2026-11-30 · code at `origin/main` = `6b58714` (60 commits a
 [SonoVision repo audit, second pass: status and plan](https://claude.ai/artifact/VdtsZz2E49gxpZMYMccXxH)
 (Claude Doc, private until Arshan shares it). Plan: [PLAN.md](PLAN.md) (approved 2026-11-30).
 **1 Dec:** `main` = `371a4dc` after Arshan's 12:08 fetch; bucket listed at about 12:00 ("Fifth listing" below).
+**1 Dec, 21:04:** sixth fetch, `main` unchanged; two branches moved, bucket unchanged ("Sixth fetch" below).
 Results of the second pass: [FINDINGS.md](FINDINGS.md). First pass: [../audit/FINDINGS.md](../audit/FINDINGS.md) (not edited).
 
 ## Answer
@@ -307,6 +308,68 @@ No failure is in the metric, scoring, bootstrap or selection code.
 7. **Carry-overs:** `DEFAULT_METRICS` (`reference_common/ssim`, `withheld_dice`), input-plane Dice or the
    O2 deviation, the annotator band in `results_trusted.md`, line 67's seed headline, "Updated November
    17", "exactly" → "to 1e-6 dB", the `--split` colon bug, "protocol v1.1" in `evaluation.md:208`.
+
+## Sixth fetch (2026-12-01, 21:04 EST)
+
+Arshan fetched again at 21:04. **`main` did not move** (`371a4dc`). Two branches moved and none is new (reflogs):
+
+- `docs/nnunet-claim-wording` `2f554fe` → `a1e04a6` (PR #33): `c49e7f0` "mark the nnU-Net rows as development
+  results; review fixes" and `a1e04a6` "auditor's corrections to the nnU-Net result wording". Docs only (README,
+  `nnunet.md`, `research_methods.md`, `results_trusted.md`; +38 / −28).
+- `feat/nnunet-ultrabones` `cdb93fa` → `ec7acad` (PR #30, review rounds 1 and 2): label-name and data-terms checks
+  in the nnU-Net export, UltraBones provenance in `nnunet.md`. UltraBones stays unaudited by team decision; only the
+  TRUSTED side of the code was checked.
+
+`docs/frames-route-result` (`1414b93`), `feat/paired-bootstrap-clusters` (`c1f5eac`) and
+`feat/nnunet-source-ablation` (`2da3708`) did not move. **The bucket did not change:** the listing at 21:06
+(`listings/bucket_2026-12-01b.txt`) is byte-identical to the 12:00 one. So there is still no `Dataset503` result, no
+`trusted-dynunet-v1-val` and no new team file. The "erratum of the audit report" that the branch now cites is the
+one already in `audit-nnunet-report/report.md` (added 1 Dec, downloaded in session 2).
+
+### `docs/nnunet-claim-wording` against the hand-over list
+
+| HANDOVER item | Now | Evidence (`a1e04a6`) |
+|---|---|---|
+| 6 placement floor | **Resolved for the nnU-Net docs** | `results_trusted.md` nnU-Net subsection: "a predictor that ignores the image … scores 0.58 … the Dice values in this table start from that floor, not from 0"; `nnunet.md` limit 1 already had it. The frames-route section (`1414b93`) still lacks it (item 5) |
+| 7 truncation range | **Resolved in the repo docs** | `nnunet.md` limit 1: "more than 3 % … outside … loses 2.6 to 10.1 points (7 cases), … 0.5 to 3 % outside loses 0.5 to 1.2 (5 cases)" = A2.9 exactly. The team's `report.md` in the bucket still says "3–10" (not re-uploaded); nothing quotes it now |
+| 14 F-13 | **Partly** | `research_methods.md:13` now lists deviations ("one fold … no cross-validation, no ensemble", SonoVision's threshold and largest component instead of nnU-Net's post-processing) but not the 250-epoch schedule; still `faithful_integration`; `seg/nnunet.py:37`, `seg/frame_nnunet.py:36` still `FAITHFUL` |
+| 17 carry-overs | **One fixed** | `research_methods.md:3` "Updated December 1, 2026". The others stand |
+| C2 deviation 15 (test kidneys seen during development) | **Taken up for nnU-Net** | New sixth row in F-04's decision table ("3D nnU-Net trained as a second segmenter … every 3D nnU-Net row"); every nnU-Net column now carries †, with the reason as a bullet; `nnunet.md`'s status line says "development results". The frames-route section has no † although its 3D comparator (0.920) now has one; add it there (item 5) |
+| 1–5, 8 | **Open, unchanged** | on `c1f5eac` and `1414b93`, which did not move ("equal-effort" `:548`, "all three thresholds" `:602`, "about 10 s" `:618` all still there) |
+
+**Numbers on the branch:**
+
+- The four clustered intervals changed from the project's 10,000-resample bootstrap to the erratum's values:
+  [0.094, 0.153] → [0.095, 0.154], [0.114, 0.183] → [0.114, 0.182], [0.312, 0.503] → [0.312, 0.505]; ImplicitVol
+  stays [0.152, 0.231].
+- The erratum's table held as printed in A2.9, and A2.9 gated the team's cluster intervals against the exact
+  enumeration of all 6⁶ patient resamples (1e-16). So the new bounds are the exact ones.
+- "The project's own function gives the same bounds within 0.002" holds by the old values (largest gap 0.002,
+  Ultra-NeRF upper).
+- "Four of the five volumes (UltraGauss-300k was not run)" matches A2.6 (no `postseg-ultragauss300k-nnunet3d` run).
+- The README's new sentence (the only freehand measurement is a bone model on one UltraBones100k specimen) matches
+  main's `datasets.md:299-303` (specimen 02, bone Dice 0.53).
+- **No wrong number.**
+- `git merge-tree a1e04a6 1414b93` is clean, so the two docs branches merge without conflict.
+
+**One small wording point** (in `nnunet.md` limit 1 since `2f554fe`, not new): "centred from the scan volume instead
+of the mask, the audit measures … 0.897". In that variant only x and z come from the scan volume; depth is still the
+mask's (A2.9, `volcentre`). Suggest "centred laterally from the scan volume (depth still from the mask)".
+
+### `feat/nnunet-ultrabones`: the TRUSTED side
+
+- `trusted.py` only moves the licence string into a `LICENCE` constant (identical text).
+- `cli/nnunet.py`, `cli/nnunet_frames.py` and `training/nnunet_export.py` add `organ_name` / `data_terms` checks
+  before any case is written.
+- Checked from a `git archive ec7acad` copy:
+  - with `configs/nnunet/default.yaml`, `export_description` gives exactly the old hard-coded string ("SonoVision
+    export (fixed; sources reconstruction, reference); DUA-bound data");
+  - the label stays `kidney`;
+  - `check_export_labelling` raises nothing and warns nothing for TRUSTED's description.
+- So a TRUSTED re-export writes the same `dataset.json`, and Dataset501 / 511 and every A2.3 / A2.6 result stand.
+- `tests/unit/test_nnunet_export.py`: 37 pass, 1 fail (the known Windows-only `fork` test).
+- The branch's "DynUNet validation run records 45f50be" refers to UltraBones' own `ultrabones-dynunet-v1-val-prob`,
+  not TRUSTED's missing `trusted-dynunet-v1-val`.
 
 ## What changed in the repo
 

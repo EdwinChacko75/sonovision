@@ -10,6 +10,24 @@ refs. Details and evidence: [FINDINGS.md](FINDINGS.md) (F-12 to F-16, A2.6, A2.9
 `-prob` rerun, the validation re-check and the 2D threshold record (A2.6), and your nnU-Net audit (A2.9). Both docs
 branches carry no wrong number. What is left is the claim rule, wording, labels and missing records.
 
+**Update, 1 Dec 21:04 fetch** (`docs/nnunet-claim-wording` at `a1e04a6`, PR #33; details in
+[STATUS.md](STATUS.md), "Sixth fetch"). Thank you, these are in:
+
+- Item 6: the placement floor now sits beside the nnU-Net table.
+- Item 7: the truncation range in `nnunet.md` now matches the files.
+- Our C2 deviation 15 is now the sixth row of F-04's table, and the nnU-Net rows carry †.
+- Item 14 is partly done: the provenance row lists the deviations, but not the 250-epoch schedule, and both routes
+  are still `FAITHFUL` in code.
+- Item 17: "Updated November 17" is fixed.
+- The new intervals (from the erratum) are the exact 6⁶ enumeration, and no number on the branch is wrong.
+
+Still open: items 1–5 and 8 (their branches did not move), 9–13, 15–18. Two additions:
+
+- Item 5: the frames-route section should mark its 3D nnU-Net comparator (0.920) with † too, as `results_trusted.md`
+  now does on the claim-wording branch.
+- `nnunet.md` limit 1: in the "centred from the scan volume" variant, the depth still comes from the mask; say
+  "centred laterally".
+
 ## 1. Before more results go to slides or the report
 
 | # | Item | Where | Suggested fix |
