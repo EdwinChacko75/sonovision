@@ -10,7 +10,8 @@ import SimpleITK as sitk  # noqa: N813
 from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 
-from sonovision.cli.nnunet import export_label_name, finish_export
+from sonovision.cli.nnunet import check_export_labelling, export_data_terms, export_label_name, finish_export
+from sonovision.data.datasets import trusted, ultrabones
 from sonovision.data.datasets.trusted import trusted_cv_folds
 from sonovision.data.types import SweepValidationError, Volume, VolumeGrid
 from sonovision.training.nnunet_export import (
@@ -120,7 +121,19 @@ def test_dataset_json_refuses_a_bad_foreground_label_name(tmp_path, name):
     assert not (tmp_path / "dataset.json").exists()
 
 
-def _finish_export(tmp_path, **nnunet):
+def test_foreground_label_name_is_stripped_before_it_is_checked_and_written(tmp_path):
+    content = write_dataset_json(tmp_path, num_training=1, organ_name=" bone ")
+    assert content["labels"] == {"background": 0, "bone": 1, "ignore": 2}
+    for name in (" ignore", "background "):
+        with pytest.raises(ValueError, match="organ_name"):
+            write_dataset_json(tmp_path / "bad", num_training=1, organ_name=name)
+
+
+TRUSTED_DESCRIPTION = {"name": "trusted_kidney_us", "licence": trusted.LICENCE, "labels": dict(trusted.LABELS)}
+ULTRABONES_DESCRIPTION = {"name": "ultrabones100k", "licence": ultrabones.LICENCE, "labels": {1: "bone"}}
+
+
+def _finish_export(tmp_path, description=None, **nnunet):
     """Run ``finish_export`` on an empty two-case staging folder; returns (dataset folder, dataset.json)."""
     settings = {"dataset_id": 502, "dataset_name": "Tiny", "protocol": "fixed", "splits_file": None, **nnunet}
     cfg = OmegaConf.create({"experiment_name": "tiny", "nnunet": settings})
@@ -129,7 +142,7 @@ def _finish_export(tmp_path, **nnunet):
     for folder in (output, staging, dataset_dir.parent):
         folder.mkdir(parents=True, exist_ok=True)
     manifest = {"cases": {"a_rec": {}, "b_rec": {}}, "case_to_subject": {"a_rec": "a", "b_rec": "b"}}
-    finish_export(cfg, output, staging, dataset_dir, manifest, [(["a"], ["b"])], ["reconstruction"], {})
+    finish_export(cfg, output, staging, dataset_dir, manifest, [(["a"], ["b"])], ["reconstruction"], description or {})
     return dataset_dir, json.loads((dataset_dir / "dataset.json").read_text())
 
 
@@ -141,8 +154,40 @@ def test_finish_export_writes_the_configured_label_name_and_data_terms(tmp_path)
     _, default = _finish_export(tmp_path / "default")
     assert default["labels"] == {"background": 0, "kidney": 1, "ignore": 2}
     assert default["description"] == "SonoVision export (fixed; sources reconstruction); DUA-bound data"
-    _, plain = _finish_export(tmp_path / "plain", data_terms=None)
-    assert plain["description"] == "SonoVision export (fixed; sources reconstruction)"
+    for off in (None, "", "  "):
+        _, plain = _finish_export(tmp_path / f"plain-{off!r}", data_terms=off)
+        assert plain["description"] == "SonoVision export (fixed; sources reconstruction)"
+    _, spaced = _finish_export(tmp_path / "spaced", data_terms="  CC BY 4.0  ")
+    assert spaced["description"] == "SonoVision export (fixed; sources reconstruction); CC BY 4.0"
+
+
+@pytest.mark.parametrize("terms", [False, True, 0, 1.5])
+def test_data_terms_must_be_a_string_or_null(tmp_path, terms):
+    """``nnunet.data_terms=false`` would otherwise end the description with "; False"."""
+    with pytest.raises(ValueError, match="data_terms"):
+        export_data_terms(OmegaConf.create({"data_terms": terms}))
+    with pytest.raises(ValueError, match="data_terms"):
+        _finish_export(tmp_path, data_terms=terms)
+    assert not (tmp_path / "raw" / "Dataset502_Tiny").exists()
+
+
+def test_export_settings_are_checked_against_the_dataset(tmp_path):
+    """The label name and the data terms follow the config, so they are compared with the dataset's own."""
+    kidney = OmegaConf.create({"organ_name": "kidney", "data_terms": "DUA-bound data"})
+    bone = OmegaConf.create({"organ_name": "bone", "data_terms": "CC BY 4.0 data (UltraBones100k)"})
+    assert check_export_labelling(kidney, TRUSTED_DESCRIPTION) == []
+    assert check_export_labelling(bone, ULTRABONES_DESCRIPTION) == []
+    assert check_export_labelling(kidney, {"name": "synthetic", "labels": {1: "cortex", 2: "medulla"}}) == []
+    # The direction that matters: DUA-bound data described as free of the DUA. Also with the note switched off.
+    for settings in (bone, OmegaConf.create({"organ_name": "kidney", "data_terms": None})):
+        with pytest.raises(ValueError, match="data use agreement"):
+            check_export_labelling(settings, TRUSTED_DESCRIPTION)
+    with pytest.raises(ValueError, match="data use agreement"):
+        _finish_export(tmp_path, TRUSTED_DESCRIPTION, organ_name="bone", data_terms="CC BY 4.0 data (UltraBones100k)")
+    assert not (tmp_path / "raw" / "Dataset502_Tiny").exists()
+    # The other mismatches only warn: UltraBones100k exported with the kidney defaults.
+    warnings = check_export_labelling(kidney, ULTRABONES_DESCRIPTION)
+    assert len(warnings) == 2 and "data_terms" in warnings[0] and "organ_name" in warnings[1]
 
 
 @pytest.mark.parametrize("name", [None, "", "ignore", "background"])
@@ -162,6 +207,11 @@ def test_bone_experiment_config_names_the_label_and_the_data_terms():
     assert list(bone.nnunet.sources) == ["reconstruction"] and int(bone.nnunet.dataset_id) == 502
     assert bone.seg.keep_largest_component is False and dict(bone.seg.class_names) == {1: "bone"}
     assert export_label_name(default.nnunet) == "kidney" and default.nnunet.data_terms == "DUA-bound data"
+    # Each config labels its own dataset without a warning; the bone config on TRUSTED data is refused.
+    assert check_export_labelling(bone.nnunet, ULTRABONES_DESCRIPTION) == []
+    assert check_export_labelling(default.nnunet, TRUSTED_DESCRIPTION) == []
+    with pytest.raises(ValueError, match="data use agreement"):
+        check_export_labelling(bone.nnunet, TRUSTED_DESCRIPTION)
 
 
 def test_grouped_splits_keep_every_case_of_a_subject_together(tmp_path):

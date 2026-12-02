@@ -76,6 +76,8 @@ def trusted_cv_folds(readme: str | Path) -> list[list[str]]:
 ANNOTATORS = {"GT_estimated_masksUS": "", "Annotator1": "1", "Annotator2": "2"}
 LABELS = {1: "kidney"}
 CITATION = "Ndzimbong et al., TRUSTED: paired 3D US and CT kidney data, Scientific Data 12:615 (2025)"
+#: The nnU-Net export refuses data terms that do not name the DUA while this string does.
+LICENCE = "CC BY 4.0 on figshare; archive DUA requires signature, citation and no redistribution"
 
 
 def _source_hashes(paths: Sequence[Path]) -> list[str]:
@@ -229,7 +231,7 @@ class TrustedKidneyDataset(SweepDataset):
             "annotator": self.annotator,
             "downsample": self.downsample,
             "acquisition": "resliced_reference_volume",
-            "licence": "CC BY 4.0 on figshare; archive DUA requires signature, citation and no redistribution",
+            "licence": LICENCE,
             "citation": CITATION,
             # Only when set, so a locked-protocol run (legacy probe side) keeps its dataset.json.
             **({} if self.beam_world is None else {"beam_world": list(self.beam_world)}),

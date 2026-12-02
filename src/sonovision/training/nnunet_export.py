@@ -230,7 +230,7 @@ RESERVED_LABEL_NAMES = ("background", "ignore")
 
 
 def foreground_label_name(name: Any) -> str:
-    """``name`` as the name of label 1 in ``dataset.json``, or ``ValueError``.
+    """``name`` as the name of label 1 in ``dataset.json`` (surrounding whitespace removed), or ``ValueError``.
 
     It must be a non-empty string other than the reserved names. Named ``background``, label 1 would take
     over that key and leave label 0 undeclared; named ``ignore``, its key would go to the ignore label and
@@ -238,6 +238,7 @@ def foreground_label_name(name: Any) -> str:
     """
     if not isinstance(name, str) or not name.strip():
         raise ValueError(f"nnunet.organ_name must be a non-empty string (the name of label 1), got {name!r}")
+    name = name.strip()
     if name in RESERVED_LABEL_NAMES:
         raise ValueError(f"nnunet.organ_name cannot be {name!r}: dataset.json reserves {RESERVED_LABEL_NAMES}")
     return name

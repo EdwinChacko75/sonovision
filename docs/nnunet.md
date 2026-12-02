@@ -90,9 +90,14 @@ specimen-grouped split (55 train, 11 val and 9 test records; the test records ar
   class the same way and switches the largest-component step off, like `seg=dynunet_bone`: the
   reference holds several bones.
 - UltraBones100k is CC BY 4.0, not DUA-bound. Its exports and models still live only under `data/`,
-  `outputs/` and the private bucket. `nnunet.data_terms` ends the description in `dataset.json`, which
-  nnU-Net copies into every model folder: `DUA-bound data` by default, `CC BY 4.0 data (UltraBones100k)`
-  in this experiment.
+  `outputs/` and the private bucket. `nnunet.data_terms` (a string, or null for no note) ends the
+  description in `dataset.json`, which nnU-Net copies into every model folder: `DUA-bound data` by
+  default, `CC BY 4.0 data (UltraBones100k)` in this experiment.
+- Both settings follow the config, not `data=...`, so the export compares them with the dataset's own
+  description before it writes any case. It refuses terms without "DUA" for a dataset whose licence
+  names a DUA (for example `+experiment=ultrabones_nnunet data=trusted`). It logs a warning for the
+  other mismatches (for example `data=ultrabones` without this experiment, which would write the label
+  `kidney` and "DUA-bound data").
 
 ```bash
 sonovision-nnunet-export +experiment=ultrabones_nnunet \
@@ -122,6 +127,16 @@ The DynUNet rows of the result come from the same three steps with
 `+experiment=ultrabones_train seg.checkpoint_path=outputs/ultrabones-dynunet-v1/last.ckpt`, the run
 folders `outputs/ultrabones-dynunet-v1-{val,test}-prob`, and no `--model-splits` (its `splits.json`
 sits beside the checkpoint). Rescore each model's test run with its own `threshold.json`.
+
+Two limits of these tools for nnU-Net models (`src/sonovision/eval/thresholds.py`, not changed here):
+
+- The tuner checks the validation run against the file given to `--model-splits`, not against the
+  model's own training record (`fold_0/sonovision_training.json`). Give it the split file the export
+  used. For the result below, the run's `splits.json` is byte-identical to that file, and the model's
+  training record lists the same 55 train and 11 val records.
+- The model check of `score_threshold_variants.py` includes the checkpoint's absolute path. Keep the
+  model folder at the same path for the validation and test runs, or it refuses a run labelled by
+  the same checkpoint.
 
 ### Result (one run, 2026-12-01)
 
@@ -185,8 +200,16 @@ Provenance of this result:
   `outputs/nnunet-export-ultrabones/git_diff.patch` (sha256 `3540aede…5e9e`); its changed lines equal
   those of commit d1812f5 of this branch in the four files it touches (the `organ_name` line and the
   two new configs). The export was not repeated from a clean commit.
-- **Evaluations.** The four runs record the clean commit 8f9c821, this branch before it was rebased
-  onto main. The rebase changed none of the branch's files.
+- **Evaluations.** Each run records a clean commit in its `environment.json`.
+  `ultrabones-nnunet3d-v1-val`, `ultrabones-nnunet3d-v1-test` and `ultrabones-dynunet-v1-test-prob`
+  record 8f9c821, this branch before it was rebased onto main; the rebase changed none of the branch's
+  files. `ultrabones-dynunet-v1-val-prob`, the run behind the DynUNet validation row and its tuned
+  0.25, records 45f50be, an earlier version of this branch. Between 45f50be and 8f9c821 one file on
+  the DynUNet evaluation path differs, `src/sonovision/cli/common.py`: the check that refuses a
+  model's training subjects moved in front of the per-case loop. The DynUNet segmenter, the pipeline,
+  the reconstruction, scoring and data code and the `ultrabones_train` configs are identical in the
+  two commits (`git diff 45f50be 8f9c821` lists 8 files; the others are nnU-Net code, its config,
+  tests and this page). That run was not repeated at 8f9c821.
 - **Model folder's `dataset.json`.** It still ends "DUA-bound data": the export predates
   `nnunet.data_terms`, and the trained model's file was left as it is. UltraBones100k is CC BY 4.0. A
   new export of Dataset502 writes the CC BY note, changes the export digest and needs `prepare` again.
