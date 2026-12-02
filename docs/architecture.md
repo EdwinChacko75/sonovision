@@ -11,7 +11,8 @@ TrustedKidneyDataset / SegThyDataset / UltraBonesDataset
     └── SweepCase
          ├── Sweep: images + calibrated poses + pixel spacing
          └── reference intensity/labels: evaluation; labels also supervise training
-             where the adapter declares them trainable
+             where the adapter declares them trainable, and the nnU-Net export
+             can add the source volume as a training image (docs/nnunet.md)
 
 run_case: withhold frames → remove masks/reference metadata → Reconstructor.fit(Sweep)
          → intensity Volume → label Volume, by one of two routes:

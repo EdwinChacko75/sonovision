@@ -12,20 +12,21 @@ supports). [HANDOFF.md](../HANDOFF.md) is historical and stops at 2026-11-17.
 | Source-data ablation (Dataset503) | Whether training the 3D nnU-Net on source volumes as well as reconstructions changes its score, with everything else equal (two arms, one seed) | [nnunet.md](nnunet.md), runs `outputs/study503-<arm>-*` |
 | Source-only segmenter (Dataset509) | How each reconstruction method scores under a segmenter that saw no reconstruction in training | [nnunet.md](nnunet.md) and the 3D nnU-Net section of [results_trusted.md](results_trusted.md) |
 
-Both have their scoring fixed in advance; the description is in the pending section of
-[nnunet.md](nnunet.md). The ablation's code is on the branch `feat/nnunet-source-ablation` and needs
+Both have their scoring fixed before any score is read; the description is in the pending section
+that pull request #34 adds to [nnunet.md](nnunet.md). The ablation's code is on the branch `feat/nnunet-source-ablation` and needs
 its own pull request once the result exists.
 
 ## Decisions waiting
 
-- **Rule for claiming a difference between two runs.** The interval-only rule is under review
-  ([evaluation.md](evaluation.md), the `scripts/paired_bootstrap.py` entry). Once decided: state the
+- **Rule for claiming a difference between two runs.** The interval-only rule is under review (the
+  `scripts/paired_bootstrap.py` entry of [evaluation.md](evaluation.md) states the rule; pull request
+  #35 adds the review note). Once decided: state the
   rule there, revisit the one sentence that depends on it (2D mirroring off, in the frames-route
   section of results_trusted.md), and make `scripts/paired_bootstrap.py` refuse or label a sign-flip
   test over kidneys.
 - **Whether the audit report and the validation study reports move into Git.** They are under
   `outputs/audit-nnunet-report/` and `outputs/validation-20261130/reports/`, in the private bucket.
-- **Second audit (pull request #29).** Its handover lists items for the team: which numbers go on
+- **Second audit (pull request #29).** Its handover and README list items for the team: which numbers go on
   slides (Ultra-NeRF in particular), an audit of the UltraBones results, and data-use agreement
   signatures for every bucket user.
 
@@ -38,16 +39,18 @@ its own pull request once the result exists.
 3. **UltraBones100k with more than one held-out specimen.** All 9 test records are one specimen.
 4. **Acquisition-sparsity validation of the frozen models** (fewer frames or sweeps at inference).
 5. **Neural reconstruction methods on UltraBones100k sweeps.** None has been run there.
-6. **Segmenters trained on neural reconstructions.** The neural methods were fitted on the test
-   kidneys only, so this needs fits of the training and validation kidneys first.
+6. **Segmenters trained on neural reconstructions.** Apart from single development fits, the neural
+   methods were fitted on the test kidneys only, so this needs fits of the training and validation
+   kidneys first.
 7. **Foundation models and further backbones.**
 
 ## Known gaps in the method set
 
 - Faithful original Ultra-NeRF is not implemented; the Studio adaptation is what was measured.
 - UltraGauss is written from its paper; no official code has been released to compare against.
-- The Ultra-NeRF simulated liver case admits the `r2` sweep only; the sheared `l2` sweep stays
-  quarantined until corrected poses or a justified conversion exist.
+- For the Ultra-NeRF simulated liver case the strict default (`data=ultra_nerf`) admits the `r2`
+  sweep only. The sheared `l2` sweep is admitted only by the benchmark view
+  (`data=ultra_nerf_bench`); its poses are not corrected.
 - No kidney result has been measured on real freehand sweeps ([realism.md](realism.md), tier 2 is
   not started).
 

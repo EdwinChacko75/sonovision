@@ -441,8 +441,8 @@ Aggregate several runs on their common subjects with:
 
 Outputs are not in Git. Every evaluate, reconstruct, segment, benchmark and train run pushes its
 `records` tier (metrics, metadata, configs, logs, tables and figures) to the bucket by itself when it
-ends (`sync.after_run: records` in `configs/sync/default.yaml`). The smoke experiments switch that
-off, and a push that fails, for example on an expired token, is logged and does not fail the run.
+ends (`sync.after_run: records` in `configs/sync/default.yaml`). The smoke experiments,
+`trusted_freehand` and `ultrabones_realism` switch that off. A push that fails, for example on an expired token, is logged and does not fail the run.
 Volumes and checkpoints stay on the instance's disk, the only copy, until you push them. Two routes.
 
 ### 6.1 Through the bucket (preferred for anything you want to keep)
@@ -471,7 +471,8 @@ On your laptop, from the repo (the environment active and `aws-sono` signed in):
 ```bash
 export AWS_PROFILE=student-power-user-216241083409
 sonovision-sync pull ultragauss-100k --tier artefacts   # one run -> outputs/ultragauss-100k
-make aws-pull-outputs        # everything under outputs/ in the bucket -> outputs/aws/
+# or everything under outputs/ in the bucket -> outputs/aws/
+make aws-pull-outputs
 ```
 
 ### 6.2 Direct copy with scp

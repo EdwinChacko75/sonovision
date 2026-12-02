@@ -91,7 +91,8 @@ mirror every run under it.
 
 Every evaluate, reconstruct, segment, benchmark, viewer (after its exports are written) and train
 run pushes its own `records` tier when it finishes (`sync.after_run: records` in
-`configs/sync/default.yaml`; `sync.after_run=null` disables it, and the smoke experiments set that;
+`configs/sync/default.yaml`; `sync.after_run=null` disables it, and the smoke experiments, `trusted_freehand` and
+`ultrabones_realism` set that;
 `synth` writes a dataset manifest, not a run, and never pushes). A push that fails, for instance
 because the SSO token expired, is logged and does not fail the run, and one still running after
 `sync.timeout_s` (600 s; null or 0 for no limit) is abandoned the same way: push it later. An

@@ -13,7 +13,8 @@ paper", and "significant" without the patient-level test beside it.
 ## 1. Question and setup
 
 - **Say.** The project builds a labelled 3D volume from tracked 2D ultrasound frames: reconstruct the
-  volume, then segment it. Two real datasets are used. TRUSTED gives kidney volumes with expert
+  volume, then segment it. Two real datasets carry the results below (a third, SegThy thyroid,
+  appears only in the earlier benchmark, [results_bench.md](results_bench.md)). TRUSTED gives kidney volumes with expert
   masks, from which sweeps are **resliced** with exact poses. UltraBones100k gives real tracked
   freehand sweeps of lower-leg bones with a CT bone model as reference.
 - **Limits.** TRUSTED frames are cut from the labelled volume and placed around the expert mask, so
@@ -25,12 +26,16 @@ paper", and "significant" without the patient-level test beside it.
 
 ## 2. Reconstruction methods
 
-- **Say.** Compounding, ImplicitVol, UltraGauss and Ultra-NeRF were compared under four protocols
-  (three on the 8 test kidneys, one on 3 of them). No method wins on every metric. Compounding is closest to the source volume
-  in 3D and is 20 to 60 times cheaper to fit; UltraGauss scores highest on densely sampled withheld
-  planes at a one-hour budget; ImplicitVol is best on frames beyond the fitted coverage; simple
-  interpolation is best inside coverage gaps; the Ultra-NeRF adaptation scores lowest on in-sweep
-  planes and on 3D agreement.
+- **Say.** Compounding, ImplicitVol and UltraGauss were compared under four protocols, three on the
+  8 test kidneys and one on 3 of them; the Ultra-NeRF adaptation under three (it has no
+  coverage-gap row). No method wins on every metric. Compounding is 20 to 60 times cheaper to fit.
+  On the locked and cross-sweep protocols it is also closest to the source volume in 3D; on the
+  paper-style protocol (3 kidneys) UltraGauss is. UltraGauss scores highest on densely sampled
+  withheld planes at a one-hour budget. Simple interpolation is best inside coverage gaps. The
+  Ultra-NeRF adaptation scores lowest on in-sweep planes.
+- **Do not say** that ImplicitVol reconstructs unseen regions best. It scores highest on frames
+  beyond the fitted coverage, but the results doc reads those rows as extrapolation (most of those
+  frames show no kidney).
 - **Limits.** Resliced frames have exact poses and no view dependence, which favours compounding.
   UltraGauss was written from its paper (no official code) and its 3D export was chosen after
   looking at one test kidney. Ultra-NeRF and ImplicitVol are adaptations, not reproductions.
@@ -44,7 +49,7 @@ paper", and "significant" without the patient-level test beside it.
   patient and on every reconstruction, and its score barely changes between compounding, ImplicitVol
   and UltraGauss. About 0.90 Dice, not the test figure, is what to expect on unseen TRUSTED kidneys.
 - **Limits.** Development result: the test kidneys had been looked at before this model was trained.
-  One training run, 6 patients. It compares two training recipes, not two architectures. Both
+  One nnU-Net training run, 6 patients. The DynUNet row quoted beside it is the best of three seeds. It compares two training recipes, not two architectures. Both
   segmenters were trained on compounded volumes, so the per-reconstruction rows do not rank the
   reconstruction methods. A predictor that ignores the image scores 0.58 from sweep placement alone.
   It is not comparable with the TRUSTED paper's figure.
@@ -74,8 +79,9 @@ paper", and "significant" without the patient-level test beside it.
 
 ## 6. What the audits found
 
-- **Say.** An independent audit of the nnU-Net result reproduced the numbers, found no leakage or
-  scoring error, and set out the limits listed in section 3. Its report carries a dated erratum that
+- **Say.** A separate audit of the nnU-Net result reproduced the numbers and found no bug. It
+  cleared the scoring and the leakage checks it could run (one part of the leakage check could not
+  be verified) and set out the limits listed in section 3. Its report carries a dated erratum that
   corrects how some means and intervals were paired; the docs use the corrected figures.
 - **Where.** `outputs/audit-nnunet-report/report.md` (private bucket; `outputs/` is not in Git).
   A teammate's second audit is in pull request #29 and not yet on main.
@@ -85,7 +91,8 @@ paper", and "significant" without the patient-level test beside it.
 - Resliced sweeps, not freehand ultrasound.
 - Sweep placement comes from the expert mask.
 - 8 test kidneys from 6 patients, inspected during development.
-- One training run per model; no cross-validation.
+- One training run for each nnU-Net, and a DynUNet row that is the best of three seeds; no
+  cross-validation.
 - The reference is the consensus of two annotators, who agree with each other at a Dice given in
   [nnunet.md](nnunet.md#trusted-kidney-result-fixed-split-2026-11-30) (limit 3).
 
