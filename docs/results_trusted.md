@@ -90,8 +90,8 @@ the model as Dice 0.77 ± 0.03 on held-out patients. Eight test kidneys from six
 The ranking rule (post-segmentation Dice and MSSD, with withheld-plane scores as diagnostics) and
 every method budget were fixed before the test split was scored; budgets and the UltraGauss
 defaults (opacity reset off, extent cap, densification threshold) were tuned on 206L, a training
-kidney. Five later decisions were made after test-kidney results had been seen (audit F-04,
-2026-11-29). The rows they touch are marked † below; read them as development results, not as
+kidney. Six later decisions were made after test-kidney results had been seen (audit F-04,
+2026-11-29; the sixth from the nnU-Net audit of 2026-12-01). The rows they touch are marked † below; read them as development results, not as
 held-out test results.
 
 | decision | what informed it | rows marked † |
@@ -101,6 +101,7 @@ held-out test results.
 | 263R ImplicitVol gap fit reseeded (`seed=1`) | the seed-0 fit's 6.3 dB test score (its own fitting-frame validation, 19 dB instead of 32, confirmed the underfit) | ImplicitVol, buffer 10 |
 | DynUNet seed 0 quoted as the trained segmenter | best of three seeds on test (seed 0 beats seed 1 on 8 of 8 kidneys, seed 2 on 5 of 8) | every DynUNet row; the seed table gives the three-seed mean to quote |
 | 721L UltraGauss-300k refit after a session restart | not result-driven (the queue was killed) | none |
+| 3D nnU-Net trained as a second segmenter (2026-11-30) | the DynUNet false-positive diagnosis on the 8 test kidneys (2026-11-29), which led to the largest-component step and to this retraining | every 3D nnU-Net row |
 
 ## Where MedSAM2 fails (worst 6 of 59)
 
@@ -370,6 +371,40 @@ always did: `outputs/postseg-<method>-medsam2/`, compounding from the locked-pro
   which saw none of them, treats ImplicitVol and compounding alike and loses 2 to 5 Dice points on
   UltraGauss. Training the segmenter on the volumes it will be used on is the open follow-up.
 - Ultra-NeRF's striped export is unusable for either segmenter.
+
+### 3D nnU-Net on four of these volumes (8 kidneys, 2026-11-30)
+
+The official nnU-Net v2 model (`seg=nnunet`, one model, one seed) was scored on four of the five
+volumes above (UltraGauss-300k was not run) with the same threshold (0.5) and largest-component
+step. Mean ± SD over the 8 test kidneys (their spread, not an uncertainty of the mean). The
+difference is the mean over the 8 kidneys, with the 95 % interval of a paired bootstrap that
+resamples the 6 patients (values from the audit's erratum):
+
+| volume | nnU-Net Dice † | DynUNet Dice † | difference [95 % interval] † | nnU-Net MSSD mm † | nnU-Net HD95 mm † |
+|---|---|---|---|---|---|
+| compounding | 0.920 ± 0.030 | 0.795 ± 0.065 | +0.124 [0.095, 0.154] | 1.4 ± 0.5 | 4.3 ± 1.6 |
+| ImplicitVol | 0.917 ± 0.032 | 0.735 ± 0.085 | +0.182 [0.152, 0.231] | 1.5 ± 0.5 | 4.5 ± 1.7 |
+| UltraGauss-100k, 1 h | 0.918 ± 0.030 | 0.772 ± 0.072 | +0.146 [0.114, 0.182] | 1.5 ± 0.5 | 4.4 ± 1.6 |
+| Ultra-NeRF | 0.879 ± 0.066 | 0.473 ± 0.159 | +0.407 [0.312, 0.505] | 2.2 ± 1.4 | 7.0 ± 4.9 |
+
+- † Development results, like every DynUNet row. The test kidneys had been looked at before this
+  model was trained: the DynUNet false-positive diagnosis of 2026-11-29 led to the largest-component
+  step and to this retraining. The DynUNet row is also the best of its three seeds (mean of the
+  three on compounding: 0.774).
+- The nnU-Net is higher for all 6 patients in every row. Weighted by patient, the difference on
+  compounding is +0.133 (95 % t-interval on the 6 patient means: 0.096 to 0.170).
+- This compares two training recipes, not two architectures: the nnU-Net also trained on the source
+  volumes, with a larger network and patch and about six times the training steps.
+- The figure to expect on unseen TRUSTED kidneys is about 0.90: 0.907 [0.875, 0.939] per patient
+  over all 17 held-out kidneys (12 patients; 0.904 as the mean over the kidneys). The test set has
+  no kidney with a lesion.
+- The sweeps are resliced from the labelled volumes and placed around the expert mask. A predictor
+  that ignores the image and pastes the mean training mask at that position scores 0.58 on these
+  kidneys, so the Dice values in this table start from that floor, not from 0. Nothing here was
+  measured on freehand ultrasound.
+- It is not comparable with the TRUSTED paper's 0.807 (5-fold cross-validation, its own pipeline);
+  the gap is not explained and the 5-fold protocol has not been run.
+- The run description and all limits are in [nnunet.md](nnunet.md#trusted-kidney-result-fixed-split-2026-11-30).
 
 ### Coverage-gap protocol on TRUSTED (`gap_trusted`; 8 kidneys, buffers 0 / 2 / 5 / 10, 2026-11-28)
 
