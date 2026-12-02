@@ -301,7 +301,7 @@ standard nnU-Net. For 2D frames, `nnUNetTrainer_250epochs_lateralMirror`:
 
 ## TRUSTED kidney result (fixed split, 2026-11-30)
 
-Status: measured once (one model, one seed) and audited on 2026-12-01. The audit found no error in
+Status: measured once (one model, one unseeded training run) and audited on 2026-12-01. The audit found no error in
 the numbers and six limits on what they mean; both are below. These are development results in the
 sense of `docs/results_trusted.md` (rows marked † there): the test kidneys had been looked at before
 this model was trained (limit 5).
@@ -316,8 +316,9 @@ What was run:
   The 8 test kidneys come from 6 patients. None of them has a lesion.
 - **Scoring.** Final checkpoint, threshold 0.5 (argmax), largest component, test-time mirroring on.
   Each row was scored once. The compounding, UltraGauss-100k and Ultra-NeRF rows started after the
-  validation run had finished. The ImplicitVol row ran at the same time as validation (both 13:42
-  to 13:53 UTC on 2026-11-30). Nothing at threshold 0.5 was chosen from validation, so the order
+  validation run had finished; the Ultra-NeRF row was finished on 2026-12-01 (five of its kidneys,
+  00:00 to 00:07 UTC). The ImplicitVol row ran at the same time as validation (both 13:42 to 13:53
+  UTC on 2026-11-30). Nothing at threshold 0.5 was chosen from validation, so the order
   does not change the table. The UltraGauss-300k row was added on 2026-12-02.
 - **Comparison.** The DynUNet of `docs/results_trusted.md`, through the same pipeline: same split,
   same 10 % withheld frames, same reconstruction settings, same threshold and largest-component step.
@@ -376,9 +377,9 @@ Limits:
    information: a predictor that ignores the image and pastes the mean training mask at that anchor
    scores 0.58. The result does depend on the kidney being complete: a kidney with more than 3 % of
    its volume outside the swept volume loses 2.6 to 10.1 points (7 cases), and one with 0.5 to 3 %
-   outside loses 0.5 to 1.2 (5 cases). With under 0.5 % outside the loss is 0.3 to 0.6 (4 cases),
-   and kidneys fully inside change by -0.2 to 1.4 points (8 cases; 721L loses 1.4 in the loosened
-   variant). Each variant is one draw per kidney.
+   outside loses 0.5 to 1.2 (5 cases). With under 0.5 % outside the loss is 0.3 to 0.6 (4 cases).
+   For kidneys fully inside, the loss ranges from -0.2 (a small gain) to 1.4 points (8 cases; 721L
+   loses 1.4 in the loosened variant). Each variant is one draw per kidney.
 2. **Resliced sweeps, not freehand ultrasound.** Every frame is cut from the volume the experts
    labelled, with exact poses. With simulated hand trajectories and tracking error the audit
    measures 0.904 (that is still resliced texture). No number here was measured on real freehand
@@ -393,11 +394,12 @@ Limits:
    larger GPU. The table cannot say which of these matters. One has been measured on the 9
    validation kidneys: with test-time mirroring off the nnU-Net scores 0.887 against 0.889, a
    difference of -0.0025 (patient-clustered interval -0.0051 to +0.0019, sign-flip p = 0.53 over 6
-   patients), and model inference takes 0.38 s instead of 1.83 s per kidney
-   (`outputs/trusted-nnunet3d-v1-val-nomirror`,
-   `outputs/validation-20261130/paired_val_3d_mirroring.json`). The training-data difference is the
+   patients; `outputs/trusted-nnunet3d-v1-val-nomirror`,
+   `outputs/validation-20261130/paired_val_3d_mirroring.json`). The model's prediction step alone
+   takes 0.38 s instead of 1.83 s per kidney on an RTX 2070
+   (`outputs/trusted-nnunet3d-v1-val-nomirror.timing.json`). The training-data difference is the
    subject of the pending ablation below.
-5. **Small sample, one seed.** 6 patients, and no seed variance for the nnU-Net. The test kidneys
+5. **Small sample, one run.** 6 patients, and no seed variance for the nnU-Net. The test kidneys
    were also looked at during the DynUNet false-positive diagnosis of 2026-11-29, which led to the
    largest-component step and to this retraining, so the test set is not untouched.
 6. **Not comparable with the TRUSTED paper.** The paper reports 0.807 for nnU-Net on the source
@@ -419,13 +421,14 @@ Provenance of this result:
 
 - **Export.** Dataset501 was exported at commit 1a9c251, clean (`outputs/nnunet-export-fixed`).
 - **Model.** `checkpoint_final.pth` sha256 `77f6df07…838a0e`. Its training record
-  (`fold_0/sonovision_training.json`) predates the `status`, seed and checkpoint-hash fields
-  described under "More safeguards", so it has none of them; it does list the train and validation
-  subjects.
-- **Runs.** The validation run ran at commit 2b8fe65, clean. The compounding test run and the
-  ImplicitVol, UltraGauss-100k and Ultra-NeRF runs ran at 2b8fe65 with uncommitted changes to
-  `src/sonovision/cli/nnunet.py` and `tests/integration/test_nnunet.py`, saved as `git_diff.patch`
-  in each run folder. The UltraGauss-300k run ran at 9d00399, clean.
+  (`fold_0/sonovision_training.json`) predates the `status` field described under "More
+  safeguards" and records no seed (the model was trained unseeded); it does list the train and
+  validation subjects.
+- **Runs.** The validation run records commit 2b8fe65, clean. The folders of the compounding test
+  run and of the ImplicitVol, UltraGauss-100k and Ultra-NeRF rows record 2b8fe65 with uncommitted
+  changes to `src/sonovision/cli/nnunet.py` and `tests/integration/test_nnunet.py`, saved as
+  `git_diff.patch`. Each neural-volume row was scored one kidney per invocation into one folder, so
+  its record is that of the last kidney only. The UltraGauss-300k run records 9d00399, clean.
 
 ### Pending as of 2026-12-02 (no result yet)
 
@@ -438,7 +441,8 @@ section is a result.
   `mixed` on those plus the 42 source volumes (84 cases). Both use the same 9 reconstruction cases
   as nnU-Net's validation set. Neither arm is the model of the table, which was trained unseeded.
   They train on the AWS L4; `rec_only` finished on 2026-12-02 and `mixed` was still training. The
-  scoring was fixed in advance: final checkpoint, threshold 0.5 with the largest component,
+  scoring was fixed before any arm was scored (the rows in the study plan before training, the
+  threshold grid on 2026-12-02): final checkpoint, threshold 0.5 with the largest component,
   mirroring on, validation before test, the 8 test kidneys once on compounding and on the saved
   ImplicitVol, UltraGauss-100k and Ultra-NeRF volumes, with a validation-tuned threshold (grid 0.20
   to 0.80) as a secondary. It is one paired initialisation and will not show seed robustness. The

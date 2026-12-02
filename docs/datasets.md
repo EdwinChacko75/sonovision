@@ -293,8 +293,9 @@ fibula record 1, 223 frames): withheld-plane PSNR 21.6 dB and SSIM 0.56 (22 with
 resliced frames cannot; 16 min on CPU at 0.5 mm (the sweep box is 100 x 145 x 435 mm). The threshold
 segmenter is not a bone segmenter (Otsu on a bone sweep gives Dice 0.09, MSSD 31 mm), so the bone
 reference is only meaningful with a bone-surface predictor: the per-frame labels compounded into 3D,
-the authors' released network, or a model trained on `Labels`. That was the next step at the time
-(the two models below), not a fault of the reference.
+the authors' released network, or a model trained on `Labels`. That was the next step at the time,
+not a fault of the reference. The two models below take another route: 3D models trained on the
+voxelised CT bone model.
 
 First bone-surface predictor (2026-11-29, `+experiment=ultrabones_train`, `seg=dynunet_bone`): the
 adapted DynUNet trained on 55 compounded fibula and tibia records (1 mm grid, every 4th frame) of

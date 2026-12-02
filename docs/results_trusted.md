@@ -6,8 +6,9 @@ for the data caveats. Inputs are frames **resliced** from each real 3D volume (t
 sweeps plus one oblique fan sweep, 0.6 mm), reconstructed by compounding on a 1 mm grid chosen from
 the fitting frames only, then segmented on that grid. The first two tables come from
 `sonovision-results` over `outputs/trusted-baseline-compounding-threshold` and
-`outputs/trusted-medsam2-oracle-all` (run 2026-11-26 on an RTX 2070 / CPU workstation). Every later
-section names its own runs.
+`outputs/trusted-medsam2-oracle-all` (run 2026-11-26 on an RTX 2070 / CPU workstation); the
+`dynunet_trained` row of the second table comes from `outputs/trusted-dynunet-v1-test-lcc`
+(2026-11-29). Every later section names its own runs.
 
 **Revision 2026-11-29 (audit fixes).** Every table here was regenerated after the audit of
 2026-11-29. Three settings changed (`docs/evaluation.md`, "Revision 2026-11-29"):
@@ -119,8 +120,8 @@ Two of the six worst (250R, 314L) are kidneys the dataset README lists as having
 lesions; 348L/348R collapse to near-empty masks (the propagated object dies away from the key
 slice). Failures are therefore a specific mode, lesion-bearing or low-contrast kidneys under a
 single box, rather than noise. These cases are the obvious targets for (a) a second box, (b)
-supervised segmenters trained on the TRUSTED train split (since trained: the DynUNet and 3D nnU-Net
-sections below), and (c) comparing annotators.
+supervised segmenters trained on the TRUSTED train split (since trained: the DynUNet rows above
+and the 3D nnU-Net section below), and (c) comparing annotators.
 
 ## Reconstruction methods (2026-11-27)
 
@@ -377,8 +378,9 @@ always did: `outputs/postseg-<method>-medsam2/`, compounding from the locked-pro
 ### 3D nnU-Net on these volumes (8 kidneys, 2026-11-30 and 2026-12-02)
 
 The official nnU-Net v2 model (`seg=nnunet`, one model, one unseeded training run) was scored on the
-five volumes above with the same threshold (0.5) and largest-component step. Four rows were scored
-on 2026-11-30. The UltraGauss-300k row was added on 2026-12-02 with the same model and settings,
+five volumes above with the same threshold (0.5) and largest-component step. Three rows were scored
+on 2026-11-30; the Ultra-NeRF row was started then and finished on 2026-12-01 (five of its kidneys,
+00:00 to 00:07 UTC). The UltraGauss-300k row was added on 2026-12-02 with the same model and settings,
 from the saved 300k fits that the DynUNet row used (`outputs/postseg-ultragauss300k-nnunet3d-lcc`).
 Mean ± SD over the 8 test kidneys (their spread, not an uncertainty of the mean). The difference is
 the mean over the 8 kidneys, with the 95 % interval of a paired bootstrap that resamples the 6
@@ -569,7 +571,7 @@ python scripts/recon_figures.py lattice --subject 263L --out outputs/figures/263
   support it is closest to the source (0.945 SSIM against 0.91 to 0.93), and with the same
   post-processing for every segmenter no neural volume improves DynUNet or MedSAM2 Dice
   (UltraGauss-300k ties it). Compounding is 20 to 60 times cheaper. The 3D nnU-Net (development
-  rows, †) scores within 0.004 Dice across compounding, ImplicitVol and both UltraGauss volumes;
+  rows, †) scores within 0.005 Dice across compounding, ImplicitVol and both UltraGauss volumes;
   the DynUNet and nnU-Net rows carry the training-domain caveat of the nnU-Net section.
 - On withheld planes the picture depends on the sampling. Densely sampled in-sweep planes:
   UltraGauss leads compounding by about 1 dB at one hour and interpolates off the lattice;
@@ -695,10 +697,10 @@ Mean over the 8 test kidneys, threshold 0.5, largest component kept, compounded 
   compounded, not probabilities): slightly worse, by 0.002 Dice (patient-clustered interval -0.0026
   to -0.0007). Test-time mirroring off: slightly lower, by 0.005; the evidence is weak
   (patient-clustered interval -0.0091 to -0.00003, kidney-level -0.0129 to +0.0013, sign-flip p =
-  0.22 over 6 patients), and it cuts 2D model inference from 9.4 to 10.8 s to 6.4 s per kidney
-  (means over the 9 validation kidneys; 9.4 and 10.8 s are the two mirrored runs of the same
-  session, and the original validation run measured 11.1 s). Whether "slightly lower" may be
-  claimed depends on the rule for claiming a difference, which is under review (the
+  0.22 over 6 patients), and it cuts 2D model inference to 6.4 s per kidney, from 9.4 s in the
+  mirrored run made in the same session (two earlier mirrored runs measured 10.8 s and 11.1 s;
+  means over the 9 validation kidneys). Whether "slightly lower" may be claimed depends on the
+  rule for claiming a difference, which was an open decision on 2026-12-02 (the rule is the
   `scripts/paired_bootstrap.py` entry of `docs/evaluation.md`, "Frames route: 2D segmentation fused
   into 3D"): the patient-clustered interval excludes zero, the kidney-level interval and the
   patient-level test do not. Run-to-run noise of the same model is up to 0.00004 Dice per kidney.
@@ -711,7 +713,7 @@ Mean over the 8 test kidneys, threshold 0.5, largest component kept, compounded 
 Intervals come from `scripts/paired_bootstrap.py --groups <splits.json> --sign-flip`
 (`docs/evaluation.md`); the records are `outputs/frame-route-comparison/paired_test_locked.json`,
 `paired_test_locked_secondary.json` and `paired_val_ablations.json`. In those files only the entries
-marked `(clustered)` carry patient-level p-values; the sign-flip p of the other entries treats the 8
+marked `(clustered)` carry patient-level p-values; the sign-flip p of the other entries treats the
 kidneys as independent and is not quoted in any doc.
 
 ## Not yet in this table
