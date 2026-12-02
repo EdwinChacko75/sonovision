@@ -148,6 +148,23 @@ sonovision-web learn outputs/run-a --subject 263L
 
 Open the printed URL with VS Code's **Simple Browser: Show**. See [docs/viewer.md](docs/viewer.md).
 
+### Browser viewer: Gaussian splat presentation (`web/`)
+
+A separate static page under [`web/`](web/) renders an **anisotropic Gaussian reconstruction** in the
+browser (orbit, clip plane, splats or ellipsoids). It is for slides and demos, does not replace
+`sonovision-web`, and does not need the Python `[web]` extra—only Node.js for local dev or Vercel
+with **Root Directory** set to `web/`.
+
+The default load is a **synthetic kidney-shaped phantom**, not a trained checkpoint. Export a
+real UltraGauss run to JSON and load it on the page:
+
+```bash
+cd web && npm install && npm run dev
+python web/scripts/export_ultragauss.py path/to/last.ckpt -o gaussians.json
+```
+
+Controls, JSON schema, deployment, and export options: [web/README.md](web/README.md).
+
 ### Example quantitative output
 
 The same configuration was rerun for this README at revision `8734fe7`. One **synthetic** subject
