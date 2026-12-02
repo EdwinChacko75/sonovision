@@ -25,6 +25,7 @@ from typing import Any
 
 import numpy as np
 from scipy.ndimage import binary_erosion, distance_transform_edt, gaussian_filter, generate_binary_structure
+from scipy.ndimage import label as label_components
 
 from sonovision.data.reslice import FrameSpec, frame_validity, reslice_sweep
 from sonovision.data.synthetic import PhantomConfig, SweepSpec, make_intensity_volume, make_label_volume
@@ -138,6 +139,21 @@ class SurfaceBreakdown:
                 np.percentile(self.reference_to_prediction, 95, method="linear"),
             )
         )
+
+    @property
+    def max_mm(self) -> float:
+        """The maximum surface distance (HD100), for contrast with HD95."""
+        return float(max(self.prediction_to_reference.max(), self.reference_to_prediction.max()))
+
+
+def island_boundary_share(prediction: np.ndarray, breakdown: SurfaceBreakdown) -> float:
+    """Share of the predicted boundary voxels that lie outside the prediction's largest component."""
+    components, count = label_components(np.asarray(prediction, bool))
+    if count <= 1:
+        return 0.0
+    largest = 1 + int(np.argmax(np.bincount(components.ravel())[1:]))
+    surface = breakdown.prediction_surface
+    return int(np.count_nonzero(surface & (components != largest))) / int(np.count_nonzero(surface))
 
 
 def surface_breakdown(prediction: np.ndarray, reference: np.ndarray, grid: VolumeGrid) -> SurfaceBreakdown:
@@ -338,6 +354,7 @@ class HoldoutCondition:
     valid: np.ndarray  # [N, H, W] pixel centre inside the source volume
     withheld_psnr: float
     withheld_ssim: float
+    rendered_nonzero: np.ndarray  # [N, H, W] the reconstruction renders a value above zero
 
 
 @dataclass
@@ -399,6 +416,7 @@ def _condition(
         valid,
         float("nan") if scores["withheld_psnr"] is None else float(scores["withheld_psnr"]),
         float("nan") if scores["withheld_ssim"] is None else float(scores["withheld_ssim"]),
+        rendered > 0,
     )
 
 
@@ -754,17 +772,27 @@ def figure_same_dice(kidney: ToyKidney, cases: dict[str, np.ndarray], out_dir: P
         "blob": ("Nearly right, plus a", "stray island"),
     }
     scores = {key: score_masks(mask, kidney.reference, kidney.grid) for key, mask in cases.items()}
+    blob = surface_breakdown(cases["blob"], kidney.reference, kidney.grid)
+    island_share = island_boundary_share(cases["blob"], blob)
+    max_mm = {key: surface_breakdown(mask, kidney.reference, kidney.grid).max_mm for key, mask in cases.items()}
+    # The subtitle's claims: HD95 ignores the farthest 5% of a boundary, so it sees the island only
+    # because the island is more than 5% of the predicted boundary; the maximum sees any stray voxel.
+    if not (island_share > 0.05 and max_mm["blob"] > scores["blob"].hd95_mm):
+        raise RuntimeError("m3 subtitle no longer matches its cases")
     with _style():
         fig = _figure()
         mean_dice = np.mean([s.dice for s in scores.values()])
         _header(
             fig,
             f"Three different mistakes, nearly the same Dice (about {mean_dice:.2f})",
-            "Dice can't tell them apart. MSSD shows the typical boundary error; HD95 catches the worst 5%.",
+            "Dice can't tell them apart. MSSD is the typical boundary error. HD95 is a 95th percentile: "
+            "the farthest 5% never counts.\n"
+            f"HD95 sees this island only because it is {island_share:.0%} of the boundary. "
+            f"The maximum ({max_mm['blob']:.0f} mm) would see a single stray voxel.",
         )
         for i, (key, mask) in enumerate(cases.items()):
             left = 0.045 + i * 0.315
-            ax = fig.add_axes((left, 0.28, 0.27, 0.46))
+            ax = fig.add_axes((left, 0.275, 0.27, 0.44))
             image = _overlap_image(_coronal(kidney, mask), _coronal(kidney, kidney.reference))
             ax.imshow(image, origin="lower", extent=_slice_extent(kidney), interpolation="nearest")
             ax.set_xlim(-82, 45)
@@ -773,7 +801,7 @@ def figure_same_dice(kidney: ToyKidney, cases: dict[str, np.ndarray], out_dir: P
             if i == 0:
                 _scale_bar(ax, -78, -62)
             line_1, line_2 = titles[key]
-            fig.text(left, 0.765, f"{line_1} {line_2}", fontsize=16, fontweight="semibold", color=INK, va="bottom")
+            fig.text(left, 0.735, f"{line_1} {line_2}", fontsize=16, fontweight="semibold", color=INK, va="bottom")
             s = scores[key]
             for j, (name, value) in enumerate(
                 (("Dice", f"{s.dice:.2f}"), ("MSSD", f"{s.mssd_mm:.1f} mm"), ("HD95", f"{s.hd95_mm:.1f} mm"))
@@ -792,7 +820,12 @@ def figure_same_dice(kidney: ToyKidney, cases: dict[str, np.ndarray], out_dir: P
             fig, TOY_NOTE + " · shift and island tuned so all three Dice match · scores from sonovision.eval.metrics"
         )
         paths = _save(fig, out_dir, "m3_same_dice")
-    return {"figure": [str(p) for p in paths], **{k: asdict(v) for k, v in scores.items()}}
+    return {
+        "figure": [str(p) for p in paths],
+        **{k: asdict(v) for k, v in scores.items()},
+        "max_mm": max_mm,
+        "blob_island_boundary_share": island_share,
+    }
 
 
 def figure_empty_pixels(out_dir: Path) -> dict[str, Any]:
@@ -865,6 +898,16 @@ def support_reach_mm(compounding: dict[str, Any]) -> float:
     spacing = max(float(s) for s in compounding.get("grid_spacing_xyz", (1.0, 1.0, 1.0)))
     fill_vox = int(compounding.get("hole_fill_radius_vox", 0)) * int(compounding.get("hole_fill_passes", 0))
     return float(compounding.get("kernel_radius_mm", 1.5)) + fill_vox * spacing
+
+
+def rendered_reach_mm(study: HoldoutStudy) -> float:
+    """Measured: the farthest any rendered test pixel with a value lies from an input pixel.
+
+    :func:`support_reach_mm` describes voxel centres; trilinear rendering carries values a little
+    further. Every test pixel farther than this from all inputs renders black.
+    """
+    reach = [c.distance_mm[c.rendered_nonzero] for c in study.conditions.values()]
+    return float(max(float(r.max()) for r in reach if r.size))
 
 
 def frame_p95_mm(condition: HoldoutCondition) -> np.ndarray:
@@ -968,8 +1011,12 @@ def figure_psnr_vs_distance(study: HoldoutStudy, out_dir: Path) -> dict[str, Any
     curve = psnr_by_distance(study)
     summary = study.summary()["conditions"]
     reach = support_reach_mm(study.protocol.compounding)
+    rendered = rendered_reach_mm(study)
     x_max = 12.0
     current_p95 = summary["current"]["distance_mm_p95"]
+    fitting = {key: summary[key]["fitting_frames"] for key in summary}
+    if not (rendered >= reach and fitting["current"] == fitting["unseen"] > fitting["block"]):
+        raise RuntimeError("h3 notes no longer match the hold-out study")
     with _style():
         fig = _figure()
         _header(
@@ -979,7 +1026,7 @@ def figure_psnr_vs_distance(study: HoldoutStudy, out_dir: Path) -> dict[str, Any
             "where PSNR is highest.",
         )
         ax = fig.add_axes((0.07, 0.42, 0.63, 0.36))
-        ax.axvspan(reach, x_max, color="#f4f4f4", lw=0, zorder=0)
+        ax.axvspan(rendered, x_max, color="#f4f4f4", lw=0, zorder=0)
         ax.plot(
             curve["centres_mm"],
             curve["psnr_db"],
@@ -998,10 +1045,11 @@ def figure_psnr_vs_distance(study: HoldoutStudy, out_dir: Path) -> dict[str, Any
         ax.set_xticklabels([])
         top = ax.get_ylim()[1]
         ax.text(
-            reach + 0.2,
+            rendered + 0.2,
             top,
-            f"Beyond about {reach:g} mm compounding has no value\n(kernel radius + hole filling); "
-            "the gaps score as black",
+            f"Beyond {rendered:.1f} mm every test pixel renders black.\n"
+            f"Compounding fills voxels up to {reach:g} mm from an input\n"
+            "(kernel radius + hole filling); rendering reaches a bit further.",
             fontsize=12,
             color=INK_2,
             va="top",
@@ -1064,10 +1112,20 @@ def figure_psnr_vs_distance(study: HoldoutStudy, out_dir: Path) -> dict[str, Any
                 color=INK,
                 va="center",
             )
+            fig.text(
+                0.77,
+                y_fig - 0.062,
+                f"fit on {s['fitting_frames']} of {len(study.sweep)} input frames",
+                fontsize=11.5,
+                color=INK_2,
+                va="center",
+            )
         fig.text(
             0.75,
             0.25,
-            "Same reconstruction method,\nsame data. Only the test\nplanes change.",
+            "Same method, same phantom.\nThe block hold-out also fits\n"
+            f"on {fitting['current'] - fitting['block']} fewer frames, so the "
+            "test\nplanes are not all that changes.",
             fontsize=13,
             color=INK_2,
             va="top",
@@ -1079,7 +1137,13 @@ def figure_psnr_vs_distance(study: HoldoutStudy, out_dir: Path) -> dict[str, Any
             "sonovision.eval.protocols · curve pools pixels from all three test sets",
         )
         paths = _save(fig, out_dir, "h3_psnr_vs_distance")
-    return {"figure": [str(p) for p in paths], "curve": curve, "support_reach_mm": reach}
+    return {
+        "figure": [str(p) for p in paths],
+        "curve": curve,
+        "support_reach_mm": reach,
+        "rendered_reach_mm": rendered,
+        "fitting_frames": fitting,
+    }
 
 
 def figure_acquisition(study: HoldoutStudy, out_dir: Path) -> dict[str, Any]:

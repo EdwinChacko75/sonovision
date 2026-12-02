@@ -44,9 +44,15 @@ table. Details, evidence and suggested fixes for each finding are in the two `FI
 
 - nnU-Net 3D on the 8 test kidneys: Dice 0.920, MSSD 1.45 mm, HD95 4.3 mm, against DynUNet 0.795 / 4.58 /
   23.7; better for all 6 patients on all three (exact sign-flip p = 0.031, the floor with 6 patients).
-- Frames route, **test** (the locked 2D nnU-Net, same volume and largest-component step): Dice 0.781, MSSD
-  4.22 mm, HD95 18.8 mm. Below nnU-Net 3D on all three for all 6 patients (p = 0.031); no difference from
-  DynUNet (Dice p = 0.84, HD95 p = 0.13). On validation it had scored 0.822.
+  **Both are development results (†), not an untouched holdout:** the test kidneys were inspected in the
+  29 Nov DynUNet diagnosis that led to the largest-component step and the nnU-Net retrain, and DynUNet seed 0
+  is the best of three seeds on test (`audit-v2/FINDINGS.md`, "C2", deviation 15; F-04). The audit reproduces
+  these numbers exactly from the run records; that confirms the arithmetic, not that the test set was untouched.
+- Frames route, **test** (the locked 2D nnU-Net, same volume and largest-component step; the only one of the
+  three whose model, threshold and checkpoint were all fixed before its test run): Dice 0.781, MSSD 4.22 mm,
+  HD95 18.8 mm. Below nnU-Net 3D on all three for all 6 patients (p = 0.031). We **did not detect a difference**
+  from DynUNet (Dice p = 0.84, HD95 p = 0.13); with 6 patients that is not evidence that the two are equal.
+  On validation it had scored 0.822.
 - Placement alone (the team's image-blind prior: an average training kidney pasted where the expert mask
   places the sweeps) scores Dice 0.58 on test. Quote it beside every Dice, as the annotator band.
 - The two annotators agree at Dice 0.947 / HD95 2.9 mm on the test kidneys and 0.930 / 4.9 mm on the

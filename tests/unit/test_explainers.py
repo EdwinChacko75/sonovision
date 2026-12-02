@@ -97,3 +97,30 @@ def test_metric_figures_render(tmp_path, coarse_kidney):
     assert 0 < record["dice"] < 1
     gain = explainers.figure_empty_pixels(tmp_path)["gain_db_at"]
     assert gain["0.5"] == pytest.approx(10 * np.log10(2))
+
+
+def test_hd95_ignores_a_sparse_outlier_but_the_maximum_does_not(coarse_kidney):
+    reference = coarse_kidney.reference
+    stray = reference.copy()
+    stray[0, 0, 0] = True  # one voxel far from the kidney
+    assert not reference[0, 0, 0]
+    breakdown = explainers.surface_breakdown(stray, reference, coarse_kidney.grid)
+    assert breakdown.hd95_mm == pytest.approx(0.0)
+    assert breakdown.max_mm > 20.0
+    assert 0 < explainers.island_boundary_share(stray, breakdown) < 0.05
+
+
+def test_same_dice_island_is_large_enough_for_hd95(coarse_kidney):
+    blob = explainers.same_dice_cases(coarse_kidney)["blob"]
+    breakdown = explainers.surface_breakdown(blob, coarse_kidney.reference, coarse_kidney.grid)
+    assert explainers.island_boundary_share(blob, breakdown) > 0.05
+    assert breakdown.max_mm > breakdown.hd95_mm
+
+
+def test_rendered_reach_is_the_farthest_nonzero_pixel():
+    from types import SimpleNamespace
+
+    distance = np.array([[[0.5, 2.0, 4.4, 6.0]]])
+    nonzero = np.array([[[True, True, True, False]]])
+    study = SimpleNamespace(conditions={"a": SimpleNamespace(distance_mm=distance, rendered_nonzero=nonzero)})
+    assert explainers.rendered_reach_mm(study) == pytest.approx(4.4)

@@ -29,7 +29,7 @@ DynUNet for all 6 test patients on Dice, MSSD and HD95 (0.920 / 1.45 mm / 4.3 mm
 The frames route's validation runs reproduce exactly too (A2.6 for the frames route): its best frame models
 tie the volume DynUNet on validation and trail nnU-Net 3D for all 6 validation patients; no test run yet.
 **1 Dec:** the frames route's locked test run reproduces exactly (36 of 36 gates): the 2D nnU-Net scores 0.781 on the 8 test
-kidneys, below nnU-Net 3D (0.920) on Dice, MSSD and HD95 for all 6 patients, and no different from DynUNet (0.795). The
+kidneys, below nnU-Net 3D (0.920) on Dice, MSSD and HD95 for all 6 patients, with no difference from DynUNet (0.795) detected. The
 team's own nnU-Net audit reproduces from its files (A2.9; its placement test puts an image-blind floor at Dice 0.58).
 
 ## A2.8 (audit B13): the repo's paired bootstrap
@@ -809,7 +809,10 @@ chosen on validation. F-12 (claim rule) and F-13 (`faithful_integration` on the 
 **How to quote it:**
 
 - "On the 8 healthy test kidneys (6 patients), the frames route with a 2D nnU-Net scored Dice 0.78 (HD95 18.8 mm),
-  below a 3D nnU-Net on the compounded volume (0.92, 4.3 mm) for all 6 patients, and no different from DynUNet (0.80)."
+  below a 3D nnU-Net on the compounded volume (0.92, 4.3 mm) for all 6 patients; we did not detect a difference from
+  DynUNet (0.80)." (Wording changed 2026-12-02 from "no different from", at Edwin's request on PR #29: with 6 patients
+  a non-significant test is not evidence of equality. The 3D nnU-Net and DynUNet numbers are † development results,
+  see "C2", deviation 15.)
 - Beside it: the annotators (0.947), the placement floor (0.58, A2.9), one fold and one training run for both
   nnU-Nets, the 2D plan's memory cap, and "resliced, not freehand".
 - The 3D nnU-Net is "the same framework and schedule", not "equal effort": it also trained on 42 source volumes and
