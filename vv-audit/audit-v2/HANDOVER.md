@@ -28,6 +28,19 @@ Still open: items 1–5 and 8 (their branches did not move), 9–13, 15–18. Tw
 - `nnunet.md` limit 1: in the "centred from the scan volume" variant, the depth still comes from the mask; say
   "centred laterally".
 
+**Update, 2 Dec 11:26 fetch** (`main` = `5acb04c`, PRs #30–#37 merged; the bucket as listed at 11:50; details in
+[STATUS.md](STATUS.md), "Seventh fetch"). Thank you, these are in:
+
+- Items 2, 3, 4, 5 and 8 are resolved on `main`, and item 9 too: `trusted-dynunet-v1-val` is in the bucket, and
+  its 0.45 threshold and validation 0.818 reproduce from its records.
+- Item 1 is partly done. `evaluation.md` marks the claim rule "under review" and quotes the rates A2.8 measured.
+  The decision is still open; `paired.py`'s docstring and the mirroring-off sentence wait on it.
+- The new UltraGauss-300k row of the nnU-Net table (0.921, +0.141 [0.097, 0.177] over DynUNet) reproduces from its
+  records. It used the same fits as the DynUNet row.
+- No number on `main` is wrong.
+
+Still open: items 1 (the decision), 10–18, and limit 1's wording.
+
 ## 1. Before more results go to slides or the report
 
 | # | Item | Where | Suggested fix |

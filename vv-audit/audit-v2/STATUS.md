@@ -371,6 +371,107 @@ mask's (A2.9, `volcentre`). Suggest "centred laterally from the scan volume (dep
 - The branch's "DynUNet validation run records 45f50be" refers to UltraBones' own `ultrabones-dynunet-v1-val-prob`,
   not TRUSTED's missing `trusted-dynunet-v1-val`.
 
+## Seventh fetch (2026-12-02, 11:26 EST)
+
+Arshan fetched again at 11:26 (`--all`). **`origin/main` moved `371a4dc` → `5acb04c`**: 32 commits, 24 of them
+non-merge. They are 8 merged PRs:
+
+- four we had read on their branches: #31 (`c1f5eac`, paired bootstrap), #33 (`a1e04a6`, nnU-Net wording), #30
+  (`ec7acad`, UltraBones nnU-Net), #32 (`1414b93` + `43698e8` "correct four statements … audit v2 items 3, 4, 5, 8");
+- four new hand-over docs PRs: #34 results docs (`e3b7d52`), #35 method docs (`5869723`), #36 entry-point docs
+  and a new `docs/report_outline.md` (`cda1196`), #37 a new `docs/index.md` (`ee0e346`).
+
+New branch: `docs/bughunt-fixes` (`089edfd`, PR #38, open). `FETCH_HEAD` lists only five remote branches
+(`main`, `docs/vv-audit`, `docs/bughunt-fixes`, `docs/index`, `feat/nnunet-source-ablation`), so the merged branches
+were deleted on GitHub. The local remote-tracking refs keep them, because the fetch didn't prune.
+
+### Code: nothing new to audit
+
+- All 11 code files that `main` gained are byte-identical to `c1f5eac` (`eval/paired.py`, the script, its tests)
+  or `ec7acad` (the nnU-Net export checks, `trusted.py`'s `LICENCE` constant). Both were checked before
+  ("Follow-through on the 1 Dec fetch", "Sixth fetch").
+- `eval/`, `recon/`, `seg/`, `data/reslice.py`, `pipeline.py`, `configs/config.yaml`, `configs/data/trusted.yaml`
+  and `configs/sync/` are unchanged since `371a4dc`, so no recorded number can have moved. Tests were not rerun.
+- PR #38's code and config changes are comments only:
+  - `seg/postprocess.py`'s docstring now says the threshold baseline keeps its largest *6-connected* component
+    after hole filling (`seg/threshold.py`), not the shared 26-connected step;
+  - `gap_trusted.yaml`'s pitch changes from 1.35 to 1.37 mm (= 130 / 95);
+  - a GPU-memory note in `trusted_ultragauss_300k.yaml`.
+
+  Its docs changes (18 files, +152 / −97) were not checked line by line. It answers the team's own "docs bug
+  hunt", whose findings are numbered **F-01 to F-49** (`outputs/validation-20261130/docs-bughunt/findings.md`).
+  The numbers collide with ours, so cite either set as "audit F-xx" or "bug hunt F-xx".
+
+### Bucket
+
+The listing at 11:50 (`listings/bucket_2026-12-02.txt`) has 29,690 objects: +382 since 1 Dec 21:52, none removed,
+and 4 team files rewritten. Everything new was synced on 2 Dec at 00:07 EST.
+
+- **`outputs/trusted-dynunet-v1-val`** (9 validation kidneys; `eb5560f`, clean; run 30 Nov 02:17 UTC; volumes,
+  probabilities, records and `threshold.json`; 260 MB). This is HANDOVER item 9.
+- **`outputs/postseg-ultragauss300k-nnunet3d-lcc`** (8 test kidneys; `9d00399`, clean; run 2 Dec 03:29 UTC; 226 MB).
+  It is the new UltraGauss-300k row of `results_trusted.md`'s nnU-Net table.
+- **Team files** in `outputs/validation-20261130/`:
+  - `arshan-findings/audit-v2-triage.md`: the team's triage of HANDOVER group 1. It reads "all 8 hold; none changes
+    a headline number". It notes that the review comments on PR #29 concern the audit scripts and the explainer
+    captions, and that the 263R ImplicitVol checkpoints (A2.5) exist on Edwin's machine;
+  - `compute-followup/`: a 5-fold cross-validation pilot (`cv-folds/fold-*.json`) and a reconstruction pilot on 3
+    patients;
+  - `coordinator/`: the UltraGauss-300k nnU-Net run's script and paired file, and the plan for a source-only nnU-Net
+    (Dataset509);
+  - `nnunet-auditor/`: four reviews; `trusted-implementation/`: study scripts and a PR #33 review; `ledger.json`;
+  - `audit-nnunet-report/report.md`: a second erratum addition that fixes the truncation range (item 7).
+- **Still absent:** any `Dataset503` or Dataset509 result, and the 263R ImplicitVol checkpoints.
+- **Downloaded** to `E:\MIE429-data\audit-v2\outputs\`: the two runs' records (JSON, YAML, logs; no volumes) and
+  every new team file.
+
+### Record-level check of the two runs
+
+From their `metrics.json`, `threshold.json` and `splits.json`. The segmentations were not rescored, unlike every run
+before (A2.6). Script: `scripts/fetch7_records.py <E:/MIE429-data/audit-v2/outputs>` (seconds; output
+`out/fetch7_records.json`). The 0.904 line came from a one-off check of the two nnU-Net runs' records.
+
+| Claim on `main` | Records |
+|---|---|
+| nnU-Net on UltraGauss-300k: Dice 0.921 ± 0.029, MSSD 1.4 ± 0.4 mm, HD95 4.4 ± 1.7 mm | 0.9212 ± 0.0288, 1.416 ± 0.444, 4.366 ± 1.657 |
+| DynUNet on the same volumes 0.780 ± 0.079 | 0.7804 ± 0.0791 (B6's largest-component value) |
+| difference +0.141 [0.097, 0.177], nnU-Net higher for all 6 patients | +0.1407; exact 6⁶ enumeration [0.0973, 0.1775]; 6 of 6; patient p = 0.031 |
+| against nnU-Net on compounding: +0.002 (−0.004 to +0.007 per kidney) | +0.0016 (−0.0037 to +0.0070) |
+| "from the saved 300k fits that the DynUNet row used" | all 968 reconstruction metrics identical to `postseg-ultragauss300k-dynunet-lcc`'s; same fitting and withheld frame IDs |
+| DynUNet validation Dice 0.818 | 0.8176 at threshold 0.5 |
+| DynUNet threshold 0.45, tuned on validation | 0.45 is the grid's maximum (mean 0.8191; 0.40: 0.8182; 0.50: 0.8176). The grid means recompute from the per-kidney values, and its 0.5 column equals `metrics.json`. 9 validation kidneys, no test kidney; standard 42 / 9 / 8 split |
+| "about 0.90 on unseen kidneys": 0.904 over 17 held-out kidneys, 0.907 weighted by patient | 0.9035 (validation 0.8892, test 0.9195); 12 patients, 0.907 |
+
+Not checked: `rescored.json` records no threshold. So the claim that the `-prob` rerun's "tuned" rows used 0.45
+still rests on A2.6's reproduction of the paired files. `threshold.json` records `65cb4c8`, not the run's
+`eb5560f` (item 10).
+
+### The hand-over list against `main` `5acb04c`
+
+| HANDOVER item | Now | Evidence |
+|---|---|---|
+| 1 F-12 claim rule | **Partly** | `evaluation.md` § `paired_bootstrap.py`: the rule is "under review (2026-12-02)". It quotes A2.8 (13.8 / 11.3 / 3.1 %) and the team's own simulation (13.3 / 14.1 / 2.5 %), and until a decision it asks to "report the interval and the patient-level p together and say where they disagree". `paired.py`'s docstring keeps the old rule (the doc says so) |
+| mirroring-off sentence | **Hedged, not reworded** | "slightly lower, by 0.005; the evidence is weak", with the clustered interval, the kidney-level interval and p = 0.22, plus "whether 'slightly lower' may be claimed depends on the rule". The team triage had suggested "no detectable difference" |
+| 2 kidney-unit sign-flip p | **Resolved in the docs** | "only the entries marked `(clustered)` carry patient-level p-values; the sign-flip p of the other entries treats the kidneys as independent and is not quoted in any doc". The JSON is unchanged |
+| 3 "equal-effort" | **Resolved** | removed, with a dated note ("removed on 2026-12-02. No number changed"); the training differences are listed |
+| 4 thresholds sentence | **Resolved** | per-model timing: the 2D 0.40 was written after its test run, before any score was read; the 3D 0.20 and DynUNet 0.45 were tuned after their test runs; 0.20 is stated as a grid edge. DynUNet's 0.45 now checks out (above) |
+| 5 frames-route caveats | **Resolved** | one fold and one run for each nnU-Net, the 0.947 band, a healthy-only test set, † on the 0.920 comparator |
+| 6, 7 | **Resolved** | since `a1e04a6`; item 7 also in `report.md`'s second erratum addition |
+| 8 "about 10 s" | **Resolved** | 11.4 s model + 45.3 s fusion; validation ablation times 6.4 / 9.4 / 10.8 / 11.1 s |
+| 9 `trusted-dynunet-v1-val` | **Resolved** | uploaded (above) |
+| 10–13 | Open | `threshold.json` still records the folder's HEAD |
+| 14 F-13 | Open | `seg/nnunet.py:37`, `seg/frame_nnunet.py:36` still `FAITHFUL` |
+| 15 F-15 | Open | `realism.md:202` unchanged |
+| 16 F-16 | Open | `eval/paired.py:93` |
+| 17 | Open | `DEFAULT_METRICS` unchanged; no "protocol v1.1" name in the docs |
+| 18 | Open | `cli/results.py:17` `partition` |
+| limit 1 "centred from the scan volume" | Open | `nnunet.md:375`. The team's `report.md` says "lateral centre taken from the scan volume", which is the accurate form |
+
+**How our audit is cited on `main`:** `docs/index.md:225` ("a second audit by a teammate is in pull request #29
+(`vv-audit/`), not yet on main"), `report_outline.md` § 6 (the same, after the nnU-Net audit) and
+`implementation_plan.md:27-30` (whether audit reports move into Git; PR #29's open items). The PR copy no longer
+holds the scripts (rewritten out on 2 Dec), so review comments on them refer to files that are gone.
+
 ## What changed in the repo
 
 - **Refs** (from the reflog; Arshan fetched with `--all` on 2026-11-30 00:23 EST): `origin/main`

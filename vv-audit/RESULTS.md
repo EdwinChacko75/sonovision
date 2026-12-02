@@ -1,6 +1,6 @@
 # What the audit's raw outputs showed
 
-The audit scripts write their raw outputs to an `out/` folder next to `scripts/`: per-kidney and per-frame JSON, CSV and logs (134 files, 6.3 MB as of 1 Dec). They aren't in the repo, for three reasons: they're large, they
+The audit scripts write their raw outputs to an `out/` folder next to `scripts/`: per-kidney and per-frame JSON, CSV and logs (135 files, 6.3 MB as of 2 Dec). They aren't in the repo, for three reasons: they're large, they
 contain paths on Arshan's machine, and the numbers that matter are already in the two `FINDINGS.md` files.
 This page lists what each output checked and what it found. To regenerate one, use the command in its
 script's docstring or in the "Rerun" sections of `FINDINGS.md`. The scripts aren't in the repo either;
@@ -45,5 +45,6 @@ number exactly. If a gate fails, the script stops.
 | `tests/` | pytest on Windows, CPU only | `6b58714`: 526 pass, 7 fail, 13 skipped. `d9cbd65`: 598 pass, 11 fail, 19 skipped. `371a4dc`: 608 pass, 13 fail, 19 skipped. Every failure is Windows-specific (file locking, bash stubs, no `fork`, symlink rights, the drive colon in `--split`) | `STATUS.md` |
 | `d1_images_log*.txt` | Run logs of the redrawn image figures | Gates passed (logs only) | D1 |
 | `d3/` | Run logs of the nnU-Net 3D gallery and 3D surface figures, and their printed shares | Gates passed: both runs' recorded Dice, MSSD and HD95 reproduce to 1e-9 (logs only) | D3 |
+| `fetch7_records.json` | The two runs that reached the bucket on 2 Dec, from their records only: nnU-Net 3D on UltraGauss-300k, and `trusted-dynunet-v1-val`'s threshold record | Every number on `main` reproduces: 0.921 ± 0.029, +0.141 [0.097, 0.177] over DynUNet (exact 6⁶), the same 968 reconstruction metrics as the DynUNet row; 0.45 is the grid's maximum, validation 0.818. Segmentations not rescored | `STATUS.md`, "Seventh fetch" |
 
 The "Where" column refers to `audit-v2/FINDINGS.md` unless it names another file.

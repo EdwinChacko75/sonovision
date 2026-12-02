@@ -58,8 +58,9 @@ The full list, with file and line on `371a4dc` and the 1 Dec branches, is **`aud
 Its group 1 matters before more results reach slides: the F-12 claim rule (and the kidney-unit sign-flip p,
 0.0078, in `paired_test_locked.json`), "an equal-effort 3D nnU-Net", "all three thresholds fixed on validation",
 and the missing caveats in the frames-route section. The placement floor and the truncation range are fixed on
-`docs/nnunet-claim-wording` (`a1e04a6`, 1 Dec); see the update at the top of `HANDOVER.md`. The list below is the
-30 Nov version, kept for reference.
+`docs/nnunet-claim-wording` (`a1e04a6`, 1 Dec); see the update at the top of `HANDOVER.md`. On `main` as of 2 Dec
+(`5acb04c`), items 2–5, 8 and 9 are resolved and item 1 partly (the claim rule is under review); see the 2 Dec update
+in `HANDOVER.md` and `audit-v2/STATUS.md`, "Seventh fetch". The list below is the 30 Nov version, kept for reference.
 
 1. F-12: claim "better" only where the exact patient-level sign-flip test supports it (with 6 test patients,
    all 6 must agree), and report k of 6 patients.
@@ -82,10 +83,10 @@ and the missing caveats in the frames-route section. The placement floor and the
 |---|---|
 | `RESULTS.md` | What each script's raw output checked and found, with its gate counts |
 | `audit/` | First pass: `PLAN.md`, `FINDINGS.md` (F-01 to F-11, Phases A–C) |
-| `audit-v2/` | Second pass: `STATUS.md` (follow-through on PR #22 and on `371a4dc`), `PLAN.md`, `FINDINGS.md` (F-12 onwards), `HANDOVER.md` (what is still open, for Edwin) |
+| `audit-v2/` | Second pass: `STATUS.md` (follow-through on PR #22, on `371a4dc` and on `5acb04c`), `PLAN.md`, `FINDINGS.md` (F-12 onwards), `HANDOVER.md` (what is still open, for Edwin) |
 
 The files are copied unchanged from Arshan's workspace, so the paths inside them (`E:/MIE429-data/...`,
-"from `MIE429/`") are that machine's, and the docs cite commits and bucket listings as of 30 Nov and 1 Dec.
+"from `MIE429/`") are that machine's, and the docs cite commits and bucket listings from 30 Nov to 2 Dec.
 
 **Not included, on purpose:** figures, any image of patient data, derived masks or meshes, and the run
 records themselves. The TRUSTED data use agreement forbids redistribution; images may appear only in
@@ -106,17 +107,18 @@ either, and `.gitignore` keeps both out.
   `audit-v2/scripts/a24_launch.py`, which checks the copy against the commit and refuses unless
   `sync.after_run=null` and `cache.reconstructions=off` are passed.
 
-## What's left (as of 1 Dec)
+## What's left (as of 2 Dec)
 
 The IDs match the work packages in `audit-v2/PLAN.md`.
 
 | Item | What it is | State | Waiting on |
 |---|---|---|---|
 | Frames route on test (A2.6) | The validation checks on the 8 test kidneys, against DynUNet and nnU-Net 3D | Done 1 Dec (36 of 36 gates) | – |
-| ImplicitVol on 263R (A2.5) | Apply one refit rule to every ImplicitVol fit; the cross-sweep fit was never checked | Blocked | Edwin: the 263R ImplicitVol checkpoints, or renders of them |
+| ImplicitVol on 263R (A2.5) | Apply one refit rule to every ImplicitVol fit; the cross-sweep fit was never checked | Blocked | Edwin: the 263R ImplicitVol checkpoints, or renders of them (the team's triage says both exist on his machine) |
 | Hand-over list (A2.7) | The formal list of requests for Edwin | Done 1 Dec: `audit-v2/HANDOVER.md` | Edwin's responses |
 | The team's nnU-Net audit (A2.9) | Its numbers against its own files and our records | Done 1 Dec (15 of 15 gates; no defect) | – |
-| Source-volume ablation | nnU-Net 3D trained on reconstructions only vs with the source volumes (`Dataset503`) | Waiting | The team's AWS runs |
+| Source-volume ablation | nnU-Net 3D trained on reconstructions only vs with the source volumes (`Dataset503`), and a source-only model (Dataset509) | Waiting (no result in the bucket on 2 Dec) | The team's AWS runs |
+| The 2 Dec fetch and bucket | `main` `5acb04c` against the hand-over list; the two new runs (`trusted-dynunet-v1-val`, nnU-Net 3D on UltraGauss-300k) | Done 2 Dec (`audit-v2/STATUS.md`, "Seventh fetch"): no new code; every new number reproduces from the records (segmentations not rescored) | – |
 | Validation update (C2) | Proposal objectives against what is measured; the deviation list for the report | Done 1 Dec (`audit-v2/FINDINGS.md`, "C2"; 16 deviations) | The ablation will update one row |
 | Figures (D2) | Before and after the audit fixes; method × protocol summary; nnU-Net and the frames route against DynUNet per kidney | Done 1 Dec (figures not in the repo, per the DUA) | – |
 | Storyboard (D3) | Every figure in PechaKucha order; nnU-Net 3D versions of the gallery and the 3D surface figure | Done 1 Dec (`audit-v2/FINDINGS.md`, "D3"; `scripts/d3_nnunet_images.py`; the storyboard and figures stay outside the repo) | The team's speaker split |
@@ -124,5 +126,5 @@ The IDs match the work packages in `audit-v2/PLAN.md`.
 | Ultra-NeRF on slides | Whether the slides and the report quote Ultra-NeRF's numbers at all. Its exported volume is the striped display surrogate (47–52 % empty), so its post-segmentation and 3D scores measure the export, not the method | Open (our storyboard leaves them off) | A team decision |
 | TRUSTED data use agreement | The full archive sits in the team bucket. The DUA forbids sharing the access link (Art. 1) and redistribution (Art. 2), so everyone with bucket access needs a signed agreement sent to IRCAD | Open | Each bucket user confirming they signed |
 
-Not blocking the audit, but asked for in `HANDOVER.md`: `outputs/trusted-dynunet-v1-val` in the bucket. The
-frame-route comparison's volume-route row and DynUNet's tuned threshold (0.45) rest on it.
+`outputs/trusted-dynunet-v1-val` reached the bucket on 2 Dec (HANDOVER item 9): its tuned threshold (0.45, the grid's
+maximum) and validation Dice (0.818) reproduce from its records.
