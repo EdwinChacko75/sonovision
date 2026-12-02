@@ -545,9 +545,9 @@ a checkpoint and a model"). It was then scored once on the 8 test kidneys with c
 (`outputs/frames-compounding-nnunet2d-test`).
 
 On the 8 TRUSTED test kidneys (6 patients), the frames route with a 2D nnU-Net (threshold 0.5,
-largest component kept) had a mean Dice of 0.781, against 0.920 for an equal-effort 3D nnU-Net
-applied to the compounded volume: a paired difference of -0.139 (95% patient-clustered bootstrap
-interval -0.229 to -0.094; kidney-level -0.212 to -0.093). In this setting, segmenting frames in 2D
+largest component kept) had a mean Dice of 0.781, against 0.920 for a 3D nnU-Net applied to the
+compounded volume: a paired difference of -0.139 (95% patient-clustered bootstrap interval -0.229
+to -0.094; kidney-level -0.212 to -0.093). In this setting, segmenting frames in 2D
 and compounding the probabilities was worse than segmenting the reconstructed volume with a 3D
 nnU-Net.
 
@@ -555,6 +555,19 @@ TRUSTED frames are exact reslices of each 3D volume, and the sweeps are placed o
 bounding box, so these results may not transfer to real freehand sweeps. The 2D nnU-Net used a
 memory-capped plan (batch 101) on an 8 GB GPU; the 3D nnU-Net did not. The model was selected on the
 9 validation kidneys and evaluated once on the test kidneys.
+
+The two nnU-Nets did not have equal training effort, so the comparison is between two routes as
+they were built, not between 2D and 3D segmentation alone. The 3D nnU-Net trained on the
+reconstructed volumes and on the source volumes of the training kidneys, with nnU-Net's default
+mirroring on all three axes; the 2D nnU-Net trained on the sweep frames, with lateral mirroring
+only. Further limits on what the numbers support:
+
+- Each nnU-Net is one fold of the fixed split and one training run, so there is no seed variance
+  for either.
+- The reference is the consensus of two annotators, who agree with each other at Dice 0.947
+  ([nnunet.md](nnunet.md), limit 3). That is the band to read 0.781 and 0.920 against.
+- According to the team's V&V audit, none of the 8 test kidneys has a lesion (two of the 9
+  validation kidneys do), so the test result says nothing about kidneys with lesions.
 
 The 3D nnU-Net result and its own caveats are in
 [nnunet.md](nnunet.md#trusted-kidney-result-fixed-split-2026-11-30) ("TRUSTED kidney result").
@@ -598,9 +611,13 @@ Mean over the 8 test kidneys, threshold 0.5, largest component kept, compounded 
 - **Secondary, descriptive:** with a threshold tuned on the 9 validation kidneys (threshold 0.40),
   the 2D route's mean test Dice was 0.780 (paired difference against the 3D DynUNet at its own
   validation-tuned threshold: -0.013, interval -0.082 to +0.051). Without the largest-component step
-  at threshold 0.5, it was 0.768 (difference -0.024, interval -0.102 to +0.044). Both settings and
-  all three thresholds (2D 0.40, 3D nnU-Net 0.20, 3D DynUNet 0.45) were fixed on validation before
-  the test scores were read; the intervals are patient-clustered.
+  at threshold 0.5, it was 0.768 (difference -0.024, interval -0.102 to +0.044). All three
+  thresholds were tuned on validation kidneys only, but only the 2D threshold (0.40) was fixed
+  before its own model's test scores were read. The 3D nnU-Net's 0.20 and the 3D DynUNet's 0.45 were
+  tuned after those models had already been scored on the test kidneys at 0.5 (threshold files of
+  2026-12-01 00:18 UTC and 2026-11-30 08:51 UTC, against test runs of 2026-11-30 13:53 UTC and
+  2026-11-29 21:31 UTC). Both were fixed before the 2D test. The headline rows use threshold 0.5
+  and do not depend on any tuned threshold. The intervals are patient-clustered.
 - **Order of events.** The test run was launched before the validation re-check that was meant to
   precede it. This was a deviation from the pre-specified order, in which the validation re-check
   comes before any test kidney is scored; the re-check passed (0.822399 vs 0.822394) and no score
@@ -615,7 +632,11 @@ Mean over the 8 test kidneys, threshold 0.5, largest component kept, compounded 
   compounded, not probabilities): slightly worse, by 0.002 Dice (patient-clustered interval -0.0026
   to -0.0007). Test-time mirroring off: slightly lower, by 0.005; the evidence is weak
   (patient-clustered interval -0.0091 to -0.00003, kidney-level -0.0129 to +0.0013, sign-flip p =
-  0.22), and it cuts 2D model inference from about 10 s to 6.4 s per kidney.
+  0.22), and it cuts 2D model inference from 11.1 s to 6.4 s per kidney (mean over the 9 validation
+  kidneys; a repeat of the mirrored run measured 10.8 s).
+- **Wording changed after the test.** The sentence written down before the test called the
+  comparator "an equal-effort 3D nnU-Net". The two models were not trained with equal effort (see
+  above), so "equal-effort" was removed on 2026-12-02. No number changed.
 - **The frames route stops here.** No further 2D models, test runs, 2.5D input, freehand check or
   other reconstruction methods are planned for it.
 
