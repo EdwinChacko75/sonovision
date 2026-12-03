@@ -212,3 +212,144 @@ h1 {
   background: rgba(12, 14, 18, 0.82);
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
+
+.panel.side {
+  left: auto;
+  right: 16px;
+  top: 16px;
+  bottom: auto;
+  width: min(380px, calc(100vw - 32px));
+}
+
+.group {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.group-title {
+  margin: 0;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 0.68rem;
+  color: #e2b15a;
+}
+
+.layer {
+  display: grid;
+  grid-template-columns: 1fr 96px;
+  align-items: center;
+  gap: 8px;
+}
+
+.layer input[type="range"] {
+  accent-color: #e2b15a;
+  margin-top: 10px;
+}
+
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.triptych {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.triptych figure {
+  margin: 0;
+}
+
+.triptych img,
+.triptych .empty {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #000;
+  image-rendering: pixelated;
+}
+
+.triptych figcaption {
+  margin-top: 4px;
+  font-size: 0.72rem;
+  color: #b7b1a6;
+  text-align: center;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 10px 0 0;
+}
+
+.stats div {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.stats dt {
+  font-size: 0.66rem;
+  color: #b7b1a6;
+}
+
+.stats dd {
+  margin: 2px 0 0;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  font-size: 0.76rem;
+  color: #b7b1a6;
+}
+
+.legend .swatch:not(:first-child) {
+  margin-left: 8px;
+}
+
+.scores {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.scores td {
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.scores td:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cite {
+  margin: 12px 0 0;
+  font-size: 0.7rem;
+  line-height: 1.4;
+  color: #8f897f;
+}
+
+@media (max-width: 900px) {
+  .panel.side {
+    top: auto;
+    bottom: 16px;
+    right: 16px;
+    max-height: 45%;
+  }
+}

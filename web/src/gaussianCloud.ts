@@ -16,6 +16,44 @@ export type GaussianCloud = {
   quaternions: Float32Array
   intensity: Float32Array
   opacity: Float32Array
+  /** Review layers of a finished run (export_run.py), in the same centred frame as the Gaussians. */
+  run?: RunLayers
+}
+
+export type Surface = {
+  key: string
+  name: string
+  color: string
+  positions: Float32Array
+  indices: Uint32Array
+}
+
+export type WithheldFrame = {
+  id: string
+  index: number
+  /** Four corners, xyz each: row 0 col 0, row 0 last col, last row last col, last row col 0. */
+  corners: Float32Array
+  measured: string
+  reconstructed: string
+  error: string
+  psnr: number | null
+  ssim: number | null
+  dice: number | null
+}
+
+export type FramePicks = { total: number; source: string; worst?: number; median?: number; best?: number }
+
+export type RunLayers = {
+  subject: string
+  method: string
+  segmenter: string | null
+  notice: string | null
+  surfaces: Surface[]
+  frames: WithheldFrame[]
+  picks: FramePicks | null
+  scores: { label: string; value: number }[]
+  overlayDice: number | null
+  citation: string[]
 }
 
 type Vec3 = [number, number, number]
@@ -55,6 +93,7 @@ export function limitCloud(cloud: GaussianCloud, budget: number): GaussianCloud 
     name: cloud.name,
     note: cloud.note,
     sourceCount: cloud.sourceCount,
+    run: cloud.run,
   }
 }
 
@@ -71,19 +110,114 @@ export function parseGaussianJson(data: unknown, name: string): GaussianCloud {
   const intensity = readOptionalFlat(record, ['intensity', 'colour', 'color', 'c'], count, 0.6)
   const opacity = readOptionalFlat(record, ['opacity', 'alpha', 'a'], count, 0.8)
   const label = typeof record.name === 'string' && record.name.trim() ? record.name.trim() : name
-  const cloud = fitCloud({
-    id: cloudId(),
-    name: label,
-    note: 'Loaded Gaussian parameters. Colour is each Gaussian’s intensity.',
-    sourceCount: count,
-    count,
-    positions,
-    scales,
-    quaternions,
-    intensity,
-    opacity,
-  })
+  const fit = fitOf(positions, count)
+  const cloud = fitCloud(
+    {
+      id: cloudId(),
+      name: label,
+      note: '',
+      sourceCount: count,
+      count,
+      positions,
+      scales,
+      quaternions,
+      intensity,
+      opacity,
+    },
+    fit,
+  )
+  cloud.run = parseRunLayers(record, fit)
   return cloud
+}
+
+type Fit = { cx: number; cy: number; cz: number; s: number }
+
+function parseRunLayers(record: Record<string, unknown>, fit: Fit): RunLayers | undefined {
+  const surfacesRaw = Array.isArray(record.surfaces) ? record.surfaces : []
+  const framesRaw = Array.isArray(record.frames) ? record.frames : []
+  if (!surfacesRaw.length && !framesRaw.length && !Array.isArray(record.scores)) return undefined
+  const source = (record.source ?? {}) as Record<string, unknown>
+  const surfaces: Surface[] = surfacesRaw.map((item, i) => {
+    const entry = item as Record<string, unknown>
+    const positions = applyFit(readFlat(entry, ['positions'], 3), fit)
+    const indices = Uint32Array.from(readFlat(entry, ['indices'], 3))
+    if (indices.some((v) => v >= positions.length / 3)) throw new Error(`surface ${i} has an index out of range`)
+    return {
+      key: String(entry.key ?? `surface-${i}`),
+      name: String(entry.name ?? `Surface ${i + 1}`),
+      color: String(entry.color ?? '#e2b15a'),
+      positions,
+      indices,
+    }
+  })
+  const frames: WithheldFrame[] = framesRaw.map((item, i) => {
+    const entry = item as Record<string, unknown>
+    const corners = applyFit(readFlat(entry, ['corners'], 3), fit)
+    if (corners.length !== 12) throw new Error(`frame ${i} needs four corners`)
+    return {
+      id: String(entry.id ?? i),
+      index: Number(entry.index ?? i),
+      corners,
+      measured: imageUrl(entry.measured),
+      reconstructed: imageUrl(entry.reconstructed),
+      error: imageUrl(entry.error),
+      psnr: numberOrNull(entry.psnr),
+      ssim: numberOrNull(entry.ssim),
+      dice: numberOrNull(entry.dice),
+    }
+  })
+  const picksRaw = record.framePicks as Record<string, unknown> | undefined
+  const picks: FramePicks | null = picksRaw
+    ? {
+        total: Number(picksRaw.total ?? frames.length),
+        source: String(picksRaw.source ?? ''),
+        worst: pickIndex(picksRaw.worst, frames.length),
+        median: pickIndex(picksRaw.median, frames.length),
+        best: pickIndex(picksRaw.best, frames.length),
+      }
+    : null
+  const scores = (Array.isArray(record.scores) ? record.scores : [])
+    .map((row) => row as Record<string, unknown>)
+    .filter((row) => typeof row.label === 'string' && typeof row.value === 'number')
+    .map((row) => ({ label: row.label as string, value: row.value as number }))
+  const citation = (Array.isArray(record.citation) ? record.citation : []).filter(
+    (c): c is string => typeof c === 'string',
+  )
+  return {
+    subject: String(source.subject ?? ''),
+    method: String(source.method ?? ''),
+    segmenter: typeof source.segmenter === 'string' ? source.segmenter : null,
+    notice: typeof source.notice === 'string' ? source.notice : null,
+    surfaces,
+    frames,
+    picks,
+    scores,
+    overlayDice: numberOrNull(record.overlayDice),
+    citation,
+  }
+}
+
+function imageUrl(value: unknown): string {
+  // Only inline PNGs: a loaded file must not make the page fetch anything.
+  return typeof value === 'string' && value.startsWith('data:image/png;base64,') ? value : ''
+}
+
+function numberOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function pickIndex(value: unknown, length: number): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < length ? value : undefined
+}
+
+function applyFit(values: Float32Array, fit: Fit): Float32Array {
+  const out = new Float32Array(values.length)
+  for (let i = 0; i < values.length; i += 3) {
+    out[i] = (values[i] - fit.cx) * fit.s
+    out[i + 1] = (values[i + 1] - fit.cy) * fit.s
+    out[i + 2] = (values[i + 2] - fit.cz) * fit.s
+  }
+  return out
 }
 
 /** Kidney-shaped stand-in so the page renders before a checkpoint is exported. */
@@ -192,17 +326,17 @@ export function makeKidneyPhantom(): GaussianCloud {
   })
 }
 
-function fitCloud(cloud: GaussianCloud): GaussianCloud {
+function fitOf(positions: Float32Array, count: number): Fit {
   let minX = Infinity
   let minY = Infinity
   let minZ = Infinity
   let maxX = -Infinity
   let maxY = -Infinity
   let maxZ = -Infinity
-  for (let i = 0; i < cloud.count; i += 1) {
-    const x = cloud.positions[i * 3]
-    const y = cloud.positions[i * 3 + 1]
-    const z = cloud.positions[i * 3 + 2]
+  for (let i = 0; i < count; i += 1) {
+    const x = positions[i * 3]
+    const y = positions[i * 3 + 1]
+    const z = positions[i * 3 + 2]
     minX = Math.min(minX, x)
     minY = Math.min(minY, y)
     minZ = Math.min(minZ, z)
@@ -210,21 +344,14 @@ function fitCloud(cloud: GaussianCloud): GaussianCloud {
     maxY = Math.max(maxY, y)
     maxZ = Math.max(maxZ, z)
   }
-  const cx = (minX + maxX) / 2
-  const cy = (minY + maxY) / 2
-  const cz = (minZ + maxZ) / 2
   const extent = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 1e-6)
-  const s = 2 / extent
-  const positions = new Float32Array(cloud.count * 3)
+  return { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, cz: (minZ + maxZ) / 2, s: 2 / extent }
+}
+
+function fitCloud(cloud: GaussianCloud, fit: Fit = fitOf(cloud.positions, cloud.count)): GaussianCloud {
+  const positions = applyFit(cloud.positions, fit)
   const scales = new Float32Array(cloud.count * 3)
-  for (let i = 0; i < cloud.count; i += 1) {
-    positions[i * 3] = (cloud.positions[i * 3] - cx) * s
-    positions[i * 3 + 1] = (cloud.positions[i * 3 + 1] - cy) * s
-    positions[i * 3 + 2] = (cloud.positions[i * 3 + 2] - cz) * s
-    scales[i * 3] = cloud.scales[i * 3] * s
-    scales[i * 3 + 1] = cloud.scales[i * 3 + 1] * s
-    scales[i * 3 + 2] = cloud.scales[i * 3 + 2] * s
-  }
+  for (let i = 0; i < cloud.count * 3; i += 1) scales[i] = cloud.scales[i] * fit.s
   return { ...cloud, positions, scales }
 }
 
@@ -248,6 +375,7 @@ function pick(cloud: GaussianCloud, indices: number[]): GaussianCloud {
     name: cloud.name,
     note: cloud.note,
     sourceCount: cloud.sourceCount,
+    run: cloud.run,
     count,
     positions,
     scales,

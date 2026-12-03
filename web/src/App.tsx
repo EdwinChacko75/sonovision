@@ -1,7 +1,8 @@
 import { Canvas } from '@react-three/fiber'
 import { useEffect, useMemo, useState } from 'react'
 import { limitCloud, makeKidneyPhantom, parseGaussianJson, type Colormap, type GaussianCloud } from './gaussianCloud'
-import { Scene, type ClipAxis, type RenderMode } from './Viewer'
+import { RunPanel } from './RunPanel'
+import { Scene, type ClipAxis, type RenderMode, type SurfaceStyle } from './Viewer'
 
 const PHANTOM_BUDGET = 20000
 
@@ -22,8 +23,28 @@ export function App() {
   const [resetToken, setResetToken] = useState(0)
   const [message, setMessage] = useState<string | null>(null)
   const [dragOver, setDragOver] = useState(false)
+  const [showCloud, setShowCloud] = useState(true)
+  const [surfaceStyle, setSurfaceStyle] = useState<SurfaceStyle>({})
+  const [frameIndex, setFrameIndex] = useState(0)
+  const [showFrame, setShowFrame] = useState(false)
 
   const cloud = useMemo(() => limitCloud(source, budget), [source, budget])
+  const run = source.run
+  const frames = run?.frames ?? []
+  const frame = frames.length ? frames[Math.min(frameIndex, frames.length - 1)] : null
+
+  useEffect(() => {
+    const style: SurfaceStyle = {}
+    for (const surface of source.run?.surfaces ?? []) {
+      const errors = surface.key === 'false_positive' || surface.key === 'false_negative'
+      style[surface.key] = { on: !errors, opacity: surface.key === 'expert' ? 0.45 : errors ? 0.8 : 0.6 }
+    }
+    setSurfaceStyle(style)
+    const picks = source.run?.picks
+    setFrameIndex(picks?.median ?? 0)
+    setShowCloud(true)
+    setShowFrame(false)
+  }, [source])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -39,7 +60,7 @@ export function App() {
   }, [])
 
   const loadFile = async (file: File) => {
-    setMessage('Reading file…')
+    setMessage('Loading…')
     try {
       const parsed = parseGaussianJson(JSON.parse(await file.text()), file.name.replace(/\.json$/i, ''))
       setSource(parsed)
@@ -86,6 +107,9 @@ export function App() {
           colormap={colormap}
           rotate={rotate}
           resetToken={resetToken}
+          showCloud={showCloud}
+          surfaceStyle={surfaceStyle}
+          frame={showFrame ? frame : null}
         />
       </Canvas>
 
@@ -94,7 +118,7 @@ export function App() {
           <header className="title">
             <p className="kicker">SonoVision</p>
             <h1>Gaussian splatting</h1>
-            <p className="disclaimer">Educational research prototype. Not for diagnosis.</p>
+            <p className="disclaimer">Educational use only. Not for diagnosis.</p>
           </header>
           <section className="panel" aria-label="Viewer controls">
             <div className="row spread">
@@ -178,6 +202,45 @@ export function App() {
                 Structure
               </button>
             </div>
+            {run?.surfaces.length ? (
+              <div className="group">
+                <p className="group-title">Segmentation</p>
+                <label className="check">
+                  <input type="checkbox" checked={showCloud} onChange={(event) => setShowCloud(event.target.checked)} />
+                  Reconstruction
+                </label>
+                {run.surfaces.map((surface) => {
+                  const style = surfaceStyle[surface.key] ?? { on: false, opacity: 0.6 }
+                  const update = (next: Partial<typeof style>) =>
+                    setSurfaceStyle((current) => ({ ...current, [surface.key]: { ...style, ...next } }))
+                  return (
+                    <div className="layer" key={surface.key}>
+                      <label className="check">
+                        <input type="checkbox" checked={style.on} onChange={(event) => update({ on: event.target.checked })} />
+                        <i className="swatch" style={{ background: surface.color }} />
+                        {surface.name}
+                      </label>
+                      <input
+                        type="range"
+                        min={0.1}
+                        max={1}
+                        step={0.01}
+                        value={style.opacity}
+                        disabled={!style.on}
+                        aria-label={`${surface.name} opacity`}
+                        onChange={(event) => update({ opacity: Number(event.target.value) })}
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+            ) : null}
+            {frames.length ? (
+              <label className="check">
+                <input type="checkbox" checked={showFrame} onChange={(event) => setShowFrame(event.target.checked)} />
+                Withheld frame in 3D
+              </label>
+            ) : null}
             {source.sourceCount > PHANTOM_BUDGET ? (
               <label className="slider">
                 <span>Detail</span>
@@ -222,10 +285,9 @@ export function App() {
                 </button>
               ) : null}
             </div>
-            <p className="hint">{source.note}</p>
             {message ? <p className="error">{message}</p> : null}
-            <p className="hint">Drag to orbit, scroll to zoom. H hides these controls. C toggles the clip. [ and ] move the cut.</p>
           </section>
+          {run ? <RunPanel run={run} frameIndex={Math.min(frameIndex, Math.max(frames.length - 1, 0))} onFrame={setFrameIndex} /> : null}
         </>
       ) : (
         <button type="button" className="show-chrome" onClick={() => setChrome(true)}>
