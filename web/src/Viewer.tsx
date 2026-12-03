@@ -2,12 +2,14 @@ import { OrbitControls } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from 'react'
 import * as THREE from 'three'
-import type { Colormap, GaussianCloud } from './gaussianCloud'
+import type { Colormap, GaussianCloud, Surface, WithheldFrame } from './gaussianCloud'
 import { intensityRgb } from './gaussianCloud'
 import { splatFragmentShader, splatVertexShader } from './shaders'
 
 export type ClipAxis = 'x' | 'y' | 'z'
 export type RenderMode = 'splats' | 'ellipsoids'
+
+export type SurfaceStyle = Record<string, { on: boolean; opacity: number }>
 
 export type ClipSettings = {
   enabled: boolean
@@ -27,6 +29,9 @@ export function Scene({
   colormap,
   rotate,
   resetToken,
+  showCloud = true,
+  surfaceStyle = {},
+  frame = null,
 }: {
   cloud: GaussianCloud
   mode: RenderMode
@@ -36,6 +41,9 @@ export function Scene({
   colormap: Colormap
   rotate: boolean
   resetToken: number
+  showCloud?: boolean
+  surfaceStyle?: SurfaceStyle
+  frame?: WithheldFrame | null
 }) {
   const plane = useMemo(() => new THREE.Plane(new THREE.Vector3(1, 0, 0), 0), [])
   const clipRef = useRef(clip)
@@ -53,7 +61,20 @@ export function Scene({
       <ambientLight intensity={0.7} />
       <directionalLight position={[4, 5, 3]} intensity={1.15} />
       <directionalLight position={[-3, -2, -4]} intensity={0.35} />
-      {mode === 'splats' ? (
+      {(cloud.run?.surfaces ?? []).map((surface) => {
+        const style = surfaceStyle[surface.key]
+        return style?.on ? (
+          <SurfaceMesh
+            key={`${cloud.id}:${surface.key}`}
+            surface={surface}
+            opacity={style.opacity}
+            plane={plane}
+            clipEnabled={clip.enabled}
+          />
+        ) : null
+      })}
+      {frame ? <FramePlane key={`${cloud.id}:${frame.index}`} frame={frame} /> : null}
+      {!showCloud ? null : mode === 'splats' ? (
         <SplatField
           key={`${cloud.id}:${cloud.count}`}
           cloud={cloud}
@@ -77,6 +98,92 @@ export function Scene({
       {clip.enabled ? <ClipFrame axis={clip.axis} offset={clip.offset} flip={clip.flip} /> : null}
       <CameraRig rotate={rotate} resetToken={resetToken} />
     </>
+  )
+}
+
+function SurfaceMesh({
+  surface,
+  opacity,
+  plane,
+  clipEnabled,
+}: {
+  surface: Surface
+  opacity: number
+  plane: THREE.Plane
+  clipEnabled: boolean
+}) {
+  const geometry = useMemo(() => {
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(surface.positions, 3))
+    g.setIndex(new THREE.BufferAttribute(surface.indices, 1))
+    g.computeVertexNormals()
+    return g
+  }, [surface])
+  useEffect(() => () => geometry.dispose(), [geometry])
+  const planes = useMemo(() => [plane], [plane])
+  const solid = opacity >= 0.99
+  return (
+    <mesh geometry={geometry} renderOrder={solid ? 0 : 1}>
+      <meshStandardMaterial
+        color={surface.color}
+        roughness={0.55}
+        metalness={0.05}
+        transparent={!solid}
+        opacity={opacity}
+        depthWrite={solid}
+        side={THREE.DoubleSide}
+        clippingPlanes={clipEnabled ? planes : []}
+        clipShadows
+      />
+    </mesh>
+  )
+}
+
+function FramePlane({ frame }: { frame: WithheldFrame }) {
+  const geometry = useMemo(() => {
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(frame.corners, 3))
+    // PNG row 0 is the image top, which is v = 1 with the loader's default flipY.
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]), 2))
+    g.setIndex([0, 1, 2, 0, 2, 3])
+    return g
+  }, [frame])
+  const outline = useMemo(() => {
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(frame.corners, 3))
+    return g
+  }, [frame])
+  const texture = useMemo(() => {
+    if (!frame.measured) return null
+    const t = new THREE.TextureLoader().load(frame.measured)
+    t.colorSpace = THREE.SRGBColorSpace
+    return t
+  }, [frame])
+  useEffect(
+    () => () => {
+      geometry.dispose()
+      outline.dispose()
+      texture?.dispose()
+    },
+    [geometry, outline, texture],
+  )
+  return (
+    <group renderOrder={2}>
+      <mesh geometry={geometry}>
+        <meshBasicMaterial
+          map={texture}
+          color={texture ? '#ffffff' : '#333333'}
+          side={THREE.DoubleSide}
+          transparent
+          opacity={0.88}
+          depthWrite={false}
+          toneMapped={false}
+        />
+      </mesh>
+      <lineLoop geometry={outline}>
+        <lineBasicMaterial color="#ffd84d" />
+      </lineLoop>
+    </group>
   )
 }
 
